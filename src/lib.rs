@@ -13,3 +13,4 @@ pub mod foreground;
 pub mod catalog;
 pub mod download;
 pub mod setup;
+pub mod console;

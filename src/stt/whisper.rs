@@ -14,11 +14,13 @@ pub struct WhisperEngine {
     model_id: String,
     ctx: WhisperContext,
     threads: i32,
+    /// The language you speak (ISO code). Whisper is told it, so it never has to guess.
+    language: String,
 }
 
 impl WhisperEngine {
     /// Loads the model file into memory (takes a second or two; done once at start-up).
-    pub fn load(model_id: &str, path: &Path) -> anyhow::Result<Self> {
+    pub fn load(model_id: &str, path: &Path, language: &str) -> anyhow::Result<Self> {
         if !path.exists() {
             anyhow::bail!("Model file not found: {}", path.display());
         }
@@ -27,14 +29,14 @@ impl WhisperEngine {
         let path_str = path.to_str().context("model path is not valid text")?;
         let ctx = WhisperContext::new_with_params(path_str, WhisperContextParameters::default())
             .with_context(|| format!("Couldn't load the Whisper model at {}", path.display()))?;
-        Ok(Self { model_id: model_id.to_string(), ctx, threads: super::thread_count() })
+        Ok(Self { model_id: model_id.to_string(), ctx, threads: super::thread_count(), language: language.to_string() })
     }
 }
 
 impl Transcriber for WhisperEngine {
     fn transcribe(&mut self, audio_16k: &[f32]) -> anyhow::Result<String> {
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_language(Some("en")); // we know the language: don't make Whisper guess
+        params.set_language(Some(&self.language)); // we know the language: don't make Whisper guess
         params.set_n_threads(self.threads);
         params.set_no_context(true); // each clip stands alone
         params.set_print_special(false);
@@ -73,14 +75,14 @@ mod tests {
 
     #[test]
     fn missing_model_file_is_a_clear_error() {
-        let err = WhisperEngine::load("x", Path::new("nope.bin")).err().unwrap();
+        let err = WhisperEngine::load("x", Path::new("nope.bin"), "en").err().unwrap();
         assert!(err.to_string().contains("Model file not found"));
     }
 
     #[test]
     #[ignore = "needs models/whisper-base-en/ggml-base.en.bin"]
     fn silence_gives_no_words() {
-        let mut e = WhisperEngine::load("whisper-base-en", &base_en()).unwrap();
+        let mut e = WhisperEngine::load("whisper-base-en", &base_en(), "en").unwrap();
         let text = e.transcribe(&vec![0.0; 16_000]).unwrap();
         assert_eq!(crate::typing::clean_text(&text), "", "got {text:?}");
         assert_eq!(e.model_id(), "whisper-base-en");

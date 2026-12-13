@@ -105,6 +105,15 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clean_text_keeps_other_scripts() {
+        for text in ["नमस्ते दुनिया", "مرحبا بالعالم", "你好，世界。", "یہ اردو ہے۔"] {
+            assert_eq!(clean_text(text), text, "must pass through unchanged");
+        }
+        assert_eq!(clean_text("[BLANK_AUDIO] नमस्ते"), "नमस्ते");
+        assert_eq!(clean_text("(music) مرحبا"), "مرحبا");
+    }
+
     use super::*;
 
     #[test]

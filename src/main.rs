@@ -19,6 +19,9 @@ use mello::foreground::foreground_app;
 use mello::{instance, paths, setup, typing};
 
 fn main() -> anyhow::Result<()> {
+    // 0. Let the terminal show every script (Hindi, Arabic, Chinese…).
+    mello::console::use_utf8();
+
     // 1. Only one copy at a time.
     let Some(_guard) = instance::claim("mello-single-instance")? else {
         println!("mello is already running. Use that window, or close it first.");
@@ -36,7 +39,7 @@ fn main() -> anyhow::Result<()> {
     let (language, info) = setup::choose(&conn)?;
     let started = Instant::now();
     let dir = paths::models_dir().join(info.id);
-    let engine = setup::load_with_repair(|| load_engine(info, &dir), || setup::fetch(info, &conn))?;
+    let engine = setup::load_with_repair(|| load_engine(info, &dir, &language), || setup::fetch(info, &conn))?;
     println!("{} loaded in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
 
     // 4. The worker: turns each recording into text, pastes it, and saves it.
