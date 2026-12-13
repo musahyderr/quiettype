@@ -37,6 +37,19 @@ pub struct Recorder {
     channels: u16,
 }
 
+/// Every microphone Windows knows about, with its name, plus the name of the default one.
+pub fn input_devices() -> anyhow::Result<(Vec<(String, cpal::Device)>, Option<String>)> {
+    let host = cpal::default_host();
+    let name = |d: &cpal::Device| d.description().map(|x| x.name().to_string()).unwrap_or_else(|_| "(no name)".into());
+    let default = host.default_input_device().map(|d| name(&d));
+    let list = host
+        .input_devices()
+        .context("Couldn't list microphones")?
+        .map(|d| (name(&d), d))
+        .collect();
+    Ok((list, default))
+}
+
 /// Turns "maybe a device" into "a device, or a clear message".
 fn pick_input(device: Option<cpal::Device>) -> anyhow::Result<cpal::Device> {
     device.ok_or_else(|| {
@@ -52,7 +65,8 @@ impl Recorder {
         Self::open(device)
     }
 
-    fn open(device: cpal::Device) -> anyhow::Result<Recorder> {
+    /// Opens one particular microphone (see `input_devices`).
+    pub fn open(device: cpal::Device) -> anyhow::Result<Recorder> {
         let supported = device
             .default_input_config()
             .context("The microphone didn't say which format it records in")?;
