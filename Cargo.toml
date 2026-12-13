@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 anyhow = "=1.0.105"
+arboard = "=3.7.0"
 cpal = "=0.18.2"
 rubato = "=5.1.1"
 whisper-rs = "=0.16.0"

@@ -74,11 +74,6 @@ mod tests {
         crate::paths::models_dir().join("whisper-base-en").join("ggml-base.en.bin")
     }
 
-    /// Until lesson 05 adds `clean_text`: drop Whisper's "[BLANK_AUDIO]" style tags.
-    fn without_tags(s: &str) -> String {
-        s.split_whitespace().filter(|w| !w.starts_with('[') && !w.starts_with('(')).collect::<Vec<_>>().join(" ")
-    }
-
     #[test]
     fn missing_model_file_is_a_clear_error() {
         let err = WhisperEngine::load("x", Path::new("nope.bin")).err().unwrap();
@@ -90,7 +85,7 @@ mod tests {
     fn silence_gives_no_words() {
         let mut e = WhisperEngine::load("whisper-base-en", &base_en()).unwrap();
         let text = e.transcribe(&vec![0.0; 16_000]).unwrap();
-        assert_eq!(without_tags(&text), "", "got {text:?}");
+        assert_eq!(crate::typing::clean_text(&text), "", "got {text:?}");
         assert_eq!(e.model_id(), "whisper-base-en");
     }
 }
