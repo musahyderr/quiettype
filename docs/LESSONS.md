@@ -31,3 +31,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Why:** Whisper was trained on subtitles, and on empty audio it guesses common filler words.
 - **Fix:** drop any segment whose `no_speech_probability` is above 0.6 (plus silence trimming before the model).
 - **Rule:** never trust a speech model's output on silence; test it explicitly.
+
+## 2026-12-13: a download "succeeded" but the app couldn't find it
+- **What happened:** the Whisper model was downloaded and its fingerprint checked from Claude's tools, yet `transcribe_file` in the owner's terminal said "Model file not found".
+- **Why:** Claude's commands run in a sandbox that keeps its own private copy of `AppData\Local` for writes. Files written there never reached the real folder. Files inside the repo folder, `C:\Users\Dell\tools` and `~/.cargo` were real.
+- **Fix:** downloaded again through the owner's own terminal (`target\get-whisper-base-en.ps1`).
+- **Rule:** anything mello's data folder must hold is written by mello itself or from the owner's terminal, then checked from the owner's terminal, not only from Claude's.
