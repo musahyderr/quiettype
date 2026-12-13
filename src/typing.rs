@@ -65,6 +65,14 @@ fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     }
 }
 
+/// Puts text on the clipboard marked "private": Windows keeps it out of clipboard history
+/// (Win+V) and never uploads it to cloud clipboard sync. Your dictations stay on this laptop.
+pub fn set_private_text(clipboard: &mut arboard::Clipboard, text: &str) -> anyhow::Result<()> {
+    use arboard::SetExtWindows;
+    clipboard.set().exclude_from_monitoring().text(text.to_string())?;
+    Ok(())
+}
+
 /// Puts `text` at the cursor of whatever app is in front, by pasting it.
 /// Your clipboard is put back the way it was afterwards.
 pub fn type_text(text: &str) -> anyhow::Result<()> {
@@ -75,9 +83,7 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
     let saved = clipboard.get_text().ok(); // None if it held nothing, or a picture
 
     // A trailing space, so the next dictation doesn't glue onto this one.
-    clipboard
-        .set_text(format!("{text} "))
-        .context("Couldn't put the text on the clipboard")?;
+    set_private_text(&mut clipboard, &format!("{text} ")).context("Couldn't put the text on the clipboard")?;
     sleep(Duration::from_millis(30)); // let Windows settle the clipboard
 
     // Left Ctrl + V: Left, so our own Right Ctrl hotkey never sees it.
@@ -90,7 +96,8 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
 
     sleep(Duration::from_millis(150)); // let the app read the clipboard before we restore it
     match saved {
-        Some(old) => clipboard.set_text(old)?,
+        // Also private: your old text is already in history once; don't add a second copy.
+        Some(old) => set_private_text(&mut clipboard, &old)?,
         None => clipboard.clear()?,
     }
     Ok(())
@@ -124,5 +131,24 @@ mod tests {
     #[test]
     fn removes_known_sound_words_in_brackets() {
         assert_eq!(clean_text("(silence) hi (Laughs) there [Music]"), "hi there");
+    }
+
+    #[test]
+    #[ignore = "uses the real Windows clipboard"]
+    fn dictated_text_is_kept_out_of_clipboard_history() {
+        use windows::Win32::System::DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
+        use windows::core::w;
+        let mut clipboard = arboard::Clipboard::new().unwrap();
+        let before = clipboard.get_text().ok();
+        set_private_text(&mut clipboard, "secret dictation").unwrap();
+        // The marker Windows' clipboard history and cloud sync look for, to skip an item.
+        let ok = unsafe {
+            let marker = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+            IsClipboardFormatAvailable(marker).is_ok()
+        };
+        if let Some(old) = before {
+            let _ = set_private_text(&mut clipboard, &old);
+        }
+        assert!(ok, "the dictation must carry the 'exclude from history' marker");
     }
 }

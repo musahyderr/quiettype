@@ -37,7 +37,7 @@ pub fn verify(path: &Path, sha256: &str) -> anyhow::Result<()> {
     let got = hex(&hasher.finalize());
     if got != sha256 {
         anyhow::bail!(
-            "Model file {} doesn't match its fingerprint (damaged or changed). Delete it and download again.",
+            "Model file {} doesn't match its fingerprint (damaged or changed).",
             path.display()
         );
     }

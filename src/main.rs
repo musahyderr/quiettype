@@ -9,7 +9,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use anyhow::Context;
-use mello::audio::capture::Recorder;
+use mello::audio::capture::{Recorder, needs_reopen};
 use mello::audio::mute::default_mic_muted;
 use mello::hotkey::{self, KeyEvent};
 use mello::pipeline::{self, Job, Outcome};
@@ -35,7 +35,8 @@ fn main() -> anyhow::Result<()> {
     }
     let (language, info) = setup::choose(&conn)?;
     let started = Instant::now();
-    let engine = load_engine(info, &paths::models_dir().join(info.id))?;
+    let dir = paths::models_dir().join(info.id);
+    let engine = setup::load_with_repair(|| load_engine(info, &dir), || setup::fetch(info, &conn))?;
     println!("{} loaded in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
 
     // 4. The worker: turns each recording into text, pastes it, and saves it.
@@ -74,9 +75,15 @@ fn main() -> anyhow::Result<()> {
     println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Close this window to quit.)");
 
     // 7. The main loop: one turn per key event.
+    let mut pressed_at = Instant::now();
     for event in key_rx {
         match event {
             KeyEvent::Down => {
+                pressed_at = Instant::now();
+                if recorder.as_ref().is_some_and(Recorder::failed) {
+                    println!("The microphone was disconnected. Reopening it...");
+                    recorder = None;
+                }
                 if recorder.is_none() {
                     recorder = open_microphone();
                 }
@@ -88,8 +95,9 @@ fn main() -> anyhow::Result<()> {
             KeyEvent::Up => {
                 let Some(rec) = recorder.as_mut() else { continue };
                 let recording = rec.stop();
-                if !recording.samples.is_empty() && recording.samples.iter().all(|&s| s == 0.0) {
-                    // Pure silence: the mic is muted, or its stream died. Say which, and reopen.
+                if needs_reopen(&recording, pressed_at.elapsed(), rec.failed()) {
+                    // Nothing usable arrived: muted, unplugged, or a dead stream. Say which, and reopen.
+                    drop(recorder.take()); // close the old stream before opening a new one
                     explain_silence();
                     recorder = open_microphone();
                     continue;

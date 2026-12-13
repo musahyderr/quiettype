@@ -48,3 +48,17 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
   with the folder holding the real DLLs before the first sherpa-onnx call.
 - **Rule:** any native DLL whose name might also exist in System32 must be delay-loaded from an
   explicit folder. Never rely on the default DLL search order.
+
+## 2026-12-14: Final review found four real gaps
+- **Padding inflated a threshold.** The "at least 0.3 s of speech" check ran *after* 150 ms of
+  padding was added on each side, so a 40 ms click passed. **Rule:** measure a quantity before
+  any padding or decoration is added to it; test with a short burst inside a long silence.
+- **Stored install state trusted over the files.** A model marked "installed" in the database
+  was reused even when its file was damaged, so mello failed on every start. **Rule:** when a
+  stored "it's fine" disagrees with the files, the files win; repair automatically, once.
+- **"Dead mic" check missed the empty case.** An unplugged mic sends *no* samples, not zeros, and
+  the reopen check only looked for zeros. **Rule:** list every way a source can fail (zeros,
+  nothing, an error callback) and test each one.
+- **Clipboard history leak.** Pasting via the clipboard put every dictation into Win+V history
+  and cloud clipboard sync. **Rule:** clipboard text that's only a vehicle must be marked
+  "exclude from monitoring".

@@ -46,6 +46,43 @@ fn size_text(bytes: u64) -> String {
     format!("{} MB", (bytes as f64 / 1_000_000.0).round())
 }
 
+/// Downloads (or re-checks) a model's files, showing progress.
+/// Files already present with the right fingerprint are kept; only missing or damaged ones are fetched.
+pub fn fetch(info: &ModelInfo, conn: &Connection) -> anyhow::Result<()> {
+    if looks_downloaded(info) {
+        println!("Checking the {} files already on this laptop...", info.display_name);
+    } else {
+        println!("Downloading {} ({}) from {}", info.display_name, size_text(info.total_bytes()), info.source_url);
+    }
+    let mut last_shown = u64::MAX;
+    download::download(info, &crate::paths::models_dir(), conn, &mut |done, total| {
+        let pct = done * 100 / total.max(1);
+        if pct != last_shown && (pct % 5 == 0) {
+            print!("\r  {pct:>3}%  ({} of {})", size_text(done), size_text(total));
+            let _ = std::io::stdout().flush();
+            last_shown = pct;
+        }
+    })?;
+    println!("\n  Done. Fingerprint checked.\n  Credit: {}", info.credit);
+    Ok(())
+}
+
+/// Loads a model; if that fails (a file missing or damaged on disk), repairs it once and
+/// tries again. Without this, a damaged file would stop mello on every start.
+pub fn load_with_repair<T>(
+    mut load: impl FnMut() -> anyhow::Result<T>,
+    mut repair: impl FnMut() -> anyhow::Result<()>,
+) -> anyhow::Result<T> {
+    match load() {
+        Ok(engine) => Ok(engine),
+        Err(first) => {
+            println!("The model's files are missing or damaged ({first:#}). Fetching them again...");
+            repair().map_err(|e| e.context(format!("Couldn't repair the model ({first:#})")))?;
+            load()
+        }
+    }
+}
+
 /// Returns the language and model to use, asking (and downloading) only when needed.
 pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)> {
     // 1. Language.
@@ -95,21 +132,7 @@ pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)>
     };
     let info = options[pick];
 
-    if looks_downloaded(info) {
-        println!("Checking the {} files already on this laptop (no internet needed)...", info.display_name);
-    } else {
-        println!("Downloading {} ({}) from {}", info.display_name, size_text(info.total_bytes()), info.source_url);
-    }
-    let mut last_shown = u64::MAX;
-    download::download(info, &crate::paths::models_dir(), conn, &mut |done, total| {
-        let pct = done * 100 / total.max(1);
-        if pct != last_shown && (pct % 5 == 0) {
-            print!("\r  {pct:>3}%  ({} of {})", size_text(done), size_text(total));
-            let _ = std::io::stdout().flush();
-            last_shown = pct;
-        }
-    })?;
-    println!("\n  Done. Fingerprint checked.\n  Credit: {}", info.credit);
+    fetch(info, conn)?;
     repo::set_setting(conn, "model_id", &json!(info.id))?;
     Ok((language, info))
 }
@@ -131,6 +154,34 @@ mod tests {
         assert_eq!(offered.len(), 3);
         assert_eq!(offered[0].id, "parakeet-tdt-0.6b-v2-en");
         assert!(offered[0].recommended);
+    }
+
+    // Review finding: a damaged model used to lock you out until you found --choose-model.
+    #[test]
+    fn damaged_model_is_repaired_once_then_loads() {
+        let mut loads = 0;
+        let mut repairs = 0;
+        let got = load_with_repair(
+            || { loads += 1; if loads == 1 { anyhow::bail!("doesn't match its fingerprint") } else { Ok("engine") } },
+            || { repairs += 1; Ok(()) },
+        )
+        .unwrap();
+        assert_eq!((got, loads, repairs), ("engine", 2, 1));
+    }
+
+    #[test]
+    fn healthy_model_is_not_downloaded_again() {
+        let mut repairs = 0;
+        let got = load_with_repair(|| Ok(7), || { repairs += 1; Ok(()) }).unwrap();
+        assert_eq!((got, repairs), (7, 0));
+    }
+
+    #[test]
+    fn failed_repair_says_what_happened() {
+        let err = load_with_repair::<()>(|| anyhow::bail!("file missing"), || anyhow::bail!("no internet"))
+            .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("file missing") && msg.contains("no internet"), "{msg}");
     }
 
     #[test]

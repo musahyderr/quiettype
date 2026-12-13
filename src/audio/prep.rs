@@ -43,39 +43,42 @@ pub fn resample(samples: &[f32], from: u32, to: u32) -> anyhow::Result<Vec<f32>>
     Ok(output.take_data())
 }
 
-/// Cuts the silence off both ends. Returns an empty list if nothing was loud enough.
-pub fn trim_silence(samples: &[f32], rate: u32, threshold_rms: f32) -> Vec<f32> {
+/// Where the speech is: the first and last sample of the loud part, with no padding.
+/// `None` if nothing was loud enough.
+fn speech_span(samples: &[f32], rate: u32, threshold_rms: f32) -> Option<(usize, usize)> {
     let frame = ((rate as f32 * FRAME_SECS) as usize).max(1);
-    let pad = (rate as f32 * PAD_SECS) as usize;
-
     let is_speech = |chunk: &[f32]| {
         let rms = (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32).sqrt();
         rms >= threshold_rms
     };
-    let loud: Vec<usize> = samples
-        .chunks(frame)
-        .enumerate()
-        .filter(|(_, chunk)| is_speech(chunk))
-        .map(|(i, _)| i)
-        .collect();
+    let mut loud = samples.chunks(frame).enumerate().filter(|(_, c)| is_speech(c)).map(|(i, _)| i);
+    let first = loud.next()?;
+    let last = loud.last().unwrap_or(first);
+    Some((first * frame, ((last + 1) * frame).min(samples.len())))
+}
 
-    let (Some(&first), Some(&last)) = (loud.first(), loud.last()) else {
+/// Cuts the silence off both ends, keeping a little padding so no word gets clipped.
+/// Returns an empty list if nothing was loud enough.
+pub fn trim_silence(samples: &[f32], rate: u32, threshold_rms: f32) -> Vec<f32> {
+    let Some((start, end)) = speech_span(samples, rate, threshold_rms) else {
         return Vec::new();
     };
-    let start = (first * frame).saturating_sub(pad);
-    let end = ((last + 1) * frame + pad).min(samples.len());
-    samples[start..end].to_vec()
+    let pad = (rate as f32 * PAD_SECS) as usize;
+    samples[start.saturating_sub(pad)..(end + pad).min(samples.len())].to_vec()
 }
 
 /// The whole of block 3: mono → 16 kHz → trim. `None` means "too short to bother the model".
 pub fn prepare(rec: &Recording) -> anyhow::Result<Option<Vec<f32>>> {
     let mono = to_mono(&rec.samples, rec.channels);
     let at_16k = resample(&mono, rec.sample_rate, TARGET_RATE)?;
-    let trimmed = trim_silence(&at_16k, TARGET_RATE, DEFAULT_SILENCE_RMS);
-    if (trimmed.len() as f32) < MIN_SPEECH_SECS * TARGET_RATE as f32 {
+    // Measure the speech itself, before padding: a single click must not count as 0.3 s.
+    let Some((start, end)) = speech_span(&at_16k, TARGET_RATE, DEFAULT_SILENCE_RMS) else {
+        return Ok(None);
+    };
+    if ((end - start) as f32) < MIN_SPEECH_SECS * TARGET_RATE as f32 {
         return Ok(None);
     }
-    Ok(Some(trimmed))
+    Ok(Some(trim_silence(&at_16k, TARGET_RATE, DEFAULT_SILENCE_RMS)))
 }
 
 #[cfg(test)]
@@ -129,6 +132,23 @@ mod tests {
     fn too_short_is_skipped() {
         let rec = Recording { samples: vec![0.3; 1_600], sample_rate: 16_000, channels: 1 }; // 0.1 s
         assert!(prepare(&rec).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_short_noise_inside_a_longer_hold_is_skipped() {
+        // Review finding: a 40 ms click in a 1 s hold used to count as 340 ms (padding included).
+        let mut samples = vec![0.0f32; 16_000];
+        samples[8_000..8_640].fill(0.3); // 40 ms burst
+        let rec = Recording { samples, sample_rate: 16_000, channels: 1 };
+        assert!(prepare(&rec).unwrap().is_none());
+    }
+
+    #[test]
+    fn just_enough_speech_still_counts() {
+        let mut samples = vec![0.0f32; 16_000];
+        samples[4_000..9_600].fill(0.3); // 350 ms of speech
+        let rec = Recording { samples, sample_rate: 16_000, channels: 1 };
+        assert!(prepare(&rec).unwrap().is_some());
     }
 
     #[test]

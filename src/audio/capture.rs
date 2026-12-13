@@ -33,6 +33,8 @@ pub struct Recorder {
     _stream: cpal::Stream, // kept alive: dropping it closes the microphone
     buffer: Arc<Mutex<Vec<f32>>>,
     recording: Arc<AtomicBool>,
+    /// Set by cpal's error callback when Windows says the device is gone (e.g. unplugged).
+    failed: Arc<AtomicBool>,
     sample_rate: u32,
     channels: u16,
 }
@@ -73,13 +75,14 @@ impl Recorder {
         let config = supported.config();
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let recording = Arc::new(AtomicBool::new(false));
+        let failed = Arc::new(AtomicBool::new(false));
 
         // Microphones hand over numbers in different formats; we convert all of them to f32.
         let stream = match supported.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &buffer, &recording),
-            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &recording),
-            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &recording),
-            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &recording),
+            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &buffer, &recording, &failed),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &recording, &failed),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &recording, &failed),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &recording, &failed),
             other => anyhow::bail!("This microphone uses a sound format mello can't read yet: {other:?}"),
         }?;
         stream.play().context("Couldn't start the microphone")?;
@@ -88,9 +91,15 @@ impl Recorder {
             _stream: stream,
             buffer,
             recording,
+            failed,
             sample_rate: config.sample_rate,
             channels: config.channels,
         })
+    }
+
+    /// True once Windows has said this microphone is gone; it must be reopened.
+    pub fn failed(&self) -> bool {
+        self.failed.load(Ordering::SeqCst)
     }
 
     /// Starts saving sound (throws away anything from before).
@@ -109,10 +118,29 @@ impl Recorder {
 
 /// Prints microphone errors at most once every 10 seconds (with how many happened),
 /// instead of hundreds of lines when the sound system hiccups.
-fn error_reporter() -> impl FnMut(cpal::Error) + Send + 'static {
+/// Errors that mean the microphone is gone for good (until reopened). Glitches such as
+/// "buffer underrun" happen constantly and are harmless, so they don't count.
+fn is_fatal(kind: cpal::ErrorKind) -> bool {
+    matches!(kind, cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::HostUnavailable)
+}
+
+/// Should the microphone be reopened after this recording?
+/// - Windows said the device is gone, or
+/// - you held the key a while but not a single sample arrived (an unplugged mic), or
+/// - every sample is exactly zero (muted, or a stream that died silently).
+pub fn needs_reopen(rec: &Recording, held: std::time::Duration, stream_failed: bool) -> bool {
+    let nothing_arrived = rec.samples.is_empty() && held >= std::time::Duration::from_millis(200);
+    let all_zero = !rec.samples.is_empty() && rec.samples.iter().all(|&s| s == 0.0);
+    stream_failed || nothing_arrived || all_zero
+}
+
+fn error_reporter(failed: Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + 'static {
     let mut last_print: Option<std::time::Instant> = None;
     let mut unprinted = 0u32;
     move |err| {
+        if is_fatal(err.kind()) {
+            failed.store(true, Ordering::SeqCst);
+        }
         unprinted += 1;
         let due = last_print.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(10));
         if due {
@@ -130,6 +158,7 @@ fn build<T>(
     config: &cpal::StreamConfig,
     buffer: &Arc<Mutex<Vec<f32>>>,
     recording: &Arc<AtomicBool>,
+    failed: &Arc<AtomicBool>,
 ) -> anyhow::Result<cpal::Stream>
 where
     T: SizedSample,
@@ -145,7 +174,7 @@ where
                 buf.extend(data.iter().map(|s| s.to_sample::<f32>()));
             }
         },
-        error_reporter(),
+        error_reporter(Arc::clone(failed)),
         None,
     )?;
     Ok(stream)
@@ -153,6 +182,30 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    fn rec(samples: Vec<f32>) -> Recording {
+        Recording { samples, sample_rate: 16_000, channels: 1 }
+    }
+
+    #[test]
+    fn unplugging_is_fatal_but_glitches_are_not() {
+        assert!(is_fatal(cpal::ErrorKind::DeviceNotAvailable));
+        assert!(is_fatal(cpal::ErrorKind::HostUnavailable));
+        assert!(!is_fatal(cpal::ErrorKind::DeviceBusy));
+        assert!(!is_fatal(cpal::ErrorKind::DeviceChanged)); // Windows reroutes; the stream lives on
+    }
+
+    #[test]
+    fn when_the_mic_needs_reopening() {
+        let one_s = Duration::from_secs(1);
+        // Review finding: an unplugged mic sends nothing at all, so the clip is empty.
+        assert!(needs_reopen(&rec(vec![]), one_s, false), "held 1 s, got nothing");
+        assert!(!needs_reopen(&rec(vec![]), Duration::from_millis(50), false), "a quick tap may be empty");
+        assert!(needs_reopen(&rec(vec![0.0; 16_000]), one_s, false), "pure zeros: muted or dead");
+        assert!(needs_reopen(&rec(vec![0.1; 16_000]), one_s, true), "Windows said the device is gone");
+        assert!(!needs_reopen(&rec(vec![0.1; 16_000]), one_s, false), "normal recording");
+    }
     use super::*;
 
     #[test]
