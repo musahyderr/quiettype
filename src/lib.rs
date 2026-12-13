@@ -6,3 +6,5 @@ pub mod hotkey;
 pub mod audio;
 pub mod stt;
 pub mod typing;
+pub mod pipeline;
+pub mod instance;

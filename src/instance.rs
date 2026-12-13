@@ -1,0 +1,53 @@
+//! Makes sure only one copy of mello runs at a time. Two copies would both hear the
+//! hotkey and both type your words (we saw this happen with the demos).
+
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::core::HSTRING;
+
+/// While this is alive, this copy of mello is "the" copy. Dropping it frees the claim.
+pub struct InstanceGuard(HANDLE);
+
+impl Drop for InstanceGuard {
+    fn drop(&mut self) {
+        // SAFETY: we own this handle and close it exactly once.
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+// SAFETY: a mutex handle may be closed from any thread.
+unsafe impl Send for InstanceGuard {}
+
+/// Tries to become the only running copy. `Ok(None)` means another copy already is.
+///
+/// Uses a named Windows mutex: a name every copy of mello asks for. The first gets it;
+/// later ones are told "that name already exists".
+pub fn claim(name: &str) -> anyhow::Result<Option<InstanceGuard>> {
+    let full = HSTRING::from(format!("Local\\{name}"));
+    // SAFETY: plain Win32 call; we check the result and the last error right after.
+    let handle = unsafe { CreateMutexW(None, false, &full) }?;
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        return Ok(None);
+    }
+    Ok(Some(InstanceGuard(handle)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_claim_is_refused_until_first_is_dropped() {
+        let name = format!("mello-test-{}", std::process::id());
+        let first = claim(&name).unwrap();
+        assert!(first.is_some(), "first copy gets the lock");
+        assert!(claim(&name).unwrap().is_none(), "second copy is refused");
+        drop(first);
+        assert!(claim(&name).unwrap().is_some(), "free again once the first copy exits");
+    }
+}

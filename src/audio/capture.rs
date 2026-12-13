@@ -107,6 +107,22 @@ impl Recorder {
     }
 }
 
+/// Prints microphone errors at most once every 10 seconds (with how many happened),
+/// instead of hundreds of lines when the sound system hiccups.
+fn error_reporter() -> impl FnMut(cpal::Error) + Send + 'static {
+    let mut last_print: Option<std::time::Instant> = None;
+    let mut unprinted = 0u32;
+    move |err| {
+        unprinted += 1;
+        let due = last_print.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(10));
+        if due {
+            eprintln!("microphone warning ({unprinted}x): {err}");
+            last_print = Some(std::time::Instant::now());
+            unprinted = 0;
+        }
+    }
+}
+
 /// Builds the microphone stream for one sample format `T`.
 /// cpal calls the closure below roughly every 10 ms with a fresh batch of samples.
 fn build<T>(
@@ -129,7 +145,7 @@ where
                 buf.extend(data.iter().map(|s| s.to_sample::<f32>()));
             }
         },
-        |err| eprintln!("microphone error: {err}"),
+        error_reporter(),
         None,
     )?;
     Ok(stream)

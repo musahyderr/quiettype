@@ -1,3 +1,103 @@
-fn main() {
-    println!("mello data folder: {}", mello::paths::data_dir().display());
+//! mello: hold Right Ctrl, speak, let go, and your words are typed where the cursor is.
+//!
+//! Three threads work together (see docs/learn/06-wiring.md):
+//!   hotkey thread  → tells us when Right Ctrl goes down / up
+//!   main thread    → starts / stops the microphone, hands finished recordings on
+//!   worker thread  → audio prep → Whisper → clean text → paste at the cursor
+
+use std::sync::mpsc;
+use std::time::Instant;
+
+use anyhow::Context;
+use mello::audio::capture::Recorder;
+use mello::audio::mute::default_mic_muted;
+use mello::hotkey::{self, KeyEvent};
+use mello::pipeline::{self, Job, Outcome};
+use mello::stt::whisper::WhisperEngine;
+use mello::{instance, paths, typing};
+
+const MODEL_ID: &str = "whisper-base-en";
+
+fn main() -> anyhow::Result<()> {
+    // 1. Only one copy at a time.
+    let Some(_guard) = instance::claim("mello-single-instance")? else {
+        println!("mello is already running. Use that window, or close it first.");
+        return Ok(());
+    };
+
+    // 2. Load the speech model once (Task 8 will let you choose and download models).
+    let model_path = paths::models_dir().join(MODEL_ID).join("ggml-base.en.bin");
+    let started = Instant::now();
+    let engine = WhisperEngine::load(MODEL_ID, &model_path)?;
+    println!("Model {MODEL_ID} loaded in {} ms.", started.elapsed().as_millis());
+
+    // 3. The worker: turns each recording into text and pastes it.
+    let (job_tx, job_rx) = mpsc::channel::<Job>();
+    let _worker = pipeline::run_worker(job_rx, Box::new(engine), |outcome| match outcome {
+        Outcome::Typed { text, latency_ms, .. } => match typing::type_text(&text) {
+            Ok(()) => println!("  typed in {latency_ms} ms: {text}"),
+            Err(e) => println!("  couldn't type it ({e:#}). The text was: {text}"),
+        },
+        Outcome::Skipped(why) => println!("  skipped: {why}"),
+        Outcome::Failed(e) => println!("  failed: {e}"),
+    });
+
+    // 4. The microphone (if it fails now, we try again on the next key press).
+    let mut recorder = open_microphone();
+
+    // 5. The hotkey.
+    let (key_tx, key_rx) = mpsc::channel();
+    let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, key_tx)
+        .context("Couldn't listen for Right Ctrl")?;
+    println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Close this window to quit.)");
+
+    // 6. The main loop: one turn per key event.
+    for event in key_rx {
+        match event {
+            KeyEvent::Down => {
+                if recorder.is_none() {
+                    recorder = open_microphone();
+                }
+                if let Some(rec) = recorder.as_mut() {
+                    rec.start();
+                    println!("Listening...");
+                }
+            }
+            KeyEvent::Up => {
+                let Some(rec) = recorder.as_mut() else { continue };
+                let recording = rec.stop();
+                if !recording.samples.is_empty() && recording.samples.iter().all(|&s| s == 0.0) {
+                    // Pure silence: the mic is muted, or its stream died. Say which, and reopen.
+                    explain_silence();
+                    recorder = open_microphone();
+                    continue;
+                }
+                let _ = job_tx.send(Job { recording, released_at: Instant::now() });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Opens the default microphone, warning if Windows has it muted.
+fn open_microphone() -> Option<Recorder> {
+    match Recorder::open_default() {
+        Ok(rec) => {
+            if matches!(default_mic_muted(), Ok(true)) {
+                println!("Warning: your microphone is muted in Windows. Unmute it, or mello will hear nothing.");
+            }
+            Some(rec)
+        }
+        Err(e) => {
+            println!("Microphone problem: {e:#}. I'll try again when you press Right Ctrl.");
+            None
+        }
+    }
+}
+
+fn explain_silence() {
+    match default_mic_muted() {
+        Ok(true) => println!("  heard nothing: your microphone is muted in Windows. Unmute it and try again."),
+        _ => println!("  heard nothing at all: the microphone stopped sending sound. Reopening it..."),
+    }
 }
