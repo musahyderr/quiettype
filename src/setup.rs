@@ -146,6 +146,9 @@ pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)>
     let options = options_for_laptop(&language, laptop.power());
     anyhow::ensure!(!options.is_empty(), "No models are available for language {language}");
     println!("\nThis laptop: {}.", laptop.describe());
+    if !options[0].weight.suits(laptop.power()) {
+        println!("Note: every model for this language is heavy for this laptop, so expect a wait after you speak.");
+    }
     println!("Choose a speech model (downloaded once, then mello works offline):");
     for (i, m) in options.iter().enumerate() {
         let tag = if i == 0 { "  (recommended for this laptop)" } else { "" };
@@ -227,9 +230,9 @@ mod tests {
     fn the_laptop_pick_is_listed_first() {
         use crate::hardware::Power;
         let low = options_for_laptop("hi", Power::Low);
-        assert_eq!(low[0].id, "whisper-small-q5");
-        assert_eq!(low.len(), 3, "the other models are still offered");
-        assert_eq!(options_for_laptop("hi", Power::High)[0].id, "whisper-large-v3-turbo-q5");
+        assert_eq!(low[0].id, "whisper-large-v3-turbo-q5");
+        assert_eq!(low.len(), 2, "the other model is still offered");
+        assert_eq!(options_for_laptop("hi", Power::High)[0].id, "whisper-large-v3-turbo-q8");
     }
 
     #[test]

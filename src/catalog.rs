@@ -14,7 +14,7 @@ pub struct ModelFile {
 }
 
 /// How heavy a model is to run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Weight {
     /// Small Whisper models: fine on any laptop.
     Light,
@@ -25,7 +25,7 @@ pub enum Weight {
 }
 
 impl Weight {
-    fn suits(self, power: crate::hardware::Power) -> bool {
+    pub fn suits(self, power: crate::hardware::Power) -> bool {
         use crate::hardware::Power;
         match power {
             Power::Low => self == Weight::Light,
@@ -247,7 +247,7 @@ pub static CATALOG: &[ModelInfo] = &[
         credit: WHISPER_CREDIT,
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
         weight: Weight::Medium,
-        recommended_for: WHISPER_ONLY_LANGS,
+        recommended_for: &[],
         files: &[ModelFile {
             name: "ggml-large-v3-turbo-q5_0.bin",
             url: whisper_cpp!("ggml-large-v3-turbo-q5_0.bin"),
@@ -265,7 +265,7 @@ pub static CATALOG: &[ModelInfo] = &[
         credit: WHISPER_CREDIT,
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
         weight: Weight::Heavy,
-        recommended_for: &[],
+        recommended_for: WHISPER_ONLY_LANGS,
         files: &[ModelFile {
             name: "ggml-large-v3-turbo-q8_0.bin",
             url: whisper_cpp!("ggml-large-v3-turbo-q8_0.bin"),
@@ -295,20 +295,29 @@ pub static CATALOG: &[ModelInfo] = &[
 
 /// The models offered for one language, recommended first.
 pub fn for_language(lang: &str) -> Vec<&'static ModelInfo> {
-    let mut list: Vec<_> = CATALOG.iter().filter(|m| m.serves(lang)).collect();
+    let failed = |m: &ModelInfo| FAILED_CHECK.contains(&(lang, m.id));
+    let mut list: Vec<_> = CATALOG.iter().filter(|m| m.serves(lang) && !failed(m)).collect();
     // Stable sort: the recommended model first, the rest keep catalog order.
     list.sort_by_key(|m| !m.recommended_in(lang));
     list
 }
 
+/// (language, model) pairs that failed the real-speech check (`examples/language_check.rs`,
+/// results in `docs/languages.md`). They are never offered for that language.
+pub const FAILED_CHECK: &[(&str, &str)] = &[
+    ("hi", "whisper-small-q5"), // 65% word errors
+    ("ur", "whisper-small-q5"), // 35% word errors
+];
+
 /// The model to recommend for `lang` on a laptop of this `power`: the catalog's pick if the
-/// laptop can run it well, otherwise the best lighter model for that language.
+/// laptop can run it well, otherwise the best lighter model for that language. If none is light
+/// enough, the lightest one (slow beats wrong).
 pub fn recommended_for(lang: &str, power: crate::hardware::Power) -> &'static ModelInfo {
     let options = for_language(lang);
     options
         .iter()
         .find(|m| m.weight.suits(power))
-        .or(options.first())
+        .or_else(|| options.iter().min_by_key(|m| m.weight))
         .copied()
         .expect("every language in LANGUAGES has at least one model")
 }
@@ -352,7 +361,16 @@ mod tests {
 
     #[test]
     fn hindi_offers_turbo_first() {
-        assert_eq!(ids("hi"), ["whisper-large-v3-turbo-q5", "whisper-large-v3-turbo-q8", "whisper-small-q5"]);
+        assert_eq!(ids("hi"), ["whisper-large-v3-turbo-q8", "whisper-large-v3-turbo-q5"]);
+    }
+
+    /// Whisper small failed the real-speech check for Hindi and Urdu (65% and 35% word errors).
+    #[test]
+    fn models_that_failed_the_check_are_not_offered() {
+        for lang in ["hi", "ur"] {
+            assert!(!ids(lang).contains(&"whisper-small-q5"), "{lang}");
+        }
+        assert!(ids("de").contains(&"whisper-small-q5"), "only the failed pairs are removed");
     }
 
     #[test]
@@ -363,7 +381,8 @@ mod tests {
     #[test]
     fn low_power_laptop_gets_a_light_model() {
         use crate::hardware::Power;
-        assert_eq!(recommended_for("hi", Power::Low).id, "whisper-small-q5");
+        // No light model passed for Hindi: the lightest one that did is offered instead.
+        assert_eq!(recommended_for("hi", Power::Low).id, "whisper-large-v3-turbo-q5");
         assert_eq!(recommended_for("de", Power::Low).id, "whisper-small-q5");
         assert_eq!(recommended_for("en", Power::Low).weight, Weight::Light);
     }
@@ -372,10 +391,13 @@ mod tests {
     fn strong_laptop_gets_the_catalog_choice() {
         use crate::hardware::Power;
         for lang in ["en", "hi", "ur", "de", "ja"] {
-            let top = for_language(lang)[0];
-            assert_eq!(recommended_for(lang, Power::High).id, top.id, "{lang}");
-            assert_eq!(recommended_for(lang, Power::Medium).id, top.id, "{lang}: no recommended model is Heavy");
+            assert_eq!(recommended_for(lang, Power::High).id, for_language(lang)[0].id, "{lang}");
         }
+        for lang in ["en", "de"] {
+            assert_eq!(recommended_for(lang, Power::Medium).id, for_language(lang)[0].id, "{lang}");
+        }
+        // turbo q8 is Heavy: a medium laptop gets q5 for the Whisper-only languages.
+        assert_eq!(recommended_for("hi", Power::Medium).id, "whisper-large-v3-turbo-q5");
     }
 
     #[test]
