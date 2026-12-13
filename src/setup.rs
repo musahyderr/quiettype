@@ -208,9 +208,9 @@ mod tests {
         repo::upsert_model(
             &conn,
             &repo::ModelRow {
-                id: info.id.into(), family: info.family.into(), language: "en".into(),
+                id: info.id.into(), family: info.family.into(),
                 display_name: info.display_name.into(), licence: info.licence.into(),
-                source_url: info.source_url.into(), recommended: false,
+                source_url: info.source_url.into(), languages: vec!["en".into()],
             },
             &[],
         )

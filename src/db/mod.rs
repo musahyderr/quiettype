@@ -61,6 +61,18 @@ fn migrations() -> Migrations<'static> {
                 detail  TEXT NOT NULL DEFAULT ''
             );",
         ),
+        // 2. One model can serve many languages (languages design, 2026-12-14).
+        //    Existing installs keep their language; `recommended` now comes from the catalog.
+        M::up(
+            "CREATE TABLE model_languages (
+                model_id TEXT NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+                language TEXT NOT NULL,
+                PRIMARY KEY (model_id, language)
+            );
+            INSERT INTO model_languages (model_id, language) SELECT id, language FROM models;
+            ALTER TABLE models DROP COLUMN language;
+            ALTER TABLE models DROP COLUMN recommended;",
+        ),
     ])
 }
 
@@ -99,8 +111,36 @@ mod tests {
         let conn = open(&path).unwrap(); // second open: nothing left to apply
         assert_eq!(
             tables(&conn),
-            vec!["meta", "model_files", "models", "privacy_log", "settings", "transcripts"]
+            vec!["meta", "model_files", "model_languages", "models", "privacy_log", "settings", "transcripts"]
         );
+    }
+
+    /// The owner's real mello.db was made by migration 1 only. Upgrading must lose nothing.
+    #[test]
+    fn migration_2_keeps_english_install_and_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mello.db");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+            migrations().to_version(&mut conn, 1).unwrap();
+            conn.execute_batch(
+                "INSERT INTO models (id, family, language, display_name, licence, source_url, recommended)
+                     VALUES ('whisper-base-en', 'whisper', 'en', 'Whisper base', 'MIT', 'u', 0);
+                 INSERT INTO model_files VALUES ('whisper-base-en', 'ggml-base.en.bin', 1, 'aa');
+                 INSERT INTO transcripts (duration_ms, language, model_id, text, latency_ms)
+                     VALUES (1, 'en', 'whisper-base-en', 'kept', 1);",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let ids: Vec<String> = repo::installed_models(&conn, "en").unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["whisper-base-en"], "the installed English model is still found");
+        let history = repo::recent_transcripts(&conn, 10).unwrap();
+        assert_eq!(history[0].text, "kept");
+        assert_eq!(history[0].model_id.as_deref(), Some("whisper-base-en"));
+        let files: i64 = conn.query_row("SELECT count(*) FROM model_files", [], |r| r.get(0)).unwrap();
+        assert_eq!(files, 1);
     }
 
     #[test]

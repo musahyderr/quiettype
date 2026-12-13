@@ -9,11 +9,11 @@ pub use super::Connection;
 pub struct ModelRow {
     pub id: String,
     pub family: String,
-    pub language: String,
     pub display_name: String,
     pub licence: String,
     pub source_url: String,
-    pub recommended: bool,
+    /// Every language this model serves (stored in `model_languages`).
+    pub languages: Vec<String>,
 }
 
 /// One file belonging to a model, as stored in `model_files`.
@@ -119,13 +119,17 @@ pub fn forget_setting(conn: &Connection, key: &str) -> anyhow::Result<()> {
 pub fn upsert_model(conn: &Connection, m: &ModelRow, files: &[ModelFileRow]) -> anyhow::Result<()> {
     let tx = conn.unchecked_transaction()?; // all or nothing
     tx.execute(
-        "INSERT INTO models (id, family, language, display_name, licence, source_url, recommended)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT(id) DO UPDATE SET family = excluded.family, language = excluded.language,
+        "INSERT INTO models (id, family, display_name, licence, source_url)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET family = excluded.family,
              display_name = excluded.display_name, licence = excluded.licence,
-             source_url = excluded.source_url, recommended = excluded.recommended",
-        params![m.id, m.family, m.language, m.display_name, m.licence, m.source_url, m.recommended],
+             source_url = excluded.source_url",
+        params![m.id, m.family, m.display_name, m.licence, m.source_url],
     )?;
+    tx.execute("DELETE FROM model_languages WHERE model_id = ?1", [&m.id])?;
+    for lang in &m.languages {
+        tx.execute("INSERT INTO model_languages (model_id, language) VALUES (?1, ?2)", params![m.id, lang])?;
+    }
     tx.execute("DELETE FROM model_files WHERE model_id = ?1", [&m.id])?;
     for f in files {
         tx.execute(
@@ -137,24 +141,38 @@ pub fn upsert_model(conn: &Connection, m: &ModelRow, files: &[ModelFileRow]) -> 
     Ok(())
 }
 
-/// Installed models for one language, recommended first.
+/// Installed models that serve one language.
 pub fn installed_models(conn: &Connection, language: &str) -> anyhow::Result<Vec<ModelRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, family, language, display_name, licence, source_url, recommended
-         FROM models WHERE language = ?1 ORDER BY recommended DESC, id",
+        "SELECT m.id, m.family, m.display_name, m.licence, m.source_url
+         FROM models m JOIN model_languages l ON l.model_id = m.id
+         WHERE l.language = ?1 ORDER BY m.id",
     )?;
-    let rows = stmt.query_map([language], |r| {
-        Ok(ModelRow {
-            id: r.get(0)?,
-            family: r.get(1)?,
-            language: r.get(2)?,
-            display_name: r.get(3)?,
-            licence: r.get(4)?,
-            source_url: r.get(5)?,
-            recommended: r.get(6)?,
+    let rows = stmt
+        .query_map([language], |r| {
+            Ok(ModelRow {
+                id: r.get(0)?,
+                family: r.get(1)?,
+                display_name: r.get(2)?,
+                licence: r.get(3)?,
+                source_url: r.get(4)?,
+                languages: Vec::new(),
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter()
+        .map(|mut row| {
+            row.languages = model_languages(conn, &row.id)?;
+            Ok(row)
         })
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+        .collect()
+}
+
+/// The languages an installed model serves.
+fn model_languages(conn: &Connection, model_id: &str) -> anyhow::Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT language FROM model_languages WHERE model_id = ?1 ORDER BY language")?;
+    let langs = stmt.query_map([model_id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    Ok(langs)
 }
 
 #[cfg(test)]
@@ -173,11 +191,10 @@ mod tests {
             ModelRow {
                 id: "whisper-base-en".into(),
                 family: "whisper".into(),
-                language: "en".into(),
                 display_name: "Whisper base (English)".into(),
                 licence: "MIT".into(),
                 source_url: "https://huggingface.co/ggerganov/whisper.cpp".into(),
-                recommended: false,
+                languages: vec!["en".into()],
             },
             vec![
                 ModelFileRow { file_name: "ggml-base.en.bin".into(), size_bytes: 147_964_211, sha256: "a".repeat(64) },
@@ -248,6 +265,26 @@ mod tests {
         upsert_model(&conn, &m, &f).unwrap(); // installing twice is harmless
         assert_eq!(installed_models(&conn, "en").unwrap().len(), 1);
         assert!(installed_models(&conn, "ur").unwrap().is_empty());
+    }
+
+    #[test]
+    fn installed_v3_serves_every_v3_language() {
+        let (_d, conn) = db();
+        let v3 = ModelRow {
+            id: "parakeet-tdt-0.6b-v3".into(),
+            family: "parakeet".into(),
+            display_name: "Parakeet v3".into(),
+            licence: "CC BY 4.0".into(),
+            source_url: "u".into(),
+            languages: crate::catalog::PARAKEET_V3_LANGS.iter().map(|l| l.to_string()).collect(),
+        };
+        upsert_model(&conn, &v3, &[]).unwrap();
+        for lang in ["de", "uk", "mt"] {
+            assert_eq!(installed_models(&conn, lang).unwrap().len(), 1, "{lang}: no second download needed");
+        }
+        assert!(installed_models(&conn, "hi").unwrap().is_empty());
+        upsert_model(&conn, &v3, &[]).unwrap(); // installing again doesn't duplicate languages
+        assert_eq!(installed_models(&conn, "de").unwrap().len(), 1);
     }
 
     #[test]
