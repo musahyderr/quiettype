@@ -1,6 +1,7 @@
 # Phase 1: English core (design, 2026-12-13)
 
-Status: **draft, waiting for the owner's approval.**
+Status: **approved by the owner, 2026-12-13.** The owner's conditions: keep the database organised
+and clean, teach every block, and never push anything private.
 
 ## Intent
 
@@ -80,7 +81,23 @@ transcripts  id INTEGER PRIMARY KEY, created_at, duration_ms, language, model_id
 privacy_log  id INTEGER PRIMARY KEY, at, host, purpose, detail
 ```
 
+A model can be several files (Parakeet is four: encoder, decoder, joiner, tokens), so the file
+list sits in its own table instead of in `models`:
+
+```
+model_files  model_id TEXT REFERENCES models(id) ON DELETE CASCADE, file_name, size_bytes, sha256,
+             PRIMARY KEY (model_id, file_name)
+```
+
 Later phases add `modes`, `app_profiles` and `vocabulary`, and move `text` into encrypted fields.
+
+## Nothing private in git
+
+- Never committed: databases, recordings (`.wav`), model files, build output, `.env`, tokens.
+- A local pre-commit check (`scripts/check-private.ps1`) blocks any of those, any file over 5 MB,
+  and any text that looks like a token, key or personal email address.
+- All app data lives in `%LOCALAPPDATA%\mello\`, outside the repo. Tests use a temp folder and
+  never touch the real microphone, clipboard or data folder.
 The `sha256` is checked again every time a model loads, never trusted from the table.
 
 ## Where things live
