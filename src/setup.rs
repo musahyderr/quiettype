@@ -95,7 +95,11 @@ pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)>
     };
     let info = options[pick];
 
-    println!("Downloading {} ({}) from {}", info.display_name, size_text(info.total_bytes()), info.source_url);
+    if looks_downloaded(info) {
+        println!("Checking the {} files already on this laptop (no internet needed)...", info.display_name);
+    } else {
+        println!("Downloading {} ({}) from {}", info.display_name, size_text(info.total_bytes()), info.source_url);
+    }
     let mut last_shown = u64::MAX;
     download::download(info, &crate::paths::models_dir(), conn, &mut |done, total| {
         let pct = done * 100 / total.max(1);
