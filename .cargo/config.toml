@@ -1,0 +1,9 @@
+# Build settings shared by everyone who builds mello.
+[env]
+# The `cmake` crate replaces CMake's usual optimisation flags with its own list, which on
+# Windows/MSVC leaves whisper.cpp compiled with optimisation OFF (about 50x slower).
+# Put the normal fast flags back. (-MD must stay: it matches the C runtime Rust uses.)
+CMAKE_C_FLAGS_RELEASE = "-nologo -MD -O2 -Ob2 -DNDEBUG"
+CMAKE_CXX_FLAGS_RELEASE = "/utf-8 -nologo -MD -O2 -Ob2 -DNDEBUG -EHsc"
+CMAKE_C_FLAGS_RELWITHDEBINFO = "-nologo -MD -O2 -Ob1 -DNDEBUG"
+CMAKE_CXX_FLAGS_RELWITHDEBINFO = "/utf-8 -nologo -MD -O2 -Ob1 -DNDEBUG -EHsc"

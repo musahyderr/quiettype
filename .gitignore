@@ -1,6 +1,18 @@
-﻿/target
+# Build output
+/target
+
+# Private or large: never in git (see scripts/check-private.ps1)
+*.db
+*.db-*
+*.wav
+*.part
 *.onnx
 *.bin
 *.gguf
+recordings/
 models/
-.env
+debug/
+.env*
+
+# Local tool scratch
+.superpowers/

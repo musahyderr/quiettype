@@ -1,0 +1,15 @@
+//! mello: the code behind Quiet Type. Each block of the app is one module.
+
+pub mod paths;
+
+pub mod hotkey;
+pub mod audio;
+pub mod stt;
+pub mod typing;
+pub mod pipeline;
+pub mod instance;
+pub mod db;
+pub mod foreground;
+pub mod catalog;
+pub mod download;
+pub mod setup;

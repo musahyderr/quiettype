@@ -1,0 +1,173 @@
+//! Block 6: the pipeline. A worker thread takes finished recordings one at a time and
+//! turns each into an `Outcome`: prepare the audio → transcribe → clean the text.
+
+use std::sync::mpsc::Receiver;
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+use crate::audio::capture::Recording;
+use crate::stt::Transcriber;
+use crate::audio::prep;
+use crate::typing::clean_text;
+
+/// One finished recording, waiting to be turned into text.
+pub struct Job {
+    pub recording: Recording,
+    /// When you let go of the key: latency is measured from here.
+    pub released_at: Instant,
+    /// The app in front when you let go (where the text will be typed).
+    pub app_name: Option<String>,
+}
+
+/// What became of one job.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// Text ready to type, with how long you spoke and how long you waited.
+    Typed { text: String, duration_ms: u64, latency_ms: u64, model_id: String, app_name: Option<String> },
+    /// Nothing to type: "too short", "silent" or "no words".
+    Skipped(&'static str),
+    /// Something went wrong with this clip; the next one still works.
+    Failed(String),
+}
+
+/// Starts the worker thread. It handles jobs strictly in the order they arrive and calls
+/// `sink` with each outcome. It stops when every sender of `rx` has been dropped.
+pub fn run_worker(
+    rx: Receiver<Job>,
+    mut engine: Box<dyn Transcriber>,
+    mut sink: impl FnMut(Outcome) + Send + 'static,
+) -> JoinHandle<()> {
+    std::thread::Builder::new()
+        .name("worker".into())
+        .spawn(move || {
+            for job in rx {
+                sink(process(&mut *engine, &job));
+            }
+        })
+        .expect("couldn't start the worker thread")
+}
+
+/// One job, start to finish. Never panics: every problem becomes an `Outcome`.
+fn process(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
+    let rec = &job.recording;
+    // A muted or dead microphone gives exact zeros; real rooms always have some noise.
+    if rec.samples.iter().all(|&s| s == 0.0) {
+        return Outcome::Skipped("silent");
+    }
+    let audio = match prep::prepare(rec) {
+        Ok(Some(audio)) => audio,
+        Ok(None) => return Outcome::Skipped("too short"),
+        Err(e) => return Outcome::Failed(format!("{e:#}")),
+    };
+    let raw = match engine.transcribe(&audio) {
+        Ok(raw) => raw,
+        Err(e) => return Outcome::Failed(format!("{e:#}")),
+    };
+    let text = clean_text(&raw);
+    if text.is_empty() {
+        return Outcome::Skipped("no words");
+    }
+    Outcome::Typed {
+        text,
+        duration_ms: (rec.seconds() * 1000.0) as u64,
+        latency_ms: job.released_at.elapsed().as_millis() as u64,
+        model_id: engine.model_id().to_string(),
+        app_name: job.app_name.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+
+    /// A pretend engine: answers "clip 1", "clip 2"... and can be told to fail on a call.
+    struct Fake {
+        calls: u32,
+        fail_on: Option<u32>,
+    }
+    impl Transcriber for Fake {
+        fn transcribe(&mut self, _audio: &[f32]) -> anyhow::Result<String> {
+            self.calls += 1;
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            if Some(self.calls) == self.fail_on {
+                anyhow::bail!("pretend failure");
+            }
+            Ok(format!("clip {}", self.calls))
+        }
+        fn model_id(&self) -> &str {
+            "fake"
+        }
+    }
+
+    fn speech(seconds: f32) -> Job {
+        let n = (16_000.0 * seconds) as usize;
+        Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now(), app_name: None }
+    }
+
+    /// Runs the worker on `jobs` and returns every outcome, in order.
+    fn run(engine: Fake, jobs: Vec<Job>) -> Vec<Outcome> {
+        let (tx, rx) = mpsc::channel();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink_seen = Arc::clone(&seen);
+        let worker = run_worker(rx, Box::new(engine), move |o| sink_seen.lock().unwrap().push(o));
+        for j in jobs {
+            tx.send(j).unwrap();
+        }
+        drop(tx); // no more jobs: the worker finishes
+        worker.join().unwrap();
+        Arc::try_unwrap(seen).unwrap().into_inner().unwrap()
+    }
+
+    fn texts(outcomes: &[Outcome]) -> Vec<String> {
+        outcomes
+            .iter()
+            .map(|o| match o {
+                Outcome::Typed { text, .. } => text.clone(),
+                Outcome::Skipped(why) => format!("skipped: {why}"),
+                Outcome::Failed(e) => format!("failed: {e}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn jobs_run_in_order() {
+        let out = run(Fake { calls: 0, fail_on: None }, vec![speech(1.0), speech(1.0)]);
+        assert_eq!(texts(&out), vec!["clip 1", "clip 2"]);
+    }
+
+    #[test]
+    fn pipeline_skips_short_audio() {
+        let out = run(Fake { calls: 0, fail_on: None }, vec![speech(0.1)]);
+        assert_eq!(texts(&out), vec!["skipped: too short"]);
+    }
+
+    #[test]
+    fn silent_recording_is_reported_as_silent() {
+        // Exact zeros: what a muted microphone gives.
+        let mut job = speech(1.0);
+        job.recording.samples = vec![0.0; 16_000];
+        let out = run(Fake { calls: 0, fail_on: None }, vec![job]);
+        assert_eq!(texts(&out), vec!["skipped: silent"]);
+    }
+
+    #[test]
+    fn engine_error_does_not_stop_worker() {
+        let out = run(Fake { calls: 0, fail_on: Some(1) }, vec![speech(1.0), speech(1.0)]);
+        assert_eq!(texts(&out), vec!["failed: pretend failure", "clip 2"]);
+    }
+
+    #[test]
+    fn typed_outcome_has_timings() {
+        let out = run(Fake { calls: 0, fail_on: None }, vec![speech(2.0)]);
+        match &out[0] {
+            Outcome::Typed { duration_ms, latency_ms, model_id, .. } => {
+                assert!((1_900..=2_100).contains(duration_ms), "duration {duration_ms}");
+                assert!(*latency_ms >= 50, "latency {latency_ms}");
+                assert_eq!(model_id, "fake");
+            }
+            other => panic!("expected Typed, got {other:?}"),
+        }
+    }
+}

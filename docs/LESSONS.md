@@ -7,3 +7,58 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Why:** the only local copy lived on one disk.
 - **Fix:** the code was on GitHub, so nothing was lost.
 - **Rule:** push at the end of every working session. Never keep the only copy on one disk.
+
+## 2026-12-13: Cargo still pointed at the dead drive
+- **What happened:** the first `cargo test` failed with "Cannot create a file when that file already exists".
+- **Why:** `~/.cargo/registry` and `~/.cargo/git` were junctions (folder shortcuts) to `D:\cargo-cache`, which died with the D: drive.
+- **Fix:** removed the two junctions. Cargo recreated them as normal folders on C:.
+- **Rule:** after losing a drive, search for links and settings that point at it (`Get-ChildItem -Force | Where LinkType`) before blaming the code.
+
+## 2026-12-13: whisper-rs's ready-made bindings don't fit Windows
+- **What happened:** with `WHISPER_DONT_GENERATE_BINDINGS` set, the build failed with "attempt to compute `12_usize - 16_usize`, which would overflow".
+- **Why:** the bundled `bindings.rs` was generated on Linux, where some C types (like `fpos_t`) have different sizes than on Windows.
+- **Fix:** installed LLVM (for libclang) so the bindings are generated on this machine.
+- **Rule:** bundled C bindings are platform-specific; on Windows, generate them.
+
+## 2026-12-13: whisper.cpp built with optimisation OFF (14 s for 9 s of speech)
+- **What happened:** transcription took 14 s; one thread took 73 s for 5 s of audio.
+- **Why:** the `cmake` crate overwrites `CMAKE_C_FLAGS_RELEASE` with its own list, which has no `-O2` on MSVC, so Visual Studio compiled with `<Optimization>Disabled</Optimization>`.
+- **Fix:** `.cargo/config.toml` sets the RELEASE and RELWITHDEBINFO flags back to `-O2`. Now 1.9 s.
+- **Rule:** when native code is slow, check the actual compiler flags (CMakeCache / vcxproj) before tuning anything else.
+
+## 2026-12-13: Whisper hears "you" in silence
+- **What happened:** the test `silence_gives_no_words` got "you" from one second of zeros.
+- **Why:** Whisper was trained on subtitles, and on empty audio it guesses common filler words.
+- **Fix:** drop any segment whose `no_speech_probability` is above 0.6 (plus silence trimming before the model).
+- **Rule:** never trust a speech model's output on silence; test it explicitly.
+
+## 2026-12-13: a download "succeeded" but the app couldn't find it
+- **What happened:** the Whisper model was downloaded and its fingerprint checked from Claude's tools, yet `transcribe_file` in the owner's terminal said "Model file not found".
+- **Why:** Claude's commands run in a sandbox that keeps its own private copy of `AppData\Local` for writes. Files written there never reached the real folder. Files inside the repo folder, `C:\Users\Dell\tools` and `~/.cargo` were real.
+- **Fix:** downloaded again through the owner's own terminal (`target\get-whisper-base-en.ps1`).
+- **Rule:** anything mello's data folder must hold is written by mello itself or from the owner's terminal, then checked from the owner's terminal, not only from Claude's.
+
+## 2026-12-14: Windows' own onnxruntime.dll stub broke the tests (0xc000007b)
+- **What happened:** after adding sherpa-onnx (Parakeet), every test program exited with
+  `0xc000007b` before running a single test.
+- **Root cause:** Windows ships an unrelated 2.8 KB `System32\onnxruntime.dll`. Cargo runs test
+  programs from a deeper folder than the one the DLLs are copied to, so Windows fell back to
+  System32 and loaded the stub. (PATH comes after System32, so adding to PATH doesn't help.)
+- **Fix:** `build.rs` delay-loads `sherpa-onnx-c-api.dll`; `stt::parakeet` calls `SetDllDirectoryW`
+  with the folder holding the real DLLs before the first sherpa-onnx call.
+- **Rule:** any native DLL whose name might also exist in System32 must be delay-loaded from an
+  explicit folder. Never rely on the default DLL search order.
+
+## 2026-12-14: Final review found four real gaps
+- **Padding inflated a threshold.** The "at least 0.3 s of speech" check ran *after* 150 ms of
+  padding was added on each side, so a 40 ms click passed. **Rule:** measure a quantity before
+  any padding or decoration is added to it; test with a short burst inside a long silence.
+- **Stored install state trusted over the files.** A model marked "installed" in the database
+  was reused even when its file was damaged, so mello failed on every start. **Rule:** when a
+  stored "it's fine" disagrees with the files, the files win; repair automatically, once.
+- **"Dead mic" check missed the empty case.** An unplugged mic sends *no* samples, not zeros, and
+  the reopen check only looked for zeros. **Rule:** list every way a source can fail (zeros,
+  nothing, an error callback) and test each one.
+- **Clipboard history leak.** Pasting via the clipboard put every dictation into Win+V history
+  and cloud clipboard sync. **Rule:** clipboard text that's only a vehicle must be marked
+  "exclude from monitoring".
