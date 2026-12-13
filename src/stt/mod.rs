@@ -1,6 +1,7 @@
 //! Block 4: speech to text. Every engine (Whisper now, Parakeet later) fits the same
 //! `Transcriber` shape, so the rest of mello never needs to know which one is running.
 
+pub mod parakeet;
 pub mod whisper;
 
 /// Anything that can turn 16 kHz mono audio into text.
@@ -16,9 +17,16 @@ use std::path::Path;
 use crate::catalog::ModelInfo;
 use crate::download::verify;
 
+/// How many CPU threads an engine uses: most of the cores, leaving one free so the laptop
+/// stays responsive while it works.
+pub fn thread_count() -> i32 {
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    cores.saturating_sub(1).clamp(1, 8) as i32
+}
+
 /// Whether this version of mello has an engine for a model family.
 pub fn can_run(family: &str) -> bool {
-    matches!(family, "whisper")
+    matches!(family, "whisper" | "parakeet")
 }
 
 /// Loads the right engine for a catalog model from `dir` (its folder under `models\`).
@@ -32,6 +40,7 @@ pub fn load_engine(info: &ModelInfo, dir: &Path) -> anyhow::Result<Box<dyn Trans
             let file = info.files[0].name;
             Ok(Box::new(whisper::WhisperEngine::load(info.id, &dir.join(file))?))
         }
+        "parakeet" => Ok(Box::new(parakeet::ParakeetEngine::load(info.id, dir)?)),
         other => anyhow::bail!("mello can't run {other} models yet"),
     }
 }
@@ -39,6 +48,22 @@ pub fn load_engine(info: &ModelInfo, dir: &Path) -> anyhow::Result<Box<dyn Trans
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_families_can_run() {
+        assert!(can_run("whisper") && can_run("parakeet"));
+        assert!(!can_run("something-else"));
+    }
+
+    #[test]
+    #[ignore = "needs whisper-base-en and parakeet-tdt-0.6b-v2-en downloaded"]
+    fn load_engine_picks_by_family() {
+        for id in ["whisper-base-en", "parakeet-tdt-0.6b-v2-en"] {
+            let info = crate::catalog::find(id).unwrap();
+            let engine = load_engine(info, &crate::paths::models_dir().join(id)).unwrap();
+            assert_eq!(engine.model_id(), id);
+        }
+    }
 
     #[test]
     fn damaged_model_is_refused_before_loading() {

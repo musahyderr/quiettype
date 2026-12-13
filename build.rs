@@ -1,0 +1,27 @@
+//! Build settings for mello.
+//!
+//! Parakeet runs through sherpa-onnx's DLLs. Windows ships an unrelated, tiny
+//! `System32\onnxruntime.dll`, and if Windows picks that one mello can't even start.
+//! So the sherpa-onnx DLL is "delay-loaded": Windows loads it only when Parakeet is first
+//! used, after `stt::parakeet` has said exactly which folder to load it from.
+
+use std::path::PathBuf;
+
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rustc-link-arg=/DELAYLOAD:sherpa-onnx-c-api.dll");
+        println!("cargo:rustc-link-lib=delayimp");
+        // Programs that never call Parakeet (some examples) have nothing to delay; that is fine.
+        println!("cargo:rustc-link-arg=/IGNORE:4199");
+    }
+    // The profile folder (target\debug or target\release), where sherpa-onnx copies its DLLs.
+    // Test programs run from deeper folders, so they need to be told where it is.
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let profile = out
+        .ancestors()
+        .find(|p| p.file_name().is_some_and(|n| n == "build"))
+        .and_then(|p| p.parent())
+        .expect("OUT_DIR is inside target/<profile>/build");
+    println!("cargo:rustc-env=MELLO_BUILD_PROFILE_DIR={}", profile.display());
+}

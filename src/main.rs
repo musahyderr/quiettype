@@ -29,6 +29,10 @@ fn main() -> anyhow::Result<()> {
     let conn = db::open(&paths::db_path()).context("Couldn't open mello's database")?;
 
     // 3. Language and model: asked on first run (with a download), remembered after that.
+    //    `cargo run --release -- --choose-model` asks again (your history is kept).
+    if std::env::args().any(|a| a == "--choose-model") {
+        repo::forget_setting(&conn, "model_id")?;
+    }
     let (language, info) = setup::choose(&conn)?;
     let started = Instant::now();
     let engine = load_engine(info, &paths::models_dir().join(info.id))?;

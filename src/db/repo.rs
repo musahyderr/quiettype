@@ -109,6 +109,12 @@ pub fn set_setting(conn: &Connection, key: &str, value: &serde_json::Value) -> a
     Ok(())
 }
 
+/// Removes a setting, so the app asks for it again.
+pub fn forget_setting(conn: &Connection, key: &str) -> anyhow::Result<()> {
+    conn.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+    Ok(())
+}
+
 /// Records an installed model and its files. Installing again replaces the file list.
 pub fn upsert_model(conn: &Connection, m: &ModelRow, files: &[ModelFileRow]) -> anyhow::Result<()> {
     let tx = conn.unchecked_transaction()?; // all or nothing
@@ -213,6 +219,8 @@ mod tests {
         assert_eq!(get_setting(&conn, "language").unwrap(), Some(json!("en")));
         set_setting(&conn, "language", &json!("ur")).unwrap(); // overwrite, not duplicate
         assert_eq!(get_setting(&conn, "language").unwrap(), Some(json!("ur")));
+        forget_setting(&conn, "language").unwrap();
+        assert_eq!(get_setting(&conn, "language").unwrap(), None);
     }
 
     #[test]

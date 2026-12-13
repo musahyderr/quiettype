@@ -27,10 +27,7 @@ impl WhisperEngine {
         let path_str = path.to_str().context("model path is not valid text")?;
         let ctx = WhisperContext::new_with_params(path_str, WhisperContextParameters::default())
             .with_context(|| format!("Couldn't load the Whisper model at {}", path.display()))?;
-        // Use most of the CPU cores, but leave one free so the laptop stays responsive.
-        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-        let threads = cores.saturating_sub(1).clamp(1, 8) as i32;
-        Ok(Self { model_id: model_id.to_string(), ctx, threads })
+        Ok(Self { model_id: model_id.to_string(), ctx, threads: super::thread_count() })
     }
 }
 

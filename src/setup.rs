@@ -126,6 +126,14 @@ mod tests {
     }
 
     #[test]
+    fn english_offers_three_with_parakeet_recommended_first() {
+        let offered = offered("en");
+        assert_eq!(offered.len(), 3);
+        assert_eq!(offered[0].id, "parakeet-tdt-0.6b-v2-en");
+        assert!(offered[0].recommended);
+    }
+
+    #[test]
     fn enter_alone_picks_the_recommended_first_option() {
         assert_eq!(parse_choice("\r\n", 3), Some(0));
     }
