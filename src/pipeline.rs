@@ -15,13 +15,15 @@ pub struct Job {
     pub recording: Recording,
     /// When you let go of the key: latency is measured from here.
     pub released_at: Instant,
+    /// The app in front when you let go (where the text will be typed).
+    pub app_name: Option<String>,
 }
 
 /// What became of one job.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     /// Text ready to type, with how long you spoke and how long you waited.
-    Typed { text: String, duration_ms: u64, latency_ms: u64, model_id: String },
+    Typed { text: String, duration_ms: u64, latency_ms: u64, model_id: String, app_name: Option<String> },
     /// Nothing to type: "too short", "silent" or "no words".
     Skipped(&'static str),
     /// Something went wrong with this clip; the next one still works.
@@ -70,6 +72,7 @@ fn process(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
         duration_ms: (rec.seconds() * 1000.0) as u64,
         latency_ms: job.released_at.elapsed().as_millis() as u64,
         model_id: engine.model_id().to_string(),
+        app_name: job.app_name.clone(),
     }
 }
 
@@ -100,7 +103,7 @@ mod tests {
 
     fn speech(seconds: f32) -> Job {
         let n = (16_000.0 * seconds) as usize;
-        Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now() }
+        Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now(), app_name: None }
     }
 
     /// Runs the worker on `jobs` and returns every outcome, in order.

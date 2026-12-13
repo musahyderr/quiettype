@@ -14,6 +14,8 @@ use mello::audio::mute::default_mic_muted;
 use mello::hotkey::{self, KeyEvent};
 use mello::pipeline::{self, Job, Outcome};
 use mello::stt::whisper::WhisperEngine;
+use mello::db::{self, repo};
+use mello::foreground::foreground_app;
 use mello::{instance, paths, typing};
 
 const MODEL_ID: &str = "whisper-base-en";
@@ -31,27 +33,51 @@ fn main() -> anyhow::Result<()> {
     let engine = WhisperEngine::load(MODEL_ID, &model_path)?;
     println!("Model {MODEL_ID} loaded in {} ms.", started.elapsed().as_millis());
 
-    // 3. The worker: turns each recording into text and pastes it.
+    // 3. The database: your dictation history, kept only on this laptop.
+    let conn = match db::open(&paths::db_path()) {
+        Ok(conn) => Some(conn),
+        Err(e) => {
+            println!("Warning: history won't be saved this time ({e:#}).");
+            None
+        }
+    };
+
+    // 4. The worker: turns each recording into text, pastes it, and saves it.
     let (job_tx, job_rx) = mpsc::channel::<Job>();
-    let _worker = pipeline::run_worker(job_rx, Box::new(engine), |outcome| match outcome {
-        Outcome::Typed { text, latency_ms, .. } => match typing::type_text(&text) {
-            Ok(()) => println!("  typed in {latency_ms} ms: {text}"),
-            Err(e) => println!("  couldn't type it ({e:#}). The text was: {text}"),
-        },
+    let _worker = pipeline::run_worker(job_rx, Box::new(engine), move |outcome| match outcome {
+        Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name } => {
+            match typing::type_text(&text) {
+                Ok(()) => println!("  typed in {latency_ms} ms: {text}"),
+                Err(e) => println!("  couldn't type it ({e:#}). The text was: {text}"),
+            }
+            if let Some(conn) = &conn {
+                let row = repo::NewTranscript {
+                    duration_ms,
+                    language: "en".into(),
+                    model_id: Some(model_id),
+                    text,
+                    latency_ms,
+                    app_name,
+                };
+                if let Err(e) = repo::insert_transcript(conn, &row) {
+                    println!("  (couldn't save it to history: {e:#})");
+                }
+            }
+        }
         Outcome::Skipped(why) => println!("  skipped: {why}"),
         Outcome::Failed(e) => println!("  failed: {e}"),
     });
 
-    // 4. The microphone (if it fails now, we try again on the next key press).
+    // 5. The microphone (if it fails now, we try again on the next key press).
     let mut recorder = open_microphone();
 
-    // 5. The hotkey.
+    // 6. The hotkey.
     let (key_tx, key_rx) = mpsc::channel();
     let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, key_tx)
         .context("Couldn't listen for Right Ctrl")?;
     println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Close this window to quit.)");
 
-    // 6. The main loop: one turn per key event.
+    // 7. The main loop: one turn per key event.
     for event in key_rx {
         match event {
             KeyEvent::Down => {
@@ -72,7 +98,7 @@ fn main() -> anyhow::Result<()> {
                     recorder = open_microphone();
                     continue;
                 }
-                let _ = job_tx.send(Job { recording, released_at: Instant::now() });
+                let _ = job_tx.send(Job { recording, released_at: Instant::now(), app_name: foreground_app() });
             }
         }
     }

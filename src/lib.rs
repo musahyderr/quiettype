@@ -8,3 +8,5 @@ pub mod stt;
 pub mod typing;
 pub mod pipeline;
 pub mod instance;
+pub mod db;
+pub mod foreground;
