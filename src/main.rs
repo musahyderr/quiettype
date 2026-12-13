@@ -32,8 +32,13 @@ fn main() -> anyhow::Result<()> {
     let conn = db::open(&paths::db_path()).context("Couldn't open mello's database")?;
 
     // 3. Language and model: asked on first run (with a download), remembered after that.
-    //    `cargo run --release -- --choose-model` asks again (your history is kept).
-    if std::env::args().any(|a| a == "--choose-model") {
+    //    `-- --choose-language` asks for both again; `-- --choose-model` only the model.
+    //    Your history is always kept.
+    let flag = |name: &str| std::env::args().any(|a| a == name);
+    if flag("--choose-language") {
+        repo::forget_setting(&conn, "language")?;
+        repo::forget_setting(&conn, "model_id")?;
+    } else if flag("--choose-model") {
         repo::forget_setting(&conn, "model_id")?;
     }
     let (language, info) = setup::choose(&conn)?;

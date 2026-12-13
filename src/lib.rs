@@ -14,3 +14,4 @@ pub mod catalog;
 pub mod download;
 pub mod setup;
 pub mod console;
+pub mod languages;

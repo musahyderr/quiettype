@@ -9,9 +9,6 @@ use crate::catalog::{self, ModelInfo};
 use crate::db::repo::{self, Connection};
 use crate::download;
 
-/// Languages mello can offer right now: (code, name).
-pub const LANGUAGES: &[(&str, &str)] = &[("en", "English")];
-
 /// Turns what you typed into a list position. Empty (just Enter) means the first, recommended one.
 pub fn parse_choice(input: &str, count: usize) -> Option<usize> {
     let t = input.trim();
@@ -83,36 +80,54 @@ pub fn load_with_repair<T>(
     }
 }
 
+/// The saved model, but only if it's installed and can transcribe `lang`. After switching
+/// language, the old model may not speak the new one, so it must not be reused.
+pub fn saved_model_if_it_serves(lang: &str, saved_id: Option<&str>, installed_ids: &[String]) -> Option<&'static ModelInfo> {
+    let id = saved_id?;
+    if !installed_ids.iter().any(|i| i == id) {
+        return None;
+    }
+    catalog::find(id).filter(|m| m.serves(lang))
+}
+
+/// Asks for a language from the tested list and returns its code.
+fn ask_language() -> anyhow::Result<String> {
+    let list = crate::languages::offered();
+    println!("
+Which language will you speak?");
+    for (i, l) in list.iter().enumerate() {
+        if l.native == l.english {
+            println!("  {:>2}. {}", i + 1, l.english);
+        } else {
+            println!("  {:>2}. {} ({})", i + 1, l.english, l.native);
+        }
+    }
+    let pick = loop {
+        if let Some(i) = parse_choice(&ask("Choose a number [1]:")?, list.len()) {
+            break i;
+        }
+        println!("Please type one of the numbers above.");
+    };
+    Ok(list[pick].code.to_string())
+}
+
 /// Returns the language and model to use, asking (and downloading) only when needed.
 pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)> {
-    // 1. Language.
-    let language = match repo::get_setting(conn, "language")?.and_then(|v| v.as_str().map(String::from)) {
+    // 1. Language: the saved one, if it's still offered; otherwise ask.
+    let saved_lang = repo::get_setting(conn, "language")?.and_then(|v| v.as_str().map(String::from));
+    let language = match saved_lang.filter(|code| crate::languages::find(code).is_some()) {
         Some(lang) => lang,
         None => {
-            println!("\nWhich language will you speak?");
-            for (i, (_, name)) in LANGUAGES.iter().enumerate() {
-                println!("  {}. {name}", i + 1);
-            }
-            let pick = loop {
-                if let Some(i) = parse_choice(&ask("Choose a number [1]:")?, LANGUAGES.len()) {
-                    break i;
-                }
-                println!("Please type one of the numbers above.");
-            };
-            let code = LANGUAGES[pick].0.to_string();
+            let code = ask_language()?;
             repo::set_setting(conn, "language", &json!(code))?;
             code
         }
     };
 
-    // 2. Model: the saved one if it's still installed, otherwise ask.
+    // 2. Model: the saved one if it's installed and speaks this language; otherwise ask.
     let saved = repo::get_setting(conn, "model_id")?.and_then(|v| v.as_str().map(String::from));
-    let installed = repo::installed_models(conn, &language)?;
-    if let Some(info) = saved
-        .as_deref()
-        .filter(|id| installed.iter().any(|m| m.id == *id))
-        .and_then(catalog::find)
-    {
+    let installed: Vec<String> = repo::installed_models(conn, &language)?.into_iter().map(|m| m.id).collect();
+    if let Some(info) = saved_model_if_it_serves(&language, saved.as_deref(), &installed) {
         return Ok((language, info));
     }
 
@@ -182,6 +197,17 @@ mod tests {
             .unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("file missing") && msg.contains("no internet"), "{msg}");
+    }
+
+    /// Review focus: switching to German must not keep using the English-only model.
+    #[test]
+    fn saved_model_for_other_language_is_not_reused() {
+        let installed = vec!["parakeet-tdt-0.6b-v2-en".to_string()];
+        assert!(saved_model_if_it_serves("de", Some("parakeet-tdt-0.6b-v2-en"), &installed).is_none());
+        let got = saved_model_if_it_serves("en", Some("parakeet-tdt-0.6b-v2-en"), &installed).unwrap();
+        assert_eq!(got.id, "parakeet-tdt-0.6b-v2-en");
+        assert!(saved_model_if_it_serves("en", Some("whisper-base-en"), &installed).is_none(), "not installed");
+        assert!(saved_model_if_it_serves("en", None, &installed).is_none());
     }
 
     #[test]
