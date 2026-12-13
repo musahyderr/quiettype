@@ -15,6 +15,26 @@ language and scores them by word or character error rate. Only languages that pa
 
 **Spec:** `docs/specs/2026-12-14-languages-design.md`
 
+## Owner additions (2026-12-14, after the plan was approved)
+
+- **Recommend by laptop power (Task 6).** mello checks the laptop's cores, memory and AVX2 and
+  recommends a model that will run well on it, not just the best one.
+- **Cross-check with Quiet Type.** The owner's strategy (`musahyderr/orbit`,
+  `docs/strategy/2026-12-03-orbit-ceo-strategy.md`) is "South Asian languages first: English,
+  Hindi, Urdu, mixed speech", and the old app shipped English, Hindi and Urdu. So **Hindi and
+  Urdu are priority languages**:
+  - They are checked first in Task 5.
+  - If the recommended model fails the bar, every other model for them is tried, and the best
+    passing one becomes recommended.
+  - They are hidden only if every model fails, and the owner is told.
+  - The check tool also accepts the owner's own clips, the old Quiet Type MODEL-TEST layout:
+    a folder of `<lang>-N.wav` files, each with a matching `<lang>-N.txt`.
+- Nothing is copied from Quiet Type's code; only its decisions are carried over.
+  - The old licence rule still holds: only CC BY 4.0, Apache-2.0 or MIT models. Every model in
+    this plan passes it.
+  - The rest stays for later phases: Hinglish, Bridge, encryption, the privacy receipt and the
+    mercury design.
+
 ## Global Constraints
 
 - Models come from the original makers only: `ggerganov/whisper.cpp` at commit
@@ -34,6 +54,8 @@ language and scores them by word or character error rate. Only languages that pa
 - A lesson per block: `docs/learn/10-many-languages.md` and `docs/learn/11-whisper-languages.md`.
 - Commit as musahyderr with the noreply address. Push at the end. Never merge to `main` without
   the owner.
+
+- Recommendations never pick a model the laptop can't run well (Task 6).
 
 ## Review Focus
 
@@ -235,6 +257,41 @@ This gives 3 models for every language.
   every language that passed; list the ones that failed with their numbers.
 - [ ] **Step 8: Run `cargo test`.** Expected: PASS.
 - [ ] **Step 9: Commit** "Language check on FLEURS; mark tested languages". Push.
+
+### Task 6: Recommend by laptop power
+
+**Files:** Create `src/hardware.rs`; modify `src/catalog.rs` and `src/setup.rs`.
+
+**Interfaces:**
+- Produces:
+  - `hardware::Laptop { cores: usize, ram_gb: f32, avx2: bool }`
+  - `hardware::detect() -> Laptop` (`available_parallelism`, `GlobalMemoryStatusEx`,
+    `is_x86_feature_detected!("avx2")`)
+  - `Laptop::power() -> Power { Low, Medium, High }`:
+    - Low: RAM < 8 GB, fewer than 4 threads, or no AVX2
+    - High: at least 8 threads and at least 12 GB
+    - Medium: anything else
+  - `ModelInfo.weight: Weight { Light, Medium, Heavy }`:
+    - Light: small/base Whisper
+    - Medium: Parakeet v2/v3, turbo-q5
+    - Heavy: turbo-q8
+  - `catalog::recommended_for(lang, power) -> &'static ModelInfo`: the catalog's recommended model
+    if its weight suits the power, else the best lighter model for that language
+  - `setup` marks that model "(recommended for this laptop)" and lists it first
+
+- [ ] **Step 1: Write the failing tests.**
+  - `low_power_laptop_gets_a_light_model` (Hindi + Low gives `whisper-small-q5`; English + Low
+    gives a Light English model)
+  - `strong_laptop_gets_the_catalog_choice`
+  - `power_levels` (table: 4 GB/8 threads/avx2 gives Low; 16 GB/12/avx2 gives High; 8 GB/4/avx2
+    gives Medium; 16 GB/12/no avx2 gives Low)
+  - `detect_reads_this_machine` (cores ≥ 1, RAM > 0)
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement it.** The setup line shows what was found, e.g. "This laptop: 12
+  threads, 16 GB memory, fast maths (AVX2): strong."
+- [ ] **Step 4: Run `cargo test`.** Expected: PASS.
+- [ ] **Step 5: Add a section to lesson 10.** How mello reads the laptop's power.
+- [ ] **Step 6: Commit** "Recommend a model that suits the laptop". Push.
 
 ---
 
