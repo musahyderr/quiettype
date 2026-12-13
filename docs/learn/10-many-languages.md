@@ -88,6 +88,38 @@ Two checks proved it's safe:
 
 ## Try it yourself
 
-Nothing to run yet: the language picker comes in Task 4. Once it's in, run
-`cargo run --release -- --choose-language` and pick German. If you later switch to Polish,
+Run `cargo run --release -- --choose-language` and pick German. If you later switch to Polish,
 mello will say the model is *already downloaded*.
+
+## Recommending a model that suits the laptop
+
+The best model isn't always the right one. Whisper turbo on an old 4 GB laptop would take so long
+that dictation feels broken. So before showing the model list, mello looks at the laptop
+(`src/hardware.rs`):
+
+| What | How mello reads it | Why it matters |
+|---|---|---|
+| Threads | `available_parallelism()` | Models split their maths across threads |
+| Memory | `GlobalMemoryStatusEx` (Windows) | A 670 MB model needs room to load |
+| AVX2 | `is_x86_feature_detected!("avx2")` | Fast maths instructions most speech code relies on |
+
+It turns those into a grade:
+
+```rust
+if ram_gb < 8.0 || cores < 4 || !avx2 { Power::Low }
+else if cores >= 8 && ram_gb >= 12.0  { Power::High }
+else                                  { Power::Medium }
+```
+
+Every model in the catalog has a **weight**: Light (the small Whisper models), Medium (Parakeet,
+Whisper turbo) or Heavy (Whisper turbo in high precision). `recommended_for(lang, power)` keeps the
+catalog's pick if the laptop can carry it, otherwise it walks down that language's list to the
+best lighter model:
+
+| Laptop | Hindi gets | German gets |
+|---|---|---|
+| Strong (yours: 12 threads, 16 GB, AVX2) | Whisper turbo | Parakeet v3 |
+| Low (e.g. 4 GB, or no AVX2) | Whisper small | Whisper small |
+
+Nothing is hidden: the other models are still listed underneath, so anyone can pick a bigger one.
+mello prints what it found, e.g. *This laptop: 12 threads, 16 GB memory, fast maths (AVX2): strong.*

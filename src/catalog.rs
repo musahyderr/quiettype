@@ -13,6 +13,28 @@ pub struct ModelFile {
     pub sha256: &'static str,
 }
 
+/// How heavy a model is to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Weight {
+    /// Small Whisper models: fine on any laptop.
+    Light,
+    /// Parakeet and Whisper turbo (compressed): need a reasonably modern laptop.
+    Medium,
+    /// Whisper turbo in high precision: needs a strong laptop.
+    Heavy,
+}
+
+impl Weight {
+    fn suits(self, power: crate::hardware::Power) -> bool {
+        use crate::hardware::Power;
+        match power {
+            Power::Low => self == Weight::Light,
+            Power::Medium => self != Weight::Heavy,
+            Power::High => true,
+        }
+    }
+}
+
 /// One model mello can download.
 #[derive(Debug)]
 pub struct ModelInfo {
@@ -29,6 +51,8 @@ pub struct ModelInfo {
     /// Who made it, shown in the app (licences such as CC BY 4.0 require this).
     pub credit: &'static str,
     pub source_url: &'static str,
+    /// How much laptop it needs (see `hardware::Power`).
+    pub weight: Weight,
     /// The languages for which this is the model to pick (recommended first in the list).
     pub recommended_for: &'static [&'static str],
     pub files: &'static [ModelFile],
@@ -110,6 +134,7 @@ pub static CATALOG: &[ModelInfo] = &[
         licence: "CC BY 4.0",
         credit: "Parakeet TDT 0.6B v2 by NVIDIA; ONNX export by the sherpa-onnx project (k2-fsa).",
         source_url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2",
+        weight: Weight::Medium,
         recommended_for: &["en"],
         files: &[
             ModelFile {
@@ -147,6 +172,7 @@ pub static CATALOG: &[ModelInfo] = &[
         licence: "MIT",
         credit: "Whisper by OpenAI; GGML file from the whisper.cpp project.",
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
+        weight: Weight::Light,
         recommended_for: &[],
         files: &[ModelFile {
             name: "ggml-small.en.bin",
@@ -164,6 +190,7 @@ pub static CATALOG: &[ModelInfo] = &[
         licence: "MIT",
         credit: "Whisper by OpenAI; GGML file from the whisper.cpp project.",
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
+        weight: Weight::Light,
         recommended_for: &[],
         files: &[ModelFile {
             name: "ggml-base.en.bin",
@@ -181,6 +208,7 @@ pub static CATALOG: &[ModelInfo] = &[
         licence: "CC BY 4.0",
         credit: "Parakeet TDT 0.6B v3 by NVIDIA; ONNX export by the sherpa-onnx project (k2-fsa).",
         source_url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
+        weight: Weight::Medium,
         recommended_for: PARAKEET_V3_LANGS,
         files: &[
             ModelFile {
@@ -218,6 +246,7 @@ pub static CATALOG: &[ModelInfo] = &[
         licence: "MIT",
         credit: WHISPER_CREDIT,
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
+        weight: Weight::Medium,
         recommended_for: WHISPER_ONLY_LANGS,
         files: &[ModelFile {
             name: "ggml-large-v3-turbo-q5_0.bin",
@@ -235,6 +264,7 @@ pub static CATALOG: &[ModelInfo] = &[
         licence: "MIT",
         credit: WHISPER_CREDIT,
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
+        weight: Weight::Heavy,
         recommended_for: &[],
         files: &[ModelFile {
             name: "ggml-large-v3-turbo-q8_0.bin",
@@ -252,6 +282,7 @@ pub static CATALOG: &[ModelInfo] = &[
         licence: "MIT",
         credit: WHISPER_CREDIT,
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
+        weight: Weight::Light,
         recommended_for: &[],
         files: &[ModelFile {
             name: "ggml-small-q5_1.bin",
@@ -268,6 +299,18 @@ pub fn for_language(lang: &str) -> Vec<&'static ModelInfo> {
     // Stable sort: the recommended model first, the rest keep catalog order.
     list.sort_by_key(|m| !m.recommended_in(lang));
     list
+}
+
+/// The model to recommend for `lang` on a laptop of this `power`: the catalog's pick if the
+/// laptop can run it well, otherwise the best lighter model for that language.
+pub fn recommended_for(lang: &str, power: crate::hardware::Power) -> &'static ModelInfo {
+    let options = for_language(lang);
+    options
+        .iter()
+        .find(|m| m.weight.suits(power))
+        .or(options.first())
+        .copied()
+        .expect("every language in LANGUAGES has at least one model")
 }
 
 /// A model by its id.
@@ -315,6 +358,24 @@ mod tests {
     #[test]
     fn german_offers_parakeet_v3_first() {
         assert_eq!(ids("de"), ["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo-q5", "whisper-small-q5"]);
+    }
+
+    #[test]
+    fn low_power_laptop_gets_a_light_model() {
+        use crate::hardware::Power;
+        assert_eq!(recommended_for("hi", Power::Low).id, "whisper-small-q5");
+        assert_eq!(recommended_for("de", Power::Low).id, "whisper-small-q5");
+        assert_eq!(recommended_for("en", Power::Low).weight, Weight::Light);
+    }
+
+    #[test]
+    fn strong_laptop_gets_the_catalog_choice() {
+        use crate::hardware::Power;
+        for lang in ["en", "hi", "ur", "de", "ja"] {
+            let top = for_language(lang)[0];
+            assert_eq!(recommended_for(lang, Power::High).id, top.id, "{lang}");
+            assert_eq!(recommended_for(lang, Power::Medium).id, top.id, "{lang}: no recommended model is Heavy");
+        }
     }
 
     #[test]

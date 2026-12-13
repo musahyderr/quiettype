@@ -24,6 +24,17 @@ pub fn offered(lang: &str) -> Vec<&'static ModelInfo> {
     catalog::for_language(lang).into_iter().filter(|m| crate::stt::can_run(m.family)).collect()
 }
 
+/// The models offered for `lang`, with the one that suits this laptop's power first.
+pub fn options_for_laptop(lang: &str, power: crate::hardware::Power) -> Vec<&'static ModelInfo> {
+    let mut options = offered(lang);
+    let best = catalog::recommended_for(lang, power);
+    if let Some(i) = options.iter().position(|m| m.id == best.id) {
+        let m = options.remove(i);
+        options.insert(0, m);
+    }
+    options
+}
+
 /// True if every file is already in place at the right size (a quick look; the full
 /// fingerprint check still runs before the model is used).
 fn looks_downloaded(info: &ModelInfo) -> bool {
@@ -131,11 +142,13 @@ pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)>
         return Ok((language, info));
     }
 
-    let options = offered(&language);
+    let laptop = crate::hardware::detect();
+    let options = options_for_laptop(&language, laptop.power());
     anyhow::ensure!(!options.is_empty(), "No models are available for language {language}");
-    println!("\nChoose a speech model (downloaded once, then mello works offline):");
+    println!("\nThis laptop: {}.", laptop.describe());
+    println!("Choose a speech model (downloaded once, then mello works offline):");
     for (i, m) in options.iter().enumerate() {
-        let tag = if m.recommended_in(&language) { "  (recommended)" } else { "" };
+        let tag = if i == 0 { "  (recommended for this laptop)" } else { "" };
         let size = if looks_downloaded(m) { "already downloaded".to_string() } else { size_text(m.total_bytes()) };
         println!("  {}. {}, {size}{tag}\n     {}", i + 1, m.display_name, m.blurb);
     }
@@ -208,6 +221,15 @@ mod tests {
         assert_eq!(got.id, "parakeet-tdt-0.6b-v2-en");
         assert!(saved_model_if_it_serves("en", Some("whisper-base-en"), &installed).is_none(), "not installed");
         assert!(saved_model_if_it_serves("en", None, &installed).is_none());
+    }
+
+    #[test]
+    fn the_laptop_pick_is_listed_first() {
+        use crate::hardware::Power;
+        let low = options_for_laptop("hi", Power::Low);
+        assert_eq!(low[0].id, "whisper-small-q5");
+        assert_eq!(low.len(), 3, "the other models are still offered");
+        assert_eq!(options_for_laptop("hi", Power::High)[0].id, "whisper-large-v3-turbo-q5");
     }
 
     #[test]
