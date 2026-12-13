@@ -1,0 +1,3 @@
+//! The sound side of mello: recording (capture) and cleaning it up for the model (prep).
+
+pub mod capture;

@@ -1,0 +1,140 @@
+//! Block 2: the microphone. Records while the talk key is held.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use anyhow::Context;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SizedSample};
+
+/// One finished recording, exactly as the microphone gave it.
+#[derive(Debug, Clone)]
+pub struct Recording {
+    /// The sound, as numbers from -1.0 to 1.0. With 2 channels they alternate: left, right, left, right...
+    pub samples: Vec<f32>,
+    /// How many samples per second, per channel (often 44 100 or 48 000).
+    pub sample_rate: u32,
+    /// 1 = mono, 2 = stereo.
+    pub channels: u16,
+}
+
+impl Recording {
+    /// How long the recording lasts, in seconds.
+    pub fn seconds(&self) -> f32 {
+        self.samples.len() as f32 / (self.sample_rate as f32 * self.channels.max(1) as f32)
+    }
+}
+
+/// Keeps the microphone open and saves sound only while `recording` is switched on.
+///
+/// The stream is opened once, up front, so pressing the key starts recording instantly:
+/// `start()` and `stop()` just flip a switch.
+pub struct Recorder {
+    _stream: cpal::Stream, // kept alive: dropping it closes the microphone
+    buffer: Arc<Mutex<Vec<f32>>>,
+    recording: Arc<AtomicBool>,
+    sample_rate: u32,
+    channels: u16,
+}
+
+/// Turns "maybe a device" into "a device, or a clear message".
+fn pick_input(device: Option<cpal::Device>) -> anyhow::Result<cpal::Device> {
+    device.ok_or_else(|| {
+        anyhow::anyhow!("No microphone found. Plug one in or check Windows sound settings.")
+    })
+}
+
+impl Recorder {
+    /// Opens Windows' default microphone.
+    pub fn open_default() -> anyhow::Result<Recorder> {
+        let host = cpal::default_host();
+        let device = pick_input(host.default_input_device())?;
+        Self::open(device)
+    }
+
+    fn open(device: cpal::Device) -> anyhow::Result<Recorder> {
+        let supported = device
+            .default_input_config()
+            .context("The microphone didn't say which format it records in")?;
+        let config = supported.config();
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let recording = Arc::new(AtomicBool::new(false));
+
+        // Microphones hand over numbers in different formats; we convert all of them to f32.
+        let stream = match supported.sample_format() {
+            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &buffer, &recording),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &recording),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &recording),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &recording),
+            other => anyhow::bail!("This microphone uses a sound format mello can't read yet: {other:?}"),
+        }?;
+        stream.play().context("Couldn't start the microphone")?;
+
+        Ok(Recorder {
+            _stream: stream,
+            buffer,
+            recording,
+            sample_rate: config.sample_rate,
+            channels: config.channels,
+        })
+    }
+
+    /// Starts saving sound (throws away anything from before).
+    pub fn start(&mut self) {
+        self.buffer.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.recording.store(true, Ordering::SeqCst);
+    }
+
+    /// Stops saving and hands over everything recorded since `start()`.
+    pub fn stop(&mut self) -> Recording {
+        self.recording.store(false, Ordering::SeqCst);
+        let samples = std::mem::take(&mut *self.buffer.lock().unwrap_or_else(|e| e.into_inner()));
+        Recording { samples, sample_rate: self.sample_rate, channels: self.channels }
+    }
+}
+
+/// Builds the microphone stream for one sample format `T`.
+/// cpal calls the closure below roughly every 10 ms with a fresh batch of samples.
+fn build<T>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    buffer: &Arc<Mutex<Vec<f32>>>,
+    recording: &Arc<AtomicBool>,
+) -> anyhow::Result<cpal::Stream>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let buffer = Arc::clone(buffer);
+    let recording = Arc::clone(recording);
+    let stream = device.build_input_stream(
+        config.clone(),
+        move |data: &[T], _info: &cpal::InputCallbackInfo| {
+            if recording.load(Ordering::Relaxed) {
+                let mut buf = buffer.lock().unwrap_or_else(|e| e.into_inner());
+                buf.extend(data.iter().map(|s| s.to_sample::<f32>()));
+            }
+        },
+        |err| eprintln!("microphone error: {err}"),
+        None,
+    )?;
+    Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_device_is_an_error_not_a_panic() {
+        let err = pick_input(None).unwrap_err();
+        assert!(err.to_string().contains("No microphone found"));
+    }
+
+    #[test]
+    fn seconds_counts_every_channel() {
+        // 1 second of stereo at 48 kHz = 96 000 numbers
+        let rec = Recording { samples: vec![0.0; 96_000], sample_rate: 48_000, channels: 2 };
+        assert!((rec.seconds() - 1.0).abs() < 1e-6);
+    }
+}
