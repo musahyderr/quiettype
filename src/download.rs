@@ -1,0 +1,266 @@
+//! Block 8b: safe downloads. A model file is only ever used if its sha256 fingerprint
+//! matches the catalog exactly. A half-finished or tampered download never gets its real name.
+
+use std::fs::File;
+use std::io::{BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+
+use anyhow::Context;
+use sha2::{Digest, Sha256};
+
+use crate::catalog::ModelInfo;
+use crate::db::repo::{self, Connection, ModelFileRow, ModelRow};
+
+/// The sha256 fingerprint of some bytes, as 64 lowercase hex characters.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+fn hex(digest: &[u8]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Re-reads a file and checks its fingerprint. Run on every model file every time it loads:
+/// a stored "it was fine last time" is never trusted.
+pub fn verify(path: &Path, sha256: &str) -> anyhow::Result<()> {
+    let file = File::open(path).with_context(|| format!("Model file missing: {}", path.display()))?;
+    let mut reader = BufReader::with_capacity(1 << 20, file);
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let got = hex(&hasher.finalize());
+    if got != sha256 {
+        anyhow::bail!(
+            "Model file {} doesn't match its fingerprint (damaged or changed). Delete it and download again.",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Downloads one file into `dir/name`, unless a correct copy is already there.
+///
+/// It's written to `name.part` while downloading and only renamed to `name` once its
+/// fingerprint matches, so a half or wrong file never sits under the real name.
+/// `progress(done, total)` is called as bytes arrive.
+pub fn download_file(
+    url: &str,
+    dir: &Path,
+    name: &str,
+    size_bytes: u64,
+    sha256: &str,
+    progress: &mut dyn FnMut(u64, u64),
+) -> anyhow::Result<PathBuf> {
+    let dest = dir.join(name);
+    if dest.exists() && verify(&dest, sha256).is_ok() {
+        progress(size_bytes, size_bytes);
+        return Ok(dest);
+    }
+    std::fs::create_dir_all(dir)?;
+    let part = dir.join(format!("{name}.part"));
+    let result = fetch_to(url, &part, size_bytes, sha256, progress);
+    match result {
+        Ok(()) => {
+            std::fs::rename(&part, &dest).with_context(|| format!("saving {}", dest.display()))?;
+            Ok(dest)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
+/// Streams `url` into `part`, hashing as it goes, and checks size and fingerprint.
+fn fetch_to(url: &str, part: &Path, size_bytes: u64, sha256: &str, progress: &mut dyn FnMut(u64, u64)) -> anyhow::Result<()> {
+    let response = ureq::get(url).call().with_context(|| format!("Couldn't download {url}"))?;
+    let mut body = response.into_body().into_reader();
+    let mut out = File::create(part)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    let mut done = 0u64;
+    loop {
+        let n = body.read(&mut buf).context("The download was interrupted")?;
+        if n == 0 {
+            break;
+        }
+        done += n as u64;
+        if done > size_bytes {
+            anyhow::bail!("The server sent more data than expected; download stopped.");
+        }
+        hasher.update(&buf[..n]);
+        out.write_all(&buf[..n])?;
+        progress(done, size_bytes);
+    }
+    out.flush()?;
+    if done != size_bytes {
+        anyhow::bail!("The download stopped early ({done} of {size_bytes} bytes).");
+    }
+    if hex(&hasher.finalize()) != sha256 {
+        anyhow::bail!("The downloaded file doesn't match its fingerprint, so it was thrown away.");
+    }
+    Ok(())
+}
+
+/// Downloads every file of a model into `models_dir/<model id>/`, writes one line to the
+/// privacy log, and records the model as installed.
+pub fn download(
+    info: &ModelInfo,
+    models_dir: &Path,
+    conn: &Connection,
+    progress: &mut dyn FnMut(u64, u64),
+) -> anyhow::Result<PathBuf> {
+    let dir = models_dir.join(info.id);
+    let total = info.total_bytes();
+    let mut before = 0u64;
+    let mut used_internet = false;
+    for f in info.files {
+        let already = dir.join(f.name).exists() && verify(&dir.join(f.name), f.sha256).is_ok();
+        if !already && !used_internet {
+            // Logged before the first byte is fetched, so the receipt is never missing a download.
+            let host = f.url.split('/').nth(2).unwrap_or("?");
+            repo::record_privacy(conn, host, "model download", info.id)?;
+            used_internet = true;
+        }
+        download_file(f.url, &dir, f.name, f.size_bytes, f.sha256, &mut |done, _| progress(before + done, total))?;
+        before += f.size_bytes;
+    }
+    repo::upsert_model(
+        conn,
+        &ModelRow {
+            id: info.id.into(),
+            family: info.family.into(),
+            language: info.language.into(),
+            display_name: info.display_name.into(),
+            licence: info.licence.into(),
+            source_url: info.source_url.into(),
+            recommended: info.recommended,
+        },
+        &info
+            .files
+            .iter()
+            .map(|f| ModelFileRow { file_name: f.name.into(), size_bytes: f.size_bytes, sha256: f.sha256.into() })
+            .collect::<Vec<_>>(),
+    )?;
+    Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// A one-shot local web server: answers the first request with `head` then `body`, then hangs up.
+    fn serve_once(head: String, body: Vec<u8>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(&body);
+            // dropping `s` closes the connection
+        });
+        format!("http://{addr}/file.bin")
+    }
+
+    #[test]
+    fn sha256_of_known_text() {
+        assert_eq!(sha256_hex(b"hello"), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    }
+
+    #[test]
+    fn tampered_file_fails_verify() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.bin");
+        std::fs::write(&path, b"hello").unwrap();
+        assert!(verify(&path, &sha256_hex(b"hello")).is_ok());
+        let err = verify(&path, &sha256_hex(b"hellO")).unwrap_err();
+        assert!(err.to_string().contains("fingerprint"), "{err}");
+    }
+
+    #[test]
+    fn missing_file_fails_verify() {
+        let err = verify(Path::new("no-such-file.bin"), &"0".repeat(64)).unwrap_err();
+        assert!(err.to_string().contains("missing"), "{err}");
+    }
+
+    #[test]
+    fn good_download_is_saved_under_its_name() {
+        let body = b"pretend model".to_vec();
+        let url = serve_once(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()), body.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let path = download_file(&url, dir.path(), "m.bin", body.len() as u64, &sha256_hex(&body), &mut |_, _| {}).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), body);
+        assert!(!dir.path().join("m.bin.part").exists());
+    }
+
+    #[test]
+    fn interrupted_download_leaves_no_file() {
+        // The server promises 1000 bytes but hangs up after 100.
+        let url = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n".into(), vec![7u8; 100]);
+        let dir = tempfile::tempdir().unwrap();
+        let result = download_file(&url, dir.path(), "m.bin", 1000, &"0".repeat(64), &mut |_, _| {});
+        assert!(result.is_err());
+        assert!(!dir.path().join("m.bin").exists(), "no half file under the real name");
+        assert!(!dir.path().join("m.bin.part").exists(), "and the partial file is cleaned up");
+    }
+
+    #[test]
+    fn wrong_fingerprint_download_leaves_no_file() {
+        let body = b"not the real model".to_vec();
+        let url = serve_once(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()), body.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let err = download_file(&url, dir.path(), "m.bin", body.len() as u64, &sha256_hex(b"expected"), &mut |_, _| {})
+            .unwrap_err();
+        assert!(err.to_string().contains("fingerprint"), "{err}");
+        assert!(!dir.path().join("m.bin").exists());
+        assert!(!dir.path().join("m.bin.part").exists());
+    }
+
+    #[test]
+    fn file_already_present_and_correct_is_not_downloaded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("m.bin"), b"hello").unwrap();
+        // An address nothing listens on: if it tried to download, this would fail.
+        let path = download_file("http://127.0.0.1:9/m.bin", dir.path(), "m.bin", 5, &sha256_hex(b"hello"), &mut |_, _| {})
+            .unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"hello");
+    }
+
+    #[test]
+    fn server_error_is_reported() {
+        let url = serve_once("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".into(), vec![]);
+        let dir = tempfile::tempdir().unwrap();
+        assert!(download_file(&url, dir.path(), "m.bin", 10, &"0".repeat(64), &mut |_, _| {}).is_err());
+        assert!(!dir.path().join("m.bin").exists());
+    }
+}
+
+/// Real-internet check, off by default so normal test runs stay offline.
+/// Run with:  $env:MELLO_NET_TESTS=1; cargo test real_download -- --ignored
+#[cfg(test)]
+mod net_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "uses the internet; set MELLO_NET_TESTS=1"]
+    fn real_download_of_parakeet_tokens_file() {
+        if std::env::var("MELLO_NET_TESTS").as_deref() != Ok("1") {
+            return; // offline guard
+        }
+        let info = crate::catalog::find("parakeet-tdt-0.6b-v2-en").unwrap();
+        let f = info.files.iter().find(|f| f.name == "tokens.txt").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = download_file(f.url, dir.path(), f.name, f.size_bytes, f.sha256, &mut |_, _| {}).unwrap();
+        verify(&path, f.sha256).unwrap();
+    }
+}

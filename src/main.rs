@@ -13,12 +13,10 @@ use mello::audio::capture::Recorder;
 use mello::audio::mute::default_mic_muted;
 use mello::hotkey::{self, KeyEvent};
 use mello::pipeline::{self, Job, Outcome};
-use mello::stt::whisper::WhisperEngine;
+use mello::stt::load_engine;
 use mello::db::{self, repo};
 use mello::foreground::foreground_app;
-use mello::{instance, paths, typing};
-
-const MODEL_ID: &str = "whisper-base-en";
+use mello::{instance, paths, setup, typing};
 
 fn main() -> anyhow::Result<()> {
     // 1. Only one copy at a time.
@@ -27,41 +25,35 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     };
 
-    // 2. Load the speech model once (Task 8 will let you choose and download models).
-    let model_path = paths::models_dir().join(MODEL_ID).join("ggml-base.en.bin");
-    let started = Instant::now();
-    let engine = WhisperEngine::load(MODEL_ID, &model_path)?;
-    println!("Model {MODEL_ID} loaded in {} ms.", started.elapsed().as_millis());
+    // 2. The database: settings, installed models and your history, kept only on this laptop.
+    let conn = db::open(&paths::db_path()).context("Couldn't open mello's database")?;
 
-    // 3. The database: your dictation history, kept only on this laptop.
-    let conn = match db::open(&paths::db_path()) {
-        Ok(conn) => Some(conn),
-        Err(e) => {
-            println!("Warning: history won't be saved this time ({e:#}).");
-            None
-        }
-    };
+    // 3. Language and model: asked on first run (with a download), remembered after that.
+    let (language, info) = setup::choose(&conn)?;
+    let started = Instant::now();
+    let engine = load_engine(info, &paths::models_dir().join(info.id))?;
+    println!("{} loaded in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
 
     // 4. The worker: turns each recording into text, pastes it, and saves it.
+    //    It gets its own database connection, since it runs on its own thread.
+    let history = db::open(&paths::db_path())?;
     let (job_tx, job_rx) = mpsc::channel::<Job>();
-    let _worker = pipeline::run_worker(job_rx, Box::new(engine), move |outcome| match outcome {
+    let _worker = pipeline::run_worker(job_rx, engine, move |outcome| match outcome {
         Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name } => {
             match typing::type_text(&text) {
                 Ok(()) => println!("  typed in {latency_ms} ms: {text}"),
                 Err(e) => println!("  couldn't type it ({e:#}). The text was: {text}"),
             }
-            if let Some(conn) = &conn {
-                let row = repo::NewTranscript {
-                    duration_ms,
-                    language: "en".into(),
-                    model_id: Some(model_id),
-                    text,
-                    latency_ms,
-                    app_name,
-                };
-                if let Err(e) = repo::insert_transcript(conn, &row) {
-                    println!("  (couldn't save it to history: {e:#})");
-                }
+            let row = repo::NewTranscript {
+                duration_ms,
+                language: language.clone(),
+                model_id: Some(model_id),
+                text,
+                latency_ms,
+                app_name,
+            };
+            if let Err(e) = repo::insert_transcript(&history, &row) {
+                println!("  (couldn't save it to history: {e:#})");
             }
         }
         Outcome::Skipped(why) => println!("  skipped: {why}"),

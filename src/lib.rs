@@ -10,3 +10,6 @@ pub mod pipeline;
 pub mod instance;
 pub mod db;
 pub mod foreground;
+pub mod catalog;
+pub mod download;
+pub mod setup;
