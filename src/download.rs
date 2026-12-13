@@ -136,11 +136,11 @@ pub fn download(
         &ModelRow {
             id: info.id.into(),
             family: info.family.into(),
-            language: info.language.into(),
+            language: info.languages[0].into(), // Task 2 stores every language
             display_name: info.display_name.into(),
             licence: info.licence.into(),
             source_url: info.source_url.into(),
-            recommended: info.recommended,
+            recommended: !info.recommended_for.is_empty(), // Task 2 drops this column
         },
         &info
             .files

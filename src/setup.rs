@@ -120,7 +120,7 @@ pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)>
     anyhow::ensure!(!options.is_empty(), "No models are available for language {language}");
     println!("\nChoose a speech model (downloaded once, then mello works offline):");
     for (i, m) in options.iter().enumerate() {
-        let tag = if m.recommended { "  (recommended)" } else { "" };
+        let tag = if m.recommended_in(&language) { "  (recommended)" } else { "" };
         let size = if looks_downloaded(m) { "already downloaded".to_string() } else { size_text(m.total_bytes()) };
         println!("  {}. {}, {size}{tag}\n     {}", i + 1, m.display_name, m.blurb);
     }
@@ -153,7 +153,7 @@ mod tests {
         let offered = offered("en");
         assert_eq!(offered.len(), 3);
         assert_eq!(offered[0].id, "parakeet-tdt-0.6b-v2-en");
-        assert!(offered[0].recommended);
+        assert!(offered[0].recommended_in("en"));
     }
 
     // Review finding: a damaged model used to lock you out until you found --choose-model.
