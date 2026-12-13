@@ -37,3 +37,14 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Why:** Claude's commands run in a sandbox that keeps its own private copy of `AppData\Local` for writes. Files written there never reached the real folder. Files inside the repo folder, `C:\Users\Dell\tools` and `~/.cargo` were real.
 - **Fix:** downloaded again through the owner's own terminal (`target\get-whisper-base-en.ps1`).
 - **Rule:** anything mello's data folder must hold is written by mello itself or from the owner's terminal, then checked from the owner's terminal, not only from Claude's.
+
+## 2026-12-14: Windows' own onnxruntime.dll stub broke the tests (0xc000007b)
+- **What happened:** after adding sherpa-onnx (Parakeet), every test program exited with
+  `0xc000007b` before running a single test.
+- **Root cause:** Windows ships an unrelated 2.8 KB `System32\onnxruntime.dll`. Cargo runs test
+  programs from a deeper folder than the one the DLLs are copied to, so Windows fell back to
+  System32 and loaded the stub. (PATH comes after System32, so adding to PATH doesn't help.)
+- **Fix:** `build.rs` delay-loads `sherpa-onnx-c-api.dll`; `stt::parakeet` calls `SetDllDirectoryW`
+  with the folder holding the real DLLs before the first sherpa-onnx call.
+- **Rule:** any native DLL whose name might also exist in System32 must be delay-loaded from an
+  explicit folder. Never rely on the default DLL search order.
