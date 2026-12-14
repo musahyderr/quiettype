@@ -278,6 +278,11 @@ fn main() -> anyhow::Result<()> {
                     w.send(&reply);
                 }
             }
+            Event::UserEvent(AppEvent::Window(Request::Theme { name })) => {
+                if mello::app::window::THEMES.contains(&name.as_str()) {
+                    let _ = repo::set_setting(&settings, mello::app::window::THEME_SETTING, &serde_json::Value::String(name));
+                }
+            }
             Event::UserEvent(AppEvent::Window(Request::OpenFolder)) => {
                 let _ = std::process::Command::new("explorer.exe").arg(paths::data_dir()).spawn();
             }
@@ -389,6 +394,8 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "hotkey": "Right Ctrl",
         "status": status_name(status),
         "sounds": sound::is_on(),
+        "theme": repo::get_setting(conn, mello::app::window::THEME_SETTING).ok().flatten()
+            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "prism".into()),
         "words": { "plain": plain, "fixes": fixes, "on": mello::control::WORD_LIST_ON },
         "language": {
             "code": about.language,

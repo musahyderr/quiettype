@@ -13,6 +13,12 @@ use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use wry::{WebContext, WebView, WebViewBuilder};
 
 const PAGE: &str = include_str!("../../ui/app.html");
+/// Quiet Type's colour-theme scenes (WebGL shaders), painted behind the window.
+const SCENES: &str = include_str!("../../ui/scenes.js");
+/// The colour themes the page offers ("prism" is the original look, with no scene).
+pub const THEMES: [&str; 4] = ["prism", "candy", "lagoon", "aero"];
+/// The settings key remembering the colour theme.
+pub const THEME_SETTING: &str = "theme";
 
 // The site's fonts (SIL Open Font License, credited in About), built into mello.exe.
 const MANROPE: &[u8] = include_bytes!("../../ui/fonts/manrope.woff2");
@@ -37,6 +43,8 @@ pub enum Request {
     OpenFolder,
     /// Open a web page in your browser (https only).
     OpenLink { url: String },
+    /// Use this colour theme (one of `THEMES`).
+    Theme { name: String },
 }
 
 impl Request {
@@ -102,6 +110,7 @@ fn page() -> String {
     PAGE.replace("FONT_MANROPE", &font(MANROPE))
         .replace("FONT_SERIF_ITALIC", &font(SERIF_ITALIC))
         .replace("FONT_SERIF", &font(SERIF))
+        .replace("SCENES_JS", SCENES)
 }
 
 /// The window's icon: the ink dot from the tray.
@@ -151,6 +160,10 @@ mod tests {
     fn the_page_gets_its_fonts() {
         let p = page();
         assert!(!p.contains("FONT_"), "every font placeholder is filled");
+        assert!(!p.contains("SCENES_JS") && p.contains("SCENE_GLOWS"), "the scenes are built in");
+        for t in THEMES.iter().skip(1) {
+            assert!(SCENES.contains(&format!("{t}: `")), "the {t} scene exists");
+        }
         assert_eq!(p.matches("data:font/woff2;base64,").count(), 3);
         assert!(p.contains("app.receive") || p.contains("receive("), "the page can be answered");
     }
@@ -165,6 +178,7 @@ mod tests {
         );
         assert_eq!(Request::read(r#"{"do":"sounds","on":false}"#), Some(Request::Sounds { on: false }));
         assert_eq!(Request::read(r#"{"do":"open_folder"}"#), Some(Request::OpenFolder));
+        assert_eq!(Request::read(r#"{"do":"theme","name":"candy"}"#), Some(Request::Theme { name: "candy".into() }));
         assert_eq!(Request::read(r#"{"do":"format_disk"}"#), None);
         assert_eq!(Request::read("not json"), None);
     }
