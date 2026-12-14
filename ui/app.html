@@ -9,7 +9,7 @@
    code): a quiet left column with numbered sections, a thin page heading with one italic
    serif word in the page's accent, mono group titles over a hairline, the living mercury
    drop that splashes when the pointer arrives, and the colour-theme scenes painted behind
-   a frosted sheet. Fonts and scenes are filled in by Rust (src/app/window.rs). */
+   one even veil. Fonts and scenes are filled in by Rust (src/app/window.rs). */
 @font-face { font-family: "Manrope"; src: FONT_MANROPE; font-weight: 200 800; }
 @font-face { font-family: "Instrument Serif"; src: FONT_SERIF; }
 @font-face { font-family: "Instrument Serif"; src: FONT_SERIF_ITALIC; font-style: italic; }
@@ -160,8 +160,7 @@ body[data-status="paused"] .qt-statusbar .dot { background: var(--mid); }
 .fix .arrow { text-align: center; color: var(--accent); }
 .fixhead { padding: 8px 0 0; font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--ink-3); }
 .add { margin-top: 12px; }
-.savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 14px; padding: 22px 0 6px;
-  background: linear-gradient(transparent, var(--sheet, var(--bg)) 35%); }
+.savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 14px; padding: 22px 0 6px; }
 .savebar span { font-size: 13px; color: var(--ink-3); }
 
 /* Voices and About */
@@ -181,7 +180,7 @@ dd { margin: 0; }
 .qt-theme-art { position: relative; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden;
   background: radial-gradient(70% 60% at 50% 120%, rgba(142,104,222,.35), transparent 70%), radial-gradient(50% 40% at 20% 110%, rgba(236,128,112,.3), transparent 70%), #16171c;
   box-shadow: inset 0 0 0 1px var(--line); transition: transform .2s, box-shadow .2s; }
-.qt-theme-card[data-id="prism"] .qt-theme-art { background: var(--bg); }
+.qt-theme-card[data-id="prism"] .qt-theme-art { background: #0a0b0e; }
 .qt-theme-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .qt-theme-card:hover .qt-theme-art { transform: translateY(-2px); }
 .qt-theme-card[aria-checked="true"] .qt-theme-art, .qt-theme-card:focus-visible .qt-theme-art { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
@@ -189,22 +188,27 @@ dd { margin: 0; }
 .qt-theme-card[aria-checked="true"] .qt-theme-name { color: var(--text); }
 
 /* Colour theme scene: painted behind the whole window, under a veil in the window's own
-   background colour; the page sits on one sheet of frosted glass. */
+   background colour. */
 .qt-scene, .qt-scene-veil { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
 .qt-scene-veil { background: color-mix(in srgb, var(--bg) 22%, transparent); }
 [data-qt-scene="aero"] .qt-scene-veil, [data-qt-scene="candy"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 30%, transparent); }
 html:not([data-qt-scene]) .qt-scene, html:not([data-qt-scene]) .qt-scene-veil { display: none; }
+/* Original is black: the rainbow glow lives on a dark night. */
+html[data-qt-scene="prism"] { --text: #eceef3; --bg: #0a0b0e; color-scheme: dark; }
+/* With any theme the window is one surface: no separate sheet, column or bar. The scene is
+   seen through one even veil, so the column, the page and the status line read as one. */
+[data-qt-scene] .qt-page { margin: 0 auto; border-radius: 0; background: transparent; backdrop-filter: none; box-shadow: none; }
+[data-qt-scene] .qt-rail, [data-qt-scene] .qt-statusbar { background: transparent; backdrop-filter: none; }
+[data-qt-scene] .qt-statusbar { border-top-color: transparent; }
+[data-qt-scene] .qt-scroll { mask-image: none; }
+[data-qt-scene] .qt-hero { background: radial-gradient(60% 90% at 50% 120%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%); }
+[data-qt-scene] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 58%, transparent); }
+[data-qt-scene="aero"] .qt-scene-veil, [data-qt-scene="candy"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 64%, transparent); }
+[data-qt-scene] .row .d, [data-qt-scene] .muted, [data-qt-scene] .qt-group-title, [data-qt-scene] .list .meta { color: var(--ink-2); }
 /* The Original theme's backdrop is the pill's own living rainbow glow, rising from the
-   bottom of the window on the paper. */
+   bottom of the window. */
 [data-qt-scene="prism"] #scene, html:not([data-qt-scene="prism"]) #aurora { display: none; }
-[data-qt-scene="prism"] .qt-scene-veil { background: transparent; }
-[data-qt-scene="prism"] body { --sheet: color-mix(in srgb, var(--bg) 58%, transparent); }
-[data-qt-scene="prism"] .qt-rail, [data-qt-scene="prism"] .qt-statusbar { background: color-mix(in srgb, var(--bg) 45%, transparent); }
-[data-qt-scene] body { --sheet: color-mix(in srgb, var(--bg) 78%, transparent); }
-[data-qt-scene] .qt-page { margin-top: 18px; margin-bottom: 18px; border-radius: 22px; background: var(--sheet);
-  backdrop-filter: blur(18px) saturate(1.2); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 20px 50px -20px rgba(0,0,0,.45); }
-[data-qt-scene] .qt-rail, [data-qt-scene] .qt-statusbar { background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(14px); }
-[data-qt-scene] .qt-scroll { mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 30px), transparent 100%); }
+[data-qt-scene="prism"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 42%, transparent); }
 @media (prefers-reduced-motion: reduce) { .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q::before, .qt-wordmark:hover .qt-wordmark-tail > span { animation: none; } }
 </style>
 </head>
@@ -226,7 +230,7 @@ html:not([data-qt-scene]) .qt-scene, html:not([data-qt-scene]) .qt-scene-veil { 
         <section id="general" class="on">
           <div class="qt-hero"><canvas class="qt-hero-drop" id="hero" aria-hidden="true"></canvas></div>
           <div class="qt-group-title">Shortcuts</div>
-          <div class="row"><div><div class="t">Talk</div><div class="d">Hold it, speak, let go. Your words are typed where your cursor is.</div></div><kbd id="hotkey1">Right Ctrl</kbd></div>
+          <div class="row"><div><div class="t">Talk</div><div class="d">Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.</div></div><kbd id="hotkey1">Right Ctrl</kbd></div>
           <div class="row"><div><div class="t">Cancel</div><div class="d">While you speak or while it writes. Nothing is typed.</div></div><kbd>Esc</kbd></div>
           <div class="qt-group-title">Voice</div>
           <div class="row"><div><div class="t" id="vname"></div><div class="d" id="vdesc"></div></div><button class="button ghost" data-go="models">Voices</button></div>
@@ -349,7 +353,7 @@ function applyTheme(id, tell) {
   THEMES[id].accents.forEach((c, i) => document.documentElement.style.setProperty("--qt-a-" + PAGES[i], c));
   if (stopScene) { stopScene(); stopScene = null; }
   document.documentElement.dataset.qtScene = id;
-  stopScene = id === "prism" ? runAurora($("aurora")) : runScene($("scene"), id, { fps: 20, idleFps: 5, maxDpr: 1 });
+  stopScene = id === "prism" ? runAurora($("aurora")) : runScene($("scene"), id, { fps: 60, idleFps: 15, maxDpr: 1 });
   document.querySelectorAll(".qt-theme-card").forEach((c) => c.setAttribute("aria-checked", String(c.dataset.id === id)));
   if (tell) ask({ do: "theme", name: id });
 }
@@ -465,7 +469,7 @@ function makeGrain(size = 160) {
 }
 const grain = makeGrain(), auroraLayer = document.createElement("canvas");
 function paintAurora(g, layer, w, h, t, lv, boom, withGrain) {
-  const s = 0.35, cx = w / 2, maxRise = h * 0.95;
+  const s = 0.35, cx = w / 2, maxRise = h * 0.75;
   if (layer.width !== Math.round(w * s) || layer.height !== Math.round(h * s)) { layer.width = Math.round(w * s); layer.height = Math.round(h * s); }
   const L = layer.getContext("2d");
   L.setTransform(s, 0, 0, s, 0, 0);
@@ -527,7 +531,7 @@ function runAurora(canvas) {
     if (stopped) return;
     raf = requestAnimationFrame(frame);
     if (document.hidden) return;
-    const fps = document.hasFocus() ? 24 : 6;
+    const fps = document.hasFocus() ? 60 : 15;
     if (now - last < 1000 / fps) return;
     last = now;
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -642,12 +646,6 @@ function drawBead(g, x, y, r, lv, t, hop = 0, stretch = 0, prism = 0) {
     const bob = Math.sin(t * 1.1) * Math.min(w, h) * 0.035;
     const sq = 0.03 * Math.sin(t * 2.2);
     const R = Math.min(w, h) * 0.3;
-    // Shadow: smaller and fainter as the drop rises.
-    const lift = 0.5 - bob / (Math.min(w, h) * 0.07);
-    const sh = g.createRadialGradient(cx, h * 0.93, 0, cx, h * 0.93, R * 1.2);
-    sh.addColorStop(0, "rgba(0,0,0," + (0.16 + 0.1 * lift) + ")"); sh.addColorStop(1, "rgba(0,0,0,0)");
-    g.fillStyle = sh; g.beginPath();
-    g.ellipse(cx, h * 0.93, R * (0.95 + 0.25 * lift), R * (0.18 + 0.06 * lift), 0, 0, Math.PI * 2); g.fill();
     g.save();
     g.translate(cx + lx, cy + ly - R * 0.1 + bob);
     g.rotate(0.04 * Math.sin(t * 0.9));

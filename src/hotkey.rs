@@ -19,6 +19,9 @@ pub enum KeyEvent {
     Up,
     /// Escape was pressed (whatever mello is doing; the control thread decides if it matters).
     Escape,
+    /// Another key went down while the talk key was held (a shortcut such as Right Ctrl+C,
+    /// not a dictation). Sent once per press.
+    Chord,
 }
 
 /// Turns the raw stream of keyboard messages into clean Down/Up events for one key.
@@ -28,11 +31,12 @@ pub enum KeyEvent {
 pub struct KeyState {
     talk_key: u32,
     held: bool,
+    chorded: bool,
 }
 
 impl KeyState {
     pub fn new(talk_key: u32) -> Self {
-        Self { talk_key, held: false }
+        Self { talk_key, held: false, chorded: false }
     }
 
     /// Feeds one keyboard message in. Returns an event only when something changed.
@@ -45,11 +49,17 @@ impl KeyState {
             return matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN).then_some(KeyEvent::Escape);
         }
         if vk != self.talk_key {
+            let down = matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN);
+            if down && self.held && !self.chorded {
+                self.chorded = true;
+                return Some(KeyEvent::Chord);
+            }
             return None;
         }
         match msg {
             WM_KEYDOWN | WM_SYSKEYDOWN if !self.held => {
                 self.held = true;
+                self.chorded = false;
                 Some(KeyEvent::Down)
             }
             WM_KEYUP | WM_SYSKEYUP if self.held => {
@@ -160,6 +170,18 @@ mod tests {
         assert_eq!(k.on(VK_ESCAPE, WM_KEYDOWN, false), Some(KeyEvent::Escape));
         assert_eq!(k.on(VK_ESCAPE, WM_KEYUP, false), None);
         assert_eq!(k.on(VK_ESCAPE, WM_KEYDOWN, true), None, "a program's Escape doesn't count");
+    }
+
+    #[test]
+    fn another_key_while_held_is_a_chord_once() {
+        let mut k = KeyState::new(VK_RCONTROL);
+        assert_eq!(k.on(0x43, WM_KEYDOWN, false), None, "C alone is nothing");
+        assert_eq!(k.on(0xA3, WM_KEYDOWN, false), Some(KeyEvent::Down));
+        assert_eq!(k.on(0x43, WM_KEYDOWN, false), Some(KeyEvent::Chord), "Right Ctrl+C");
+        assert_eq!(k.on(0x56, WM_KEYDOWN, false), None, "only once per press");
+        assert_eq!(k.on(0xA3, WM_KEYUP, false), Some(KeyEvent::Up));
+        assert_eq!(k.on(0xA3, WM_KEYDOWN, false), Some(KeyEvent::Down));
+        assert_eq!(k.on(0x43, WM_KEYDOWN, false), Some(KeyEvent::Chord), "a new press can chord again");
     }
 
     #[test]

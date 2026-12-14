@@ -23,6 +23,31 @@ use crate::pipeline::{Job, JobKind};
 /// The word list is switched off until it is finished (owner's decision, 2026-12-15).
 pub const WORD_LIST_ON: bool = false;
 
+/// A press shorter than this, with no other key, is a tap: mello keeps listening hands-free
+/// until the next tap. Longer presses are hold-to-talk, as before.
+pub const TAP: Duration = Duration::from_millis(400);
+
+/// What a press or release of the talk key means, given how long it was held, whether
+/// another key joined it, and whether mello is already listening hands-free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Release {
+    /// Finish: type what was said.
+    Finish,
+    /// A quick tap: keep listening until the next tap.
+    KeepListening,
+    /// A short shortcut such as Right Ctrl+C: drop the recording quietly.
+    Shortcut,
+}
+
+/// What letting go of the talk key does.
+pub fn on_release(held: Duration, chord: bool) -> Release {
+    match (held < TAP, chord) {
+        (true, true) => Release::Shortcut,
+        (true, false) => Release::KeepListening,
+        (false, _) => Release::Finish,
+    }
+}
+
 /// How often the pill's preview is refreshed while you speak.
 const PREVIEW_EVERY: Duration = Duration::from_millis(1000);
 /// Once this much speech is waiting, look for a pause to cut a finished piece off at
@@ -53,6 +78,12 @@ impl Control {
         let mut recorder = open_microphone(&self.notify);
         let mut pressed_at = Instant::now();
         let mut recording_now = false;
+        // Hands-free: a tap started it, and the next press finishes it.
+        let mut hands_free = false;
+        // Another key joined this press (a shortcut, not a dictation).
+        let mut chord = false;
+        // The release after a finishing tap does nothing.
+        let mut skip_next_up = false;
         let mut last_preview = Instant::now();
         // The dictation's number, and how much of it has gone off in finished pieces.
         let mut session = 0u64;
@@ -69,6 +100,7 @@ impl Control {
                                 drop(rec.stop());
                             }
                             recording_now = false;
+                            hands_free = false;
                             println!("  cancelled");
                             (self.notify)(AppEvent::Status(Status::Idle));
                             continue;
@@ -104,7 +136,10 @@ impl Control {
                     Err(_) => return,
                 }
             };
+            // Whether this event finishes the dictation (shared by a release and a finishing tap).
+            let mut finish = false;
             match event {
+                KeyEvent::Chord => chord = true,
                 KeyEvent::Escape => {
                     // Escape cancels like the pill's ×, but only while there is something to
                     // cancel; otherwise it is just your app's Escape.
@@ -112,10 +147,19 @@ impl Control {
                         (self.notify)(AppEvent::Cancel);
                     }
                 }
+                KeyEvent::Down if hands_free && recording_now => {
+                    // The tap that ends a hands-free dictation.
+                    hands_free = false;
+                    skip_next_up = true;
+                    finish = true;
+                }
                 KeyEvent::Down => {
                     if self.paused.load(Ordering::Relaxed) {
                         continue;
                     }
+                    hands_free = false;
+                    chord = false;
+                    skip_next_up = false;
                     pressed_at = Instant::now();
                     self.cancelled.store(false, Ordering::Relaxed);
                     if recorder.as_ref().is_some_and(Recorder::failed) {
@@ -143,10 +187,31 @@ impl Control {
                     }
                 }
                 KeyEvent::Up => {
-                    // A key-up without a matching key-down (pressed while paused) is ignored.
-                    if !std::mem::take(&mut recording_now) {
+                    if std::mem::take(&mut skip_next_up) || !recording_now {
+                        // After a finishing tap, or without a matching key-down (pressed
+                        // while paused): nothing to do.
                         continue;
                     }
+                    match on_release(pressed_at.elapsed(), chord) {
+                        Release::Finish => finish = true,
+                        Release::KeepListening => {
+                            hands_free = true;
+                            println!("  hands-free: tap Right Ctrl again to finish, Esc to cancel");
+                        }
+                        Release::Shortcut => {
+                            // Right Ctrl+C and friends: not a dictation. Drop it quietly.
+                            if let Some(rec) = recorder.as_mut() {
+                                drop(rec.stop());
+                            }
+                            recording_now = false;
+                            (self.notify)(AppEvent::Status(Status::Idle));
+                        }
+                    }
+                }
+            }
+            if finish {
+                {
+                    recording_now = false;
                     let Some(rec) = recorder.as_mut() else { continue };
                     let recording = rec.stop();
                     sound::play(Cue::Stop);
@@ -184,6 +249,28 @@ impl Control {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tap_tests {
+    use super::*;
+
+    #[test]
+    fn a_quick_tap_keeps_listening() {
+        assert_eq!(on_release(Duration::from_millis(150), false), Release::KeepListening);
+    }
+
+    #[test]
+    fn holding_finishes_as_before() {
+        assert_eq!(on_release(Duration::from_millis(2500), false), Release::Finish);
+        assert_eq!(on_release(TAP, false), Release::Finish);
+        assert_eq!(on_release(Duration::from_secs(3), true), Release::Finish, "a long hold is speech even if a key joined");
+    }
+
+    #[test]
+    fn a_quick_shortcut_is_not_a_dictation() {
+        assert_eq!(on_release(Duration::from_millis(200), true), Release::Shortcut);
     }
 }
 

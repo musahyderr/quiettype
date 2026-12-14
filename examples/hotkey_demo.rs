@@ -19,6 +19,7 @@ fn main() -> anyhow::Result<()> {
                 println!("Right Ctrl down");
             }
             KeyEvent::Escape => println!("Escape"),
+            KeyEvent::Chord => println!("(another key with Right Ctrl)"),
             KeyEvent::Up => println!("Right Ctrl up   (held {} ms)", pressed_at.elapsed().as_millis()),
         }
     }
