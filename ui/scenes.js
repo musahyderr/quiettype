@@ -42,10 +42,22 @@ void main(){
   float sd = length(p - sun);
   col += vec3(1.,.98,.88) * (exp(-sd*14.)*.95 + exp(-sd*3.)*.22);
   col += vec3(.85,.93,1.) * exp(-abs(p.y - sun.y)*90.) * exp(-abs(p.x - sun.x)*1.6) * .35;
+  // Slowly turning rays from the sun.
+  vec2 sv = p - sun;
+  float ang = atan(sv.y, sv.x);
+  float rays = pow(.5 + .5*sin(ang*13. + T*.25), 6.) * .6 + pow(.5 + .5*sin(ang*7. - T*.18 + 1.3), 8.) * .4;
+  col += vec3(1.,.98,.9) * rays * exp(-sd*1.7) * .16;
+  // Lens ghosts on the line from the sun through the middle, sliding with the pointer.
+  for (int i = 1; i < 4; i++) {
+    float fi = float(i);
+    vec2 gp = sun + (vec2(0., .5) - sun) * (fi*.55 + .2);
+    float gd = length(p - gp);
+    col += mix(vec3(.6,1.,.8), vec3(.7,.8,1.), fi/3.) * smoothstep(.05*fi, .045*fi, gd) * smoothstep(.0, .045*fi, gd) * .05;
+  }
 
   // Fair-weather clouds drifting right, thinning towards the top.
-  vec2 cq = vec2(p.x*1.1 - T*.010, p.y*2.6);
-  float c = fbm(cq*1.7 + vec2(0., T*.003));
+  vec2 cq = vec2(p.x*1.1 - T*.035, p.y*2.6);
+  float c = fbm(cq*1.7 + vec2(0., T*.01));
   float cm = smoothstep(.52,.78,c) * smoothstep(.30,.55,uv.y) * (1. - .6*smoothstep(.85,1.,uv.y));
   float lit = smoothstep(.5,.9, c + (p.y - .5)*.25);
   col = mix(col, mix(vec3(.82,.90,.99), vec3(1.), lit), cm*.9);
@@ -53,10 +65,11 @@ void main(){
   // Light ribbons sweeping across the sky.
   for (int i = 0; i < 3; i++) {
     float fi = float(i);
-    float y = .44 + fi*.045 + .09*sin(p.x*1.25 + T*.12 + fi*1.9) + .03*sin(p.x*3.1 - T*.07 + fi);
+    float y = .44 + fi*.045 + .09*sin(p.x*1.25 + T*.32 + fi*1.9) + .03*sin(p.x*3.1 - T*.21 + fi);
     float d = p.y - y;
     float edge = smoothstep(-1.1*asp*.5, -.2, p.x) * (1. - smoothstep(.2, .55*asp, p.x));
-    float band = exp(-d*d*2600.)*.45 + exp(-d*d*120.)*.10;
+    float shimmer = .7 + .3*sin(p.x*9. - T*1.4 + fi*2.);
+    float band = (exp(-d*d*2600.)*.7 + exp(-d*d*120.)*.14) * shimmer;
     col += mix(vec3(.75,1.,.85), vec3(1.), fi*.5) * band * edge;
   }
 
@@ -73,6 +86,9 @@ void main(){
   float depth = h2 - p.y;
   vec3 g2 = mix(vec3(.13,.47,.08), vec3(.42,.78,.12), smoothstep(.22, 0., depth));
   g2 += (noise(p*vec2(140.,420.)) - .5) * .05;
+  // Wind running through the grass in bright waves.
+  float wind = .5 + .5*sin(p.x*5. - T*1.3 + noise(p*vec2(3.,8.) + T*.2)*3.);
+  g2 *= .9 + .2 * wind * smoothstep(.28, .0, depth);
   g2 += vec3(.9,1.,.75) * exp(-pow((depth - .022)*70., 2.)) * .45;
   g2 += vec3(1.) * exp(-pow((depth - .010)*160., 2.)) * .25 * smoothstep(-.4, .6, p.x - sun.x + .8);
   col = mix(col, g2, in2);
@@ -93,7 +109,8 @@ float lobes(float x, float sz, float seed){
     float cx = (c + .5 + (hash(vec2(c, seed)) - .5) * .6) * sz;
     float r = sz * (.6 + .5 * hash(vec2(c, seed + 1.)));
     float dx = x - cx;
-    e = max(e, sqrt(max(0., r*r - dx*dx)) - r*.3 + (hash(vec2(c, seed + 2.)) - .5) * sz * .5);
+    float breathe = sin(T*.7 + hash(vec2(c, seed + 4.))*6.2831) * r * .09;
+    e = max(e, sqrt(max(0., r*r - dx*dx)) - r*.3 + (hash(vec2(c, seed + 2.)) - .5) * sz * .5 + breathe);
   }
   return e;
 }
@@ -114,7 +131,7 @@ vec3 bank(vec3 col, vec2 p, float base, float amp, float freq, float speed, floa
   float depthShade = smoothstep(.02, .30, dd - lobes*.04);
   vec3 c = mix(rim, body, smoothstep(0., .03, dd));
   c = mix(c, shadow, depthShade * .7);
-  c += rim * exp(-dd*55.) * .25;
+  c += rim * exp(-dd*55.) * (.25 + .15*sin(x*28. - T*1.8 + seed));
   c = mix(c, col, haze);
   return mix(col, c, inside);
 }
@@ -130,7 +147,12 @@ void main(){
   // The low sun, peeking over the back clouds.
   vec2 sun = vec2(-.20*asp + M.x*.04, .27 + M.y*.02);
   float sd = length(p - sun);
-  col += vec3(1.,.92,.78) * (exp(-sd*9.)*.7 + exp(-sd*2.)*.2);
+  col += vec3(1.,.92,.78) * (exp(-sd*9.)*.7 + exp(-sd*2.)*.2) * (1. + .08*sin(T*.9));
+  // Warm rays fanning out from the low sun through the gap in the clouds.
+  vec2 sv = p - sun;
+  float ang = atan(sv.y, sv.x);
+  float rays = pow(.5 + .5*sin(ang*11. + T*.22), 5.) * .6 + pow(.5 + .5*sin(ang*6. - T*.15), 7.) * .4;
+  col += vec3(1.,.88,.86) * rays * exp(-sd*1.4) * smoothstep(-.1, .3, sv.y) * .22;
 
   // A few early stars in the lilac.
   vec2 sg = floor(p*90.);
@@ -138,11 +160,11 @@ void main(){
 
   // Banks rising from the bottom, back to front: paler and hazier far away.
   vec2 q = p + vec2(M.x*.01, 0.);
-  col = bank(col, q,               .20, .07, 2.2, .010, 1., vec3(1.,.93,.88), vec3(1.,.84,.90), vec3(.86,.76,.95), .45, 0.);
-  col = bank(col, q + vec2(3.1,0), .12, .09, 1.7, .016, 4., vec3(1.,.90,.84), vec3(1.,.78,.88), vec3(.80,.68,.93), .18, 0.);
-  col = bank(col, q + vec2(7.7,0), .03, .10, 1.3, .024, 9., vec3(1.,.94,.90), vec3(1.,.80,.88), vec3(.74,.62,.90), .0, 0.);
+  col = bank(col, q,               .20, .07, 2.2, .028, 1., vec3(1.,.93,.88), vec3(1.,.84,.90), vec3(.86,.76,.95), .45, 0.);
+  col = bank(col, q + vec2(3.1,0), .12, .09, 1.7, .042, 4., vec3(1.,.90,.84), vec3(1.,.78,.88), vec3(.80,.68,.93), .18, 0.);
+  col = bank(col, q + vec2(7.7,0), .03, .10, 1.3, .06, 9., vec3(1.,.94,.90), vec3(1.,.80,.88), vec3(.74,.62,.90), .0, 0.);
   // And a bank hanging from the top, lit on its underside.
-  col = bank(col, q + vec2(5.3,0), -.01, .08, 1.5, -.012, 13., vec3(1.,.88,.92), vec3(.93,.80,.96), vec3(.78,.72,.98), .15, 1.);
+  col = bank(col, q + vec2(5.3,0), -.01, .08, 1.5, -.03, 13., vec3(1.,.88,.92), vec3(.93,.80,.96), vec3(.78,.72,.98), .15, 1.);
 
   gl_FragColor = vec4(col, 1.);
 }

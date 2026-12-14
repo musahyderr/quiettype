@@ -260,6 +260,74 @@ html[data-qt-scene="prism"] { --text: #eceef3; --bg: #0a0b0e; color-scheme: dark
 #aurora { opacity: .85; }
 [data-qt-scene="prism"] #scene, html:not([data-qt-scene="prism"]) #aurora { display: none; }
 [data-qt-scene="prism"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 42%, transparent); }
+
+/* ---- First start ---- */
+body.welcoming .app { visibility: hidden; }
+.welcome { --accent: var(--qt-a-models, #8e68de); position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; color: var(--text); }
+.welcome[hidden] { display: none; }
+.w-top { align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 18px 24px; }
+.w-mark { width: 22px; height: 22px; }
+.w-name { font: italic 400 26px/1 var(--serif); }
+.w-stage { flex: 1; width: min(560px, calc(100% - 48px)); display: grid; align-items: center; overflow: auto; }
+.w-step { display: none; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 10px 0 20px; }
+.w-step.on { display: flex; animation: w-in .45s cubic-bezier(.2,.8,.2,1); }
+@keyframes w-in { from { opacity: 0; transform: translateY(10px); } }
+.w-h { margin: 0; font: 400 46px/1.08 var(--serif); letter-spacing: -.01em; }
+.w-p { margin: 0; max-width: 34em; font-size: 16.5px; line-height: 1.55; color: var(--ink-2); }
+.w-fine { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-3); }
+.w-actions { display: flex; gap: 10px; margin-top: 10px; }
+.w-go, .w-back { font: 600 15.5px "Manrope", sans-serif; border: 0; border-radius: 999px; padding: 12px 26px; cursor: pointer; transition: transform .15s, filter .2s, opacity .2s; }
+.w-go { background: var(--text); color: var(--bg); }
+.w-go:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+.w-go:disabled { opacity: .35; cursor: default; }
+.w-back { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.w-drop { width: 260px; height: 190px; margin-bottom: -6px; }
+.w-search { width: 100%; box-sizing: border-box; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text); font: inherit; font-size: 15px; }
+.w-search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.w-langs { list-style: none; margin: 0; padding: 4px; width: 100%; box-sizing: border-box; max-height: 260px; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; text-align: left; }
+.w-langs li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 10px; cursor: pointer; font-size: 15px; }
+.w-langs li span:last-child { color: var(--ink-3); }
+.w-langs li:hover { background: var(--wash); }
+.w-langs li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1px var(--accent); }
+.w-voices { width: 100%; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.w-voice { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 14px 18px; border-radius: 14px; cursor: pointer;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 45%, transparent); color: var(--text); font: inherit; text-align: left; }
+.w-voice b { font-size: 16px; font-weight: 600; }
+.w-voice .w-size { grid-row: span 2; align-self: center; font-size: 13.5px; color: var(--ink-3); }
+.w-voice .w-blurb { font-size: 14px; color: var(--ink-2); }
+.w-voice .w-tag { margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--accent); }
+.w-voice[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.w-fill { width: 150px; height: 150px; }
+.w-checks { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; text-align: left; font-size: 15px; color: var(--ink-3); }
+.w-checks li::before { content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 10px; vertical-align: -3px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
+.w-checks li.doing { color: var(--text); }
+.w-checks li.doing::before { box-shadow: inset 0 0 0 2px var(--accent); animation: w-pulse 1s infinite; }
+.w-checks li.done { color: var(--ink-2); }
+.w-checks li.done::before { content: "\2713"; color: #fff; background: #2f9e6a; box-shadow: none; text-align: center; font-size: 11px; line-height: 16px; font-weight: 700; }
+@keyframes w-pulse { 50% { opacity: .4; } }
+.w-try { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.w-key { font-size: 15px; padding: 9px 16px; transition: transform .12s, box-shadow .12s, background .12s; }
+.w-key.down { transform: translateY(2px); background: var(--accent); color: #fff; box-shadow: none; }
+.w-pad { width: 100%; box-sizing: border-box; min-height: 110px; padding: 16px 18px; border-radius: 14px; text-align: left; font-size: 17px; line-height: 1.5;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent); outline: none; }
+.w-pad:focus { border-color: var(--accent); }
+.w-pad:empty::before { content: "Your words will appear here."; color: var(--ink-3); }
+.w-pill { position: absolute; bottom: -18px; display: flex; gap: 4px; align-items: center; padding: 8px 14px; border-radius: 999px; background: #121318; opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .2s; }
+.w-pill.on { opacity: 1; transform: none; }
+.w-pill span { width: 4px; height: 8px; border-radius: 4px; background: linear-gradient(#ff9ec7, #9fd4ff); animation: w-wave .6s ease-in-out infinite alternate; }
+.w-pill span:nth-child(2) { animation-delay: .1s; } .w-pill span:nth-child(3) { animation-delay: .2s; } .w-pill span:nth-child(4) { animation-delay: .3s; } .w-pill span:nth-child(5) { animation-delay: .4s; }
+@keyframes w-wave { to { height: 20px; } }
+.w-tray { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 12px; background: #1c1d22; color: #cfd2da; font-size: 15px; box-shadow: 0 12px 40px -18px #000a; }
+.w-tray-mello { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #ffffff1c; }
+.w-tray-mello::after { content: ""; position: absolute; inset: -6px; border-radius: 12px; box-shadow: 0 0 0 2px var(--accent); animation: w-pulse 1.4s infinite; }
+.w-tray-mello canvas { width: 18px; height: 18px; }
+.w-clock { font-size: 11.5px; line-height: 1.3; text-align: center; }
+.w-dots { list-style: none; display: flex; gap: 8px; padding: 0; margin: 0 0 26px; }
+.w-dots li { width: 8px; height: 8px; border-radius: 99px; background: color-mix(in srgb, var(--text) 22%, transparent); transition: width .3s, background .3s; }
+.w-dots li.on { width: 26px; background: var(--accent); }
+.w-dots li.done { background: var(--ink-3); }
+@media (max-width: 640px) { .w-h { font-size: 36px; } .w-langs { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .w-step.on, .w-pill span, .w-tray-mello::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q::before, .qt-wordmark:hover .qt-wordmark-tail > span { animation: none; } }
 </style>
 </head>
@@ -268,6 +336,69 @@ html[data-qt-scene="prism"] { --text: #eceef3; --bg: #0a0b0e; color-scheme: dark
 <canvas class="qt-scene" id="aurora" aria-hidden="true"></canvas>
 <div class="qt-scene-veil" aria-hidden="true"></div>
 <canvas class="qt-scene" id="life" aria-hidden="true"></canvas>
+<!-- First start: a short welcome that sets mello up, one step at a time. -->
+<div class="welcome" id="welcome" hidden>
+  <div class="w-top"><canvas class="w-mark" id="wmark" width="44" height="44" aria-hidden="true"></canvas><span class="w-name">mello</span></div>
+  <div class="w-stage">
+    <section class="w-step" data-step="hello">
+      <canvas class="w-drop" id="wdrop" aria-hidden="true"></canvas>
+      <h1 class="w-h">Talk, and it&rsquo;s typed.</h1>
+      <p class="w-p">mello turns what you say into text in any app: notes, messages, email, code. It runs on this laptop, so nothing you say ever leaves it.</p>
+      <div class="w-actions"><button class="w-go" data-next>Get started</button></div>
+      <p class="w-fine">Free. No account. Works without internet once it&rsquo;s set up.</p>
+    </section>
+
+    <section class="w-step" data-step="language">
+      <h1 class="w-h">Which language will you speak?</h1>
+      <p class="w-p">You can change this later in Voices.</p>
+      <input class="w-search" id="wsearch" type="search" placeholder="Search languages" aria-label="Search languages">
+      <ul class="w-langs" id="wlangs" role="listbox" aria-label="Languages"></ul>
+      <div class="w-actions"><button class="w-back" data-back>Back</button><button class="w-go" data-next id="wlanggo">Continue</button></div>
+    </section>
+
+    <section class="w-step" data-step="voice">
+      <h1 class="w-h">Pick a voice for this laptop.</h1>
+      <p class="w-p" id="wlaptop"></p>
+      <div class="w-voices" id="wvoices" role="radiogroup" aria-label="Voices"></div>
+      <div class="w-actions"><button class="w-back" data-back>Back</button><button class="w-go" data-next id="wvoicego">Download</button></div>
+    </section>
+
+    <section class="w-step" data-step="download">
+      <canvas class="w-fill" id="wfill" aria-hidden="true"></canvas>
+      <h1 class="w-h" id="wdlhead">Downloading your voice</h1>
+      <p class="w-p" id="wdlline"></p>
+      <ol class="w-checks" id="wchecks">
+        <li data-k="get">Download it from its maker</li>
+        <li data-k="check">Check its fingerprint</li>
+        <li data-k="fast">Find the fastest way to run it here</li>
+      </ol>
+      <div class="w-actions"><button class="w-go" data-next id="wdlgo" disabled>Continue</button></div>
+    </section>
+
+    <section class="w-step" data-step="try">
+      <h1 class="w-h">Now try it.</h1>
+      <p class="w-p">Click in the box, hold <kbd>Right Ctrl</kbd>, say something, and let go.</p>
+      <div class="w-try">
+        <div class="w-keys"><kbd class="w-key" id="wkey">Right Ctrl</kbd></div>
+        <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box"></div>
+        <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      </div>
+      <p class="w-fine">Prefer not to hold it? Tap Right Ctrl once, talk, and tap again. Esc cancels.</p>
+      <div class="w-actions"><button class="w-back" id="wdemo">Show me</button><button class="w-go" data-next>It works</button></div>
+    </section>
+
+    <section class="w-step" data-step="done">
+      <h1 class="w-h">mello lives by the clock.</h1>
+      <p class="w-p">It waits in the corner of the taskbar. Open it from there to see your history, change the look or pick another voice.</p>
+      <div class="w-tray" aria-hidden="true">
+        <span class="w-tray-i">&#8963;</span><span class="w-tray-i">&#9783;</span><span class="w-tray-mello"><canvas id="wtray" width="36" height="36"></canvas></span><span class="w-tray-i">&#128266;</span><span class="w-clock">09:41<br>15-12-2026</span>
+      </div>
+      <div class="w-actions"><button class="w-go" id="wfinish">Start using mello</button></div>
+    </section>
+  </div>
+  <ol class="w-dots" id="wdots" aria-label="Steps"></ol>
+</div>
+
 <div class="app" id="app" data-section="general">
   <div class="body">
     <nav class="qt-rail" aria-label="Sections">
@@ -715,13 +846,14 @@ const WORLDS = {
   // Cotton Candy: soft candy-floss puffs drift past and sugar crystals glint; a click
   // throws a handful of sprinkles.
   candy: {
-    count: 34,
+    count: 42,
     spawn(w, h, p, burst) {
-      const kind = burst ? "sprinkle" : p.i < 8 ? "puff" : "glint";
+      const kind = burst ? "sprinkle" : p.i < 8 ? "puff" : p.i < 16 ? "bubble" : "glint";
       const cols = SCENE_GLOWS.candy.concat([WHITE, [255, 214, 232]]);
       Object.assign(p, { kind, c: pick(cols), ph: rand(0, 7), sp: rand(0.6, 1.8), life: Infinity, rot: rand(0, 6.3), vr: rand(-0.04, 0.04) });
       if (kind === "sprinkle") Object.assign(p, { x: rand(0, w), y: burst ? 0 : rand(-h, h), r: rand(2.2, 3.6), bvx: rand(-0.12, 0.12), bvy: rand(0.35, 0.9) });
-      if (kind === "puff") Object.assign(p, { x: rand(-100, w), y: rand(h * 0.1, h * 0.9), r: rand(40, 90), bvx: rand(0.08, 0.25), bvy: rand(-0.04, 0.04), c: pick([[255, 182, 214], [255, 236, 246], [214, 196, 255]]) });
+      if (kind === "bubble") Object.assign(p, { x: rand(0, w), y: rand(0, h + 80), r: rand(6, 16), bvx: rand(0.05, 0.2), bvy: rand(-0.45, -0.2) });
+      if (kind === "puff") Object.assign(p, { x: rand(-100, w), y: rand(h * 0.1, h * 0.9), r: rand(40, 90), bvx: rand(0.15, 0.4), bvy: 0, c: pick([[255, 182, 214], [255, 236, 246], [214, 196, 255]]) });
       if (kind === "glint") Object.assign(p, { x: rand(0, w), y: rand(0, h), r: rand(1, 1.8), bvx: 0, bvy: 0 });
     },
     draw(g, p, t, k) {
@@ -732,6 +864,15 @@ const WORLDS = {
         g.beginPath(); g.roundRect(-L / 2, -W / 2, L, W, W / 2); g.fill();
         g.fillStyle = rgba(WHITE, 0.45 * k); g.beginPath(); g.roundRect(-L / 2 + 1, -W / 2 + 0.6, L - 2, W * 0.35, W / 4); g.fill();
         g.restore();
+      } else if (p.kind === "bubble") {
+        // A soap bubble: almost clear, with a turning film of pastel colours and a highlight.
+        const x = p.x + Math.sin(t * p.sp + p.ph) * 12, y = p.y, r = p.r;
+        const film = g.createConicGradient(t * 0.8 + p.ph, x, y);
+        [[255, 170, 210], [255, 230, 170], [170, 240, 230], [190, 170, 255], [255, 170, 210]].forEach((c, i) => film.addColorStop(i / 4, rgba(c, 0.85 * k)));
+        g.strokeStyle = film; g.lineWidth = Math.max(1.2, r * 0.12); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = "rgba(255,255,255," + 0.22 * k + ")"; g.fill();
+        g.fillStyle = "rgba(255,255,255," + 0.8 * k + ")";
+        g.beginPath(); g.ellipse(x - r * 0.38, y - r * 0.4, r * 0.3, r * 0.14, -0.7, 0, Math.PI * 2); g.fill();
       } else if (p.kind === "puff") {
         const grad = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
         grad.addColorStop(0, rgba(p.c, 0.22 * k)); grad.addColorStop(1, rgba(p.c, 0));
@@ -740,6 +881,20 @@ const WORLDS = {
         const tw = Math.pow(Math.abs(Math.sin(t * p.sp + p.ph)), 6);
         if (tw > 0.05) sparkle(g, p.x, p.y, p.r, [255, 230, 245], tw * k);
       }
+    },
+    recycle(p, w, h) { return p.y < -p.r - 20 || p.y > h + 40 || p.x > w + 120; },
+    // Now and then a pink shooting star crosses the lilac sky.
+    extra(g, w, h, t, now, st) {
+      if (now > st.nextShot) { st.shot = { x: rand(w * 0.1, w * 0.6), y: rand(10, h * 0.25), at: now }; st.nextShot = now + rand(6000, 12000); }
+      if (!st.shot) return;
+      const k = (now - st.shot.at) / 1100;
+      if (k > 1) { st.shot = null; return; }
+      const x = st.shot.x + k * w * 0.3, y = st.shot.y + k * h * 0.1, fade = Math.sin(k * Math.PI);
+      const tail = g.createLinearGradient(x, y, x - 110, y - 36);
+      tail.addColorStop(0, "rgba(255,240,250," + 0.95 * fade + ")"); tail.addColorStop(1, "rgba(255,160,210,0)");
+      g.strokeStyle = tail; g.lineWidth = 2; g.lineCap = "round";
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 110, y - 36); g.stroke();
+      sparkle(g, x, y, 1.8, [255, 200, 230], fade);
     },
   },
   // Blue Lagoon, seen from above: little fish shadows glide and turn over the sand (and
@@ -773,15 +928,17 @@ const WORLDS = {
     },
     recycle(p, w, h) { return p.x < -60 || p.x > w + 60 || p.y < -60 || p.y > h + 60; },
   },
-  // Frutiger Aero: glossy glass orbs float up with a rainbow sheen, and lens-flare glints
-  // shine in the sunlight.
+  // Frutiger Aero: glossy glass orbs float up with a rainbow sheen, dandelion seeds ride
+  // the wind, two blue butterflies wander about, and glints shine in the sunlight.
   aero: {
-    count: 28,
+    count: 38,
     spawn(w, h, p, burst) {
-      const kind = burst ? "orb" : p.i < 13 ? "orb" : "glint";
+      const kind = burst ? "orb" : p.i < 12 ? "orb" : p.i < 22 ? "seed" : p.i < 24 ? "fly" : "glint";
       Object.assign(p, { kind, ph: rand(0, 7), sp: rand(0.4, 1.2), life: Infinity });
-      if (kind === "orb") Object.assign(p, { x: rand(0, w), y: burst ? 0 : rand(0, h + 60), r: burst ? rand(5, 12) : rand(7, 22), bvx: rand(-0.06, 0.06), bvy: 0 });
-      else Object.assign(p, { x: rand(0, w), y: rand(0, h * 0.6), r: rand(1.4, 2.6), bvx: 0, bvy: 0 });
+      if (kind === "seed") Object.assign(p, { x: rand(-20, w), y: rand(h * 0.15, h * 0.85), r: rand(3, 5.5), bvx: rand(0.35, 0.8), bvy: 0 });
+      if (kind === "fly") { const a = rand(0, 6.28); Object.assign(p, { x: rand(w * 0.2, w * 0.8), y: rand(h * 0.2, h * 0.7), a, sp: rand(0.6, 0.9), bvx: 0, bvy: 0, r: rand(6, 8), c: pick([[40, 150, 255], [80, 200, 255]]) }); }
+      if (kind === "orb" || burst) Object.assign(p, { x: rand(0, w), y: burst ? 0 : rand(0, h + 60), r: burst ? rand(5, 12) : rand(7, 22), bvx: rand(-0.06, 0.06), bvy: 0 });
+      else if (kind === "glint") Object.assign(p, { x: rand(0, w), y: rand(0, h * 0.6), r: rand(1.4, 2.6), bvx: 0, bvy: 0 });
       if (kind === "orb") p.bvy = -0.12 - 6 / (p.r + 10);
     },
     draw(g, p, t, k) {
@@ -797,12 +954,36 @@ const WORLDS = {
         g.beginPath(); g.ellipse(x - r * 0.35, y - r * 0.45, r * 0.38, r * 0.2, -0.6, 0, Math.PI * 2); g.fill();
         g.fillStyle = "rgba(255,255,255," + 0.35 * k + ")";
         g.beginPath(); g.arc(x + r * 0.45, y + r * 0.5, r * 0.1, 0, Math.PI * 2); g.fill();
+      } else if (p.kind === "seed") {
+        // A dandelion seed riding the wind: a soft white tuft on a thin stalk.
+        const x = p.x, y = p.y + Math.sin(t * p.sp + p.ph) * 14, r = p.r, tilt = Math.sin(t * 1.3 + p.ph) * 0.3;
+        g.save(); g.translate(x, y); g.rotate(tilt);
+        g.strokeStyle = "rgba(255,255,255," + 0.75 * k + ")"; g.lineWidth = 0.7;
+        for (let j = 0; j < 9; j++) { const a = -Math.PI / 2 + (j - 4) * 0.32; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * r * 1.6, Math.sin(a) * r * 1.6); g.stroke(); }
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(0, r * 1.4); g.stroke();
+        g.fillStyle = "rgba(255,255,255," + 0.9 * k + ")"; g.beginPath(); g.arc(0, r * 1.4, 1.1, 0, Math.PI * 2); g.fill();
+        g.restore();
+      } else if (p.kind === "fly") {
+        // A little blue butterfly wandering about, wings beating.
+        const a = p.a + 1.6 * Math.sin(t * 0.45 + p.ph) + 0.6 * Math.sin(t * 1.3 + p.ph * 2);
+        p.bvx = Math.cos(a) * p.sp; p.bvy = Math.sin(a) * p.sp * 0.7;
+        const dir = Math.atan2(p.vy, p.vx), flap = 0.25 + 0.75 * Math.abs(Math.sin(t * 13 + p.ph)), r = p.r;
+        g.save(); g.translate(p.x, p.y); g.rotate(dir + Math.PI / 2);
+        for (const side of [-1, 1]) {
+          const grad = g.createLinearGradient(0, 0, side * r * 1.4, 0);
+          grad.addColorStop(0, rgba(p.c, 0.9 * k)); grad.addColorStop(1, "rgba(255,255,255," + 0.85 * k + ")");
+          g.fillStyle = grad;
+          g.beginPath(); g.ellipse(side * r * 0.6 * flap, -r * 0.25, r * 0.65 * flap, r * 0.55, side * 0.5, 0, Math.PI * 2); g.fill();
+          g.beginPath(); g.ellipse(side * r * 0.45 * flap, r * 0.4, r * 0.45 * flap, r * 0.38, -side * 0.4, 0, Math.PI * 2); g.fill();
+        }
+        g.fillStyle = "rgba(20,50,90," + 0.8 * k + ")"; g.beginPath(); g.ellipse(0, 0, r * 0.12, r * 0.6, 0, 0, Math.PI * 2); g.fill();
+        g.restore();
       } else {
         const tw = Math.pow(Math.abs(Math.sin(t * p.sp + p.ph)), 4);
         if (tw > 0.05) sparkle(g, p.x, p.y, p.r, [255, 250, 220], tw * k);
       }
     },
-    recycle(p, w, h) { return p.y < -p.r - 20; },
+    recycle(p, w, h) { return p.y < -p.r - 20 || p.x > w + 40 || p.x < -60 || (p.kind === "fly" && (p.y > h + 30 || p.y < -30)); },
   },
 };
 function runLife(canvas, id) {
@@ -1155,6 +1336,128 @@ function showDonate(url) {
   b.disabled = false; $("donatelabel").textContent = "Donate \u2197";
   b.onclick = () => ask({ do: "open_link", url });
 }
+
+
+// ---- First start ----
+// Shown on mello's first start (Rust sends {"welcome": {...}}), or as a preview with
+// #welcome in the address. Each step waits for the person; nothing is chosen for them.
+const SAMPLE_WELCOME = {
+  laptop: "This laptop: Intel Core i7, 6 cores, 16 GB. Voices run on its processor.",
+  languages: [["en","English","English"],["ar","Arabic","العربية"],["bg","Bulgarian","Български"],["hr","Croatian","Hrvatski"],["cs","Czech","Čeština"],["da","Danish","Dansk"],["nl","Dutch","Nederlands"],["et","Estonian","Eesti"],["fi","Finnish","Suomi"],["fr","French","Français"],["de","German","Deutsch"],["el","Greek","Ελληνικά"],["hi","Hindi","हिन्दी"],["hu","Hungarian","Magyar"],["id","Indonesian","Bahasa Indonesia"],["it","Italian","Italiano"],["ko","Korean","한국어"],["pl","Polish","Polski"],["pt","Portuguese","Português"],["ro","Romanian","Română"],["ru","Russian","Русский"],["sk","Slovak","Slovenčina"],["sl","Slovenian","Slovenščina"],["es","Spanish","Español"],["sv","Swedish","Svenska"],["th","Thai","ไทย"],["uk","Ukrainian","Українська"],["ur","Urdu","اردو"]],
+  voices: [
+    { id: "parakeet", name: "Parakeet (English)", blurb: "Fast and accurate. The best choice for English on this laptop.", size: "661 MB", tag: "Recommended" },
+    { id: "whisper-small", name: "Whisper small (English)", blurb: "Careful with accents, but slower: about 6 seconds a sentence here.", size: "488 MB" },
+    { id: "whisper-base", name: "Whisper base (English)", blurb: "The smallest download. Quick, a little less accurate.", size: "148 MB" },
+  ],
+};
+const W = { steps: ["hello", "language", "voice", "download", "try", "done"], at: 0, lang: "en", voice: null, data: null, preview: false };
+function startWelcome(data, preview) {
+  W.data = data; W.preview = preview; W.at = 0; W.voice = data.voices[0] && data.voices[0].id;
+  $("wdots").replaceChildren(...W.steps.map(() => el("li")));
+  $("wlaptop").textContent = data.laptop;
+  showLangs("");
+  showVoices();
+  document.body.classList.add("welcoming");
+  $("welcome").hidden = false;
+  showStep();
+  if (!W.drawing) { W.drawing = true; requestAnimationFrame(drawWelcome); }
+}
+function showStep() {
+  const name = W.steps[W.at];
+  document.querySelectorAll(".w-step").forEach((s) => s.classList.toggle("on", s.dataset.step === name));
+  [...$("wdots").children].forEach((d, i) => { d.className = i === W.at ? "on" : i < W.at ? "done" : ""; });
+  if (name === "download") runDownload();
+  if (name === "language") setTimeout(() => $("wsearch").focus(), 50);
+  if (name === "try") setTimeout(() => $("wpad").focus(), 50);
+}
+function showLangs(q) {
+  const list = $("wlangs"); q = q.trim().toLowerCase();
+  list.replaceChildren();
+  for (const [code, english, native] of W.data.languages) {
+    if (q && !english.toLowerCase().includes(q) && !native.toLowerCase().includes(q)) continue;
+    const li = el("li"); li.setAttribute("role", "option"); li.setAttribute("aria-selected", String(code === W.lang));
+    li.append(el("span", null, english), el("span", null, native === english ? "" : native));
+    li.onclick = () => { W.lang = code; showLangs($("wsearch").value); };
+    li.ondblclick = () => { W.lang = code; W.at++; showStep(); };
+    list.append(li);
+  }
+}
+function showVoices() {
+  const box = $("wvoices"); box.replaceChildren();
+  for (const v of W.data.voices) {
+    const b = el("button", "w-voice"); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(v.id === W.voice));
+    const name = el("b", null, v.name); if (v.tag) name.append(el("span", "w-tag", v.tag));
+    b.append(name, el("span", "w-size", v.size), el("span", "w-blurb", v.blurb));
+    b.onclick = () => { W.voice = v.id; showVoices(); };
+    box.append(b);
+  }
+}
+let wProgress = 0;
+function runDownload() {
+  // The preview fakes the download; on a real first start Rust sends the progress.
+  const checks = [...$("wchecks").children], v = W.data.voices.find((x) => x.id === W.voice) || W.data.voices[0];
+  const total = parseFloat(v.size) || 600;
+  checks.forEach((c) => (c.className = "")); checks[0].className = "doing";
+  $("wdlgo").disabled = true; $("wdlhead").textContent = "Downloading your voice"; wProgress = 0;
+  if (!W.preview) return;
+  const t0 = performance.now();
+  const tick = (now) => {
+    if (W.steps[W.at] !== "download") return;
+    wProgress = Math.min(1, (now - t0) / 5000);
+    $("wdlline").textContent = v.name + ": " + Math.round(total * wProgress) + " of " + v.size;
+    if (wProgress < 1) return requestAnimationFrame(tick);
+    checks[0].className = "done"; checks[1].className = "doing"; $("wdlline").textContent = "Making sure the file is exactly what its maker published.";
+    setTimeout(() => { checks[1].className = "done"; checks[2].className = "doing"; $("wdlline").textContent = "Trying it on the processor and the graphics card."; }, 1100);
+    setTimeout(() => { checks[2].className = "done"; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet."; $("wdlgo").disabled = false; }, 2400);
+  };
+  requestAnimationFrame(tick);
+}
+function demoTry() {
+  // Shows what happens: the key goes down, the pill listens, the words appear.
+  const key = $("wkey"), pill = $("wpill"), pad = $("wpad"), words = "Hi! This is my first note with mello, typed just by talking.";
+  pad.textContent = ""; key.classList.add("down"); pill.classList.add("on");
+  setTimeout(() => {
+    key.classList.remove("down"); pill.classList.remove("on");
+    let i = 0; const type = () => { pad.textContent = words.slice(0, ++i); if (i < words.length) setTimeout(type, 18); };
+    setTimeout(type, 350);
+  }, 2200);
+}
+function drawWelcome(now) {
+  if ($("welcome").hidden) { W.drawing = false; return; }
+  requestAnimationFrame(drawWelcome);
+  const t = reduce ? 0 : now / 1000;
+  for (const [id, scale] of [["wdrop", 0.3], ["wfill", 0.36]]) {
+    const cv = $(id), w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) continue;
+    const d = devicePixelRatio || 1, g = cv.getContext("2d");
+    if (cv.width !== Math.round(w * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+    const R = h * scale, cx = w / 2, cy = h / 2 + Math.sin(t * 1.1) * h * 0.03;
+    const [hr, hg, hb] = paletteAt(t * 0.15), halo = g.createRadialGradient(cx, cy, R * 0.6, cx, cy, Math.min(R * 2.1, h / 2 - 4));
+    halo.addColorStop(0, "rgba(" + hr + "," + hg + "," + hb + ",0.3)"); halo.addColorStop(1, "rgba(" + hr + "," + hg + "," + hb + ",0)");
+    g.fillStyle = halo; g.fillRect(0, 0, w, h);
+    if (id === "wfill") {
+      // The drop fills as the download comes in.
+      g.save(); g.beginPath(); g.rect(0, cy + R - 2 * R * wProgress, w, h); g.clip();
+      drawBead(g, cx, cy, R, 0.15, t * 1.6, 0, 0, 0.9); g.restore();
+      g.save(); g.globalAlpha = 0.25; drawBead(g, cx, cy, R, 0, t, 0, 0, 0.2); g.restore();
+    } else drawBead(g, cx, cy, R, 0, t, 0, 0, 0.6);
+  }
+  for (const [id, r] of [["wmark", 8.5], ["wtray", 7]]) {
+    const cv = $(id), g = cv.getContext("2d"), half = cv.width / 2;
+    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, half, half);
+    drawBead(g, half / 2, half / 2, r, 0, t, 0, 0, 0.5);
+  }
+}
+document.querySelectorAll("#welcome [data-next]").forEach((b) => (b.onclick = () => { W.at = Math.min(W.steps.length - 1, W.at + 1); showStep(); }));
+document.querySelectorAll("#welcome [data-back]").forEach((b) => (b.onclick = () => { W.at = Math.max(0, W.at - 1); showStep(); }));
+$("wsearch").addEventListener("input", (e) => showLangs(e.target.value));
+$("wdemo").onclick = demoTry;
+$("wfinish").onclick = () => {
+  $("welcome").hidden = true; document.body.classList.remove("welcoming");
+  if (!W.preview) ask({ do: "welcome_done", language: W.lang, voice: W.voice });
+};
+if (location.hash === "#welcome") startWelcome(SAMPLE_WELCOME, true);
 
 // ---- Answers from Rust ----
 window.app = {
