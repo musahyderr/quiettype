@@ -77,7 +77,18 @@ fn main() -> anyhow::Result<()> {
     let (job_tx, job_rx) = mpsc::channel::<Job>();
     let worker_notify = notify.clone();
     let worker_paused = paused.clone();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let worker_cancelled = cancelled.clone();
     let _worker = pipeline::run_worker(job_rx, engine, move |outcome| {
+        if worker_cancelled.load(Ordering::Relaxed) {
+            // You clicked the ×: nothing is typed or saved.
+            if !matches!(outcome, Outcome::Preview(_)) {
+                println!("  cancelled: nothing typed");
+                let after = if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle };
+                worker_notify(AppEvent::Status(after));
+            }
+            return;
+        }
         if let Outcome::Preview(text) = &outcome {
             if !text.is_empty() {
                 worker_notify(AppEvent::Partial(text.clone()));
@@ -133,7 +144,7 @@ fn main() -> anyhow::Result<()> {
     let (key_tx, key_rx) = mpsc::channel();
     let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, key_tx)
         .context("Couldn't listen for Right Ctrl")?;
-    let control = Control { keys: key_rx, jobs: job_tx, words_file, paused: paused.clone(), notify: notify.clone() };
+    let control = Control { keys: key_rx, jobs: job_tx, words_file, paused: paused.clone(), cancelled: cancelled.clone(), notify: notify.clone() };
     std::thread::Builder::new().name("control".into()).spawn(move || control.run())?;
     println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Quit from the tray icon by the clock.)");
 
@@ -155,7 +166,8 @@ fn main() -> anyhow::Result<()> {
                     Ok(t) => tray = Some(t),
                     Err(e) => println!("Couldn't show the tray icon: {e:#}"),
                 }
-                match Pill::new(target, &mut web_context) {
+                let cancel_notify = notify.clone();
+                match Pill::new(target, &mut web_context, move || cancel_notify(AppEvent::Cancel)) {
                     Ok(p) => pill = Some(p),
                     Err(e) => println!("Couldn't show the pill (is Microsoft Edge WebView2 installed?): {e:#}"),
                 }
@@ -183,6 +195,9 @@ fn main() -> anyhow::Result<()> {
                     p.show_typed(&text);
                 }
             }
+            Event::UserEvent(AppEvent::Cancel) => {
+                cancelled.store(true, Ordering::Relaxed);
+            }
             Event::UserEvent(AppEvent::Problem(text)) => {
                 if let Some(p) = &pill {
                     p.show_problem(&text);
@@ -207,6 +222,15 @@ fn main() -> anyhow::Result<()> {
             }
             Event::UserEvent(AppEvent::Menu(MenuChoice::Open)) => println!("(The app window comes in the next step.)"),
             _ => {}
+        }
+        // While the pill's card shows, look at the mouse 25 times a second so its × can be
+        // clicked; otherwise sleep until something happens.
+        if let Some(p) = &pill
+            && p.wants_mouse_checks()
+            && *control_flow == ControlFlow::Wait
+        {
+            p.check_mouse();
+            *control_flow = ControlFlow::WaitUntil(std::time::Instant::now() + std::time::Duration::from_millis(40));
         }
     })
 }

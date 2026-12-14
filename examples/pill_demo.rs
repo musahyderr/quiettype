@@ -69,7 +69,7 @@ fn main() -> anyhow::Result<()> {
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
-            Event::NewEvents(StartCause::Init) => match Pill::new(target, &mut context) {
+            Event::NewEvents(StartCause::Init) => match Pill::new(target, &mut context, || println!("(the × was clicked)")) {
                 Ok(p) => pill = Some(p),
                 Err(e) => {
                     println!("Couldn't make the pill: {e:#}");

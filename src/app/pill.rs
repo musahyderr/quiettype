@@ -5,20 +5,24 @@
 //! into whichever window has focus. If the pill took it, your words would land in the pill
 //! instead of your document. So the window is:
 //! - `WS_EX_NOACTIVATE`: Windows never makes it the active window;
-//! - `WS_EX_TRANSPARENT` + `WS_EX_LAYERED`: mouse clicks pass straight through it;
+//! - `WS_EX_TRANSPARENT` + `WS_EX_LAYERED`: mouse clicks pass straight through it, except
+//!   while the pointer is over the card itself (so its × can be clicked; see `check_mouse`);
 //! - `WS_EX_TOOLWINDOW`: no taskbar button and no Alt+Tab entry;
 //! - shown once with `SW_SHOWNOACTIVATE`, then always left "visible". The page itself fades
 //!   in and out, so mello never calls "show window" again (which could activate it).
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Window, WindowBuilder};
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, SPI_GETWORKAREA, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetWindowLongPtrW, ShowWindow, SystemParametersInfoW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT,
+    GWL_EXSTYLE, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GA_ROOT, SPI_GETWORKAREA,
+    SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
+    SystemParametersInfoW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use wry::{WebContext, WebView, WebViewBuilder};
 
@@ -30,14 +34,29 @@ const PAGE: &str = include_str!("../../ui/pill.html");
 const WIDTH: f64 = 380.0;
 const HEIGHT: f64 = 170.0;
 
+/// The card's place inside the pill window, in page (logical) pixels: x, y, width, height.
+type CardRect = [f64; 4];
+
 pub struct Pill {
     window: Window,
     view: WebView,
+    hwnd: HWND,
+    /// Where the card is while it shows, as the page last reported (None while hidden).
+    card: Rc<Cell<Option<CardRect>>>,
+    /// Whether the pill currently takes mouse clicks (the pointer is over the card).
+    clickable: Cell<bool>,
+    /// The window that had the focus before the pointer came over the card.
+    focus_before: Cell<isize>,
 }
 
 impl Pill {
     /// Makes the pill window (invisible until something happens). Main thread only.
-    pub fn new<T>(target: &EventLoopWindowTarget<T>, context: &mut WebContext) -> anyhow::Result<Self> {
+    /// `on_cancel` runs (on the main thread) when you click the pill's ×.
+    pub fn new<T>(
+        target: &EventLoopWindowTarget<T>,
+        context: &mut WebContext,
+        on_cancel: impl Fn() + 'static,
+    ) -> anyhow::Result<Self> {
         let window = WindowBuilder::new()
             .with_title("mello pill")
             .with_decorations(false)
@@ -54,16 +73,69 @@ impl Pill {
         never_take_focus(hwnd);
         place_at_bottom_centre(&window);
 
+        let card = Rc::new(Cell::new(None));
+        let page_card = card.clone();
         let view = WebViewBuilder::new_with_web_context(context)
             .with_html(PAGE)
             .with_transparent(true)
             .with_focused(false)
+            // MELLO_PILL_STATS=1 prints the pill's frame rate and drawing cost.
+            // Messages from the page: the ×, where the card is, and (MELLO_PILL_STATS=1) its
+            // frame rate and drawing cost.
+            .with_ipc_handler(move |req| match PageMessage::read(req.body()) {
+                PageMessage::Cancel => on_cancel(),
+                PageMessage::Card(rect) => page_card.set(rect),
+                PageMessage::Stats(text) => {
+                    if std::env::var_os("MELLO_PILL_STATS").is_some() {
+                        println!("pill: {text}");
+                    }
+                }
+            })
             .build(&window)?;
         // SAFETY: a valid window handle we own.
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
-        Ok(Self { window, view })
+        Ok(Self { window, view, hwnd, card, clickable: Cell::new(false), focus_before: Cell::new(0) })
+    }
+
+    /// True while the card shows: the main loop should then call `check_mouse` often.
+    pub fn wants_mouse_checks(&self) -> bool {
+        self.card.get().is_some() || self.clickable.get()
+    }
+
+    /// Lets clicks in only while the pointer is over the card, so the rest of the window
+    /// never blocks the app behind it. If a click ever took the keyboard focus, it is handed
+    /// straight back to the window that had it, so mello's next paste lands there.
+    pub fn check_mouse(&self) {
+        let over = self.card.get().is_some_and(|rect| self.pointer_over(rect));
+        if over != self.clickable.get() {
+            if over {
+                // SAFETY: plain query.
+                self.focus_before.set(unsafe { GetForegroundWindow() }.0 as isize);
+            }
+            set_click_through(self.hwnd, !over);
+            self.clickable.set(over);
+        }
+        // SAFETY: plain queries; SetForegroundWindow is allowed because the pill holds it.
+        unsafe {
+            let now = GetForegroundWindow();
+            let before = HWND(self.focus_before.get() as *mut _);
+            if !now.is_invalid() && GetAncestor(now, GA_ROOT) == self.hwnd && !before.is_invalid() {
+                let _ = SetForegroundWindow(before);
+            }
+        }
+    }
+
+    fn pointer_over(&self, rect: CardRect) -> bool {
+        let mut p = POINT::default();
+        // SAFETY: GetCursorPos writes one POINT.
+        if unsafe { GetCursorPos(&mut p) }.is_err() {
+            return false;
+        }
+        let Ok(origin) = self.window.inner_position() else { return false };
+        let scale = self.window.scale_factor();
+        inside(rect, ((p.x - origin.x) as f64 / scale, (p.y - origin.y) as f64 / scale))
     }
 
     pub fn show_status(&self, status: Status) {
@@ -104,6 +176,44 @@ impl Pill {
 /// Text as a JavaScript string, safely quoted (JSON strings are valid JavaScript).
 fn js_string(text: &str) -> String {
     serde_json::Value::String(text.to_string()).to_string()
+}
+
+/// What the page can tell mello.
+#[derive(Debug, PartialEq)]
+enum PageMessage {
+    Cancel,
+    Card(Option<CardRect>),
+    Stats(String),
+}
+
+impl PageMessage {
+    /// "cancel", "card:x,y,w,h", "card:none", or anything else (a stats line).
+    fn read(body: &str) -> Self {
+        if body == "cancel" {
+            return Self::Cancel;
+        }
+        if let Some(rest) = body.strip_prefix("card:") {
+            let n: Vec<f64> = rest.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+            return Self::Card(<[f64; 4]>::try_from(n).ok());
+        }
+        Self::Stats(body.to_string())
+    }
+}
+
+/// Is the point (page pixels) on the card, with a few pixels of grace around it?
+fn inside([x, y, w, h]: CardRect, (px, py): (f64, f64)) -> bool {
+    const GRACE: f64 = 4.0;
+    px >= x - GRACE && px <= x + w + GRACE && py >= y - GRACE && py <= y + h + GRACE
+}
+
+/// Turns "clicks pass through" on or off.
+fn set_click_through(hwnd: HWND, through: bool) {
+    // SAFETY: reading and writing the style bits of our own window.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let bit = WS_EX_TRANSPARENT.0 as isize;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, if through { style | bit } else { style & !bit });
+    }
 }
 
 /// Adds the "never active, clicks pass through, no taskbar button" styles.
@@ -156,9 +266,30 @@ mod tests {
     }
 
     #[test]
+    fn page_messages_are_read() {
+        assert_eq!(PageMessage::read("cancel"), PageMessage::Cancel);
+        assert_eq!(PageMessage::read("card:40,96,300,52"), PageMessage::Card(Some([40.0, 96.0, 300.0, 52.0])));
+        assert_eq!(PageMessage::read("card:none"), PageMessage::Card(None));
+        assert_eq!(PageMessage::read("card:1,2"), PageMessage::Card(None), "a broken rect means no card");
+        assert_eq!(PageMessage::read("open: 60 frames/s"), PageMessage::Stats("open: 60 frames/s".into()));
+    }
+
+    #[test]
+    fn the_pointer_counts_as_on_the_card_with_a_little_grace() {
+        let card = [40.0, 96.0, 300.0, 52.0];
+        assert!(inside(card, (50.0, 100.0)));
+        assert!(inside(card, (37.0, 94.0)), "just outside the corner still counts");
+        assert!(!inside(card, (20.0, 100.0)));
+        assert!(!inside(card, (200.0, 40.0)), "the empty space above the card lets clicks through");
+    }
+
+    #[test]
     fn the_page_offers_every_call_rust_makes() {
         for call in ["listen()", "level(v)", "partial(t)", "work()", "typed(t)", "problem(t)", "idle()"] {
             assert!(PAGE.contains(call), "ui/pill.html is missing pill.{call}");
+        }
+        for message in ["\"cancel\"", "`card:"] {
+            assert!(PAGE.contains(message), "ui/pill.html never sends {message}");
         }
     }
 }

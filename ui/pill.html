@@ -13,7 +13,7 @@
     pill.listen()       the mercury drop, moving with your voice
     pill.level(v)       how loud you are right now, 0..1
     pill.partial(t)     what you've said so far, while you speak
-    pill.work()         "Writing it down…" while the model runs
+    pill.work()         "Transcribing…", "Pondering…"… while the model finishes
     pill.typed(t)       what was typed, then fades away
     pill.problem(t)     a short problem, then fades away
     pill.idle()         fades away
@@ -66,7 +66,7 @@
   .card.glass .gloss { opacity: 1; }
 
   /* Words: clean sans, top-left; the newest line stays in view. */
-  .cap { position: relative; z-index: 2; margin: 12px 18px 0; max-height: 60px; overflow: hidden; opacity: 0;
+  .cap { position: relative; z-index: 2; margin: 12px 40px 0 18px; max-height: 60px; overflow: hidden; opacity: 0;
     font: 400 14px/1.42 var(--ui); letter-spacing: -0.005em; color: var(--word);
     text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); transition: opacity 220ms ease 160ms; }
   .card.open .cap { opacity: 1; }
@@ -87,12 +87,34 @@
     to { -webkit-mask-position: 0 0; mask-position: 0 0; }
   }
 
-  .label { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; padding-left: 40px;
-    font: 400 12px var(--ui); opacity: 0; transition: opacity 220ms ease 160ms; }
+  /* While it finishes: a word that changes now and then, with light running through it.
+     In the small capsule it sits beside the bead; in an open card, under the words. */
+  .label { position: absolute; left: 40px; top: 0; bottom: 0; z-index: 2; display: grid; align-items: center;
+    font: 400 12px var(--ui); letter-spacing: 0.01em; opacity: 0; pointer-events: none; transition: opacity 300ms ease 150ms; }
   .card.working .label { opacity: 1; }
-  .label span { background: linear-gradient(90deg, #8d9099 0%, #f4f4f6 45%, #8d9099 60%) 0 0 / 220% 100%;
-    -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.6s ease-in-out infinite; }
+  .card.open.calm .label { opacity: 1; left: 18px; top: auto; bottom: 7px; font-size: 11.5px; }
+  .label span { grid-area: 1 / 1; display: inline-block; white-space: nowrap;
+    background: linear-gradient(90deg, #b9bcc5 0%, #ffffff 45%, #b9bcc5 60%) 0 0 / 220% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
+    animation: shimmer 2.4s ease-in-out infinite, word-in 520ms var(--ease) both; }
+  .label span.going { animation: shimmer 2.4s ease-in-out infinite, word-out 320ms ease both; }
   @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -100% 0; } }
+  @keyframes word-in { from { opacity: 0; transform: translateY(5px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+  @keyframes word-out { to { opacity: 0; transform: translateY(-5px); filter: blur(3px); } }
+
+  /* The ×: cancels while you speak or while it finishes; closes the pill afterwards. */
+  .x { position: absolute; z-index: 3; top: 9px; right: 9px; width: 20px; height: 20px; border-radius: 50%;
+    border: 0; padding: 0; background: rgba(255, 255, 255, 0.1); opacity: 0; pointer-events: none; cursor: pointer;
+    transition: opacity 260ms ease 200ms, background 160ms ease, transform 160ms ease, top 600ms var(--ease); }
+  .x::before, .x::after { content: ""; position: absolute; left: 6px; top: 9.25px; width: 8px; height: 1.5px;
+    border-radius: 1px; background: rgba(236, 236, 238, 0.82); transform: rotate(45deg); }
+  .x::after { transform: rotate(-45deg); }
+  .card.glass .x { opacity: 1; pointer-events: auto; }
+  .card.working .x { top: 10px; }
+  .x:hover { background: rgba(255, 255, 255, 0.2); }
+  .x:hover::before, .x:hover::after { background: #fff; }
+  .x:active { transform: scale(0.88); }
 
   @media (prefers-reduced-motion: reduce) { .ow { animation: none; } }
 </style>
@@ -103,7 +125,8 @@
     <canvas></canvas>
     <span class="gloss"></span>
     <div class="cap"><p class="text"></p></div>
-    <div class="label"><span>Writing it down…</span></div>
+    <div class="label"><span>Transcribing…</span></div>
+    <button class="x" aria-label="Cancel"></button>
   </div>
 </div>
 <script>
@@ -264,8 +287,57 @@
   const S = { mode: "hidden", voice: 0, calm: false, live: false, leaving: false, lastPreview: [] };
   let hideTimer = 0;
 
+  // ---- While it finishes: a changing word ----
+  const BUSY = ["Transcribing", "Pondering", "Polishing", "Tidying up", "Almost there"];
+  const label = $(".label");
+  let busyTimer = 0, busyAt = 0;
+  function startBusy() {
+    stopBusy();
+    busyAt = 0;
+    label.innerHTML = `<span>${BUSY[0]}…</span>`;
+    busyTimer = setInterval(() => {
+      busyAt = (busyAt + 1) % BUSY.length;
+      // The old word drifts up and out while the new one rises in, in the same spot.
+      [...label.children].forEach((old) => { old.classList.add("going"); setTimeout(() => old.remove(), 340); });
+      const s = document.createElement("span"); s.textContent = BUSY[busyAt] + "…";
+      label.appendChild(s);
+    }, 1800);
+  }
+  function stopBusy() { clearInterval(busyTimer); busyTimer = 0; }
+
+  // The × (pointerdown, so the page never takes the keyboard focus).
+  $(".x").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (window.ipc) window.ipc.postMessage("cancel");
+    stopBusy();
+    S.calm = false; S.live = false;
+    leave();
+  });
+
+  // Tell mello where the card is, so it lets the mouse in only there.
+  let sentCard = "", cardSentAt = 0;
+  function postCard(now) {
+    if (now - cardSentAt < 120) return;
+    cardSentAt = now;
+    let msg = "card:none";
+    if (S.mode === "open" || S.mode === "working") {
+      const r = card.getBoundingClientRect();
+      msg = `card:${r.left.toFixed(0)},${r.top.toFixed(0)},${r.width.toFixed(0)},${r.height.toFixed(0)}`;
+    }
+    if (msg !== sentCard && window.ipc) { sentCard = msg; window.ipc.postMessage(msg); }
+  }
+
+  function fitCard() {
+    if (S.mode !== "open") return;
+    const textH = Math.min(60, Math.max(20, text.offsetHeight));
+    card.style.height = textH + 12 + 22 + (S.calm ? 12 : 0) + "px";
+    cap.classList.toggle("over", text.offsetHeight > 60);
+    cap.scrollTop = cap.scrollHeight;
+  }
+
   function setMode(m) {
     S.mode = m;
+    card.classList.toggle("calm", S.calm);
     stage.dataset.mode = m;
     card.classList.toggle("open", m === "open");
     card.classList.toggle("working", m === "working");
@@ -274,6 +346,7 @@
   }
   function leave() {
     clearTimeout(hideTimer);
+    stopBusy();
     S.leaving = true;
     setMode("out");
     hideTimer = setTimeout(() => setMode("hidden"), 450);
@@ -305,15 +378,13 @@
       s.className = "ow " + kind;
     });
     // Grow the card to the words (up to three lines), newest line in view.
-    const textH = Math.min(60, Math.max(20, text.offsetHeight));
-    card.style.height = textH + 12 + 22 + "px";
-    cap.classList.toggle("over", text.offsetHeight > 60);
-    cap.scrollTop = cap.scrollHeight;
+    fitCard();
   }
 
   function finish(t, isProblem) {
     clearTimeout(hideTimer);
     S.live = false; S.calm = false; S.leaving = false;
+    stopBusy();
     card.classList.toggle("problem", isProblem);
     if (isProblem) { text.textContent = ""; queueEnd = 0; }
     setMode("open");
@@ -326,6 +397,7 @@
     listen() {
       clearTimeout(hideTimer);
       Object.assign(S, { calm: false, live: false, leaving: false, voice: 0, lastPreview: [] });
+      stopBusy();
       card.classList.remove("problem");
       text.textContent = ""; queueEnd = 0;
       setMode("rest");
@@ -348,20 +420,22 @@
     work() {
       clearTimeout(hideTimer);
       S.calm = true; S.voice = 0;
-      // With words showing, the card stays open and calms down; otherwise a small
-      // capsule says what's happening.
-      if (!(S.mode === "open" && S.live)) setMode("working");
+      startBusy();
+      // With words showing, the card stays open, calms down and says what it's doing
+      // under the words; otherwise a small capsule says it.
+      if (S.mode === "open" && S.live) { card.classList.add("calm"); fitCard(); }
+      else setMode("working");
     },
     typed(t) { finish(t, false); },
     problem(t) { finish(t, true); },
     idle() { if (S.mode !== "open" && S.mode !== "hidden" && S.mode !== "out") leave(); },
   };
 
-  // ---- Drawing, about 30 frames a second while the pill shows ----
+  // ---- Drawing, every screen frame while the pill shows ----
   const g = cv.getContext("2d"), layer = document.createElement("canvas"), grain = makeGrain();
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let shown = 0, boom = 0, bx = -1, by = -1, vx = 0, vy = 0, openK = 0, nextGlint = 0, glintAt = -1e9;
-  let glowX = -1, wordCount = 0, leaveAt = 0, hop = 0, kick = 0, lastFrame = 0;
+  let calmK = 0, glowX = -1, wordCount = 0, leaveAt = 0, hop = 0, kick = 0, lastFrame = 0;
   let drops = [], flares = [], bandShown = [];
 
   // Motion is measured in time, not frames, so it stays smooth and the same speed
@@ -371,8 +445,37 @@
   const per = (k) => 1 - Math.pow(1 - k, dt);
   const decay = (k) => Math.pow(k, dt);
 
+  // Optional health report (MELLO_PILL_STATS=1), once a second while the pill shows:
+  // frames a second, drawing cost, and stalls (a frame more than 50 ms late, which the eye
+  // sees as a stutter) with the longest gap between frames.
+  const stats = { frames: 0, js: 0, worst: 0, since: 0, prev: 0, stalls: 0, gap: 0 };
+  function report(now, cost) {
+    if (!window.ipc) return;
+    if (stats.prev) {
+      const gap = now - stats.prev;
+      if (gap > 50) stats.stalls++;
+      stats.gap = Math.max(stats.gap, gap);
+    }
+    stats.prev = now;
+    stats.frames++; stats.js += cost; stats.worst = Math.max(stats.worst, cost);
+    if (!stats.since) stats.since = now;
+    if (now - stats.since >= 1000) {
+      const secs = (now - stats.since) / 1000;
+      window.ipc.postMessage(`${S.mode}: ${(stats.frames / secs).toFixed(0)} frames/s, drawing ${(stats.js / stats.frames).toFixed(1)} ms avg, ${stats.worst.toFixed(1)} ms worst, ${stats.stalls} stalls, longest gap ${stats.gap.toFixed(0)} ms`);
+      Object.assign(stats, { frames: 0, js: 0, worst: 0, since: now, stalls: 0, gap: 0 });
+    }
+  }
+
   function frame(now) {
     requestAnimationFrame(frame);
+    const began = performance.now();
+    draw(now);
+    postCard(now);
+    if (S.mode !== "hidden") report(now, performance.now() - began);
+    else Object.assign(stats, { frames: 0, js: 0, worst: 0, since: 0, prev: 0, stalls: 0, gap: 0 });
+  }
+
+  function draw(now) {
     if (S.mode === "hidden") { bx = -1; glowX = -1; openK = 0; shown = 0; leaveAt = 0; lastFrame = 0; return; }
     dt = lastFrame ? clamp((now - lastFrame) / 33.3, 0.1, 3) : 1;
     lastFrame = now;
@@ -404,7 +507,9 @@
     hop *= decay(0.82); kick *= decay(0.9);
     flares = flares.filter((f) => now - f.at < FLARE_MS);
     const rowCy = h - Math.min(h, ROW_H) / 2;
-    const glowRise = isOpen ? Math.min(h * 0.4, 46) : h * 0.62;
+    // While it finishes, the light sinks low so the changing word under the text reads.
+    calmK = lerp(calmK, S.calm && isOpen ? 1 : 0, per(0.08));
+    const glowRise = (isOpen ? Math.min(h * 0.4, 46) : h * 0.62) * (1 - 0.5 * calmK);
 
     // Where the writing is: the word typing right now and how far through it is.
     let endX = -1, endY = -1;
@@ -487,6 +592,16 @@
     }
   }
   requestAnimationFrame(frame);
+
+  // Warm-up: the first time the shimmering word (gradient text, shadow, blur) is drawn, the
+  // graphics card prepares those effects, which cost one visible 80 ms hitch the first time
+  // mello finished a sentence. Draw them once now, nearly invisible, and throw them away.
+  const warm = document.createElement("div");
+  warm.className = "label";
+  warm.style.cssText = "opacity:0.01;position:fixed;left:0;top:0;";
+  warm.innerHTML = "<span>Transcribing…</span><span class='going'>Pondering…</span>";
+  document.body.appendChild(warm);
+  setTimeout(() => warm.remove(), 1500);
 })();
 </script>
 </body>

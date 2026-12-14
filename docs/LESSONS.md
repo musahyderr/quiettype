@@ -121,3 +121,16 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
   while the list has words. An empty list keeps the old speed.
 - **Rule:** a feature most people don't use yet mustn't slow everyone down. Measure the
   feature's cost with it switched off, not just on.
+
+## The pill "lagged": it was the words, not the drawing (2026-12-15)
+- **What happened:** the owner said the pill lagged badly. I first slowed the animation and
+  cut the model's threads, guessing the drawing was starved.
+- **Root cause:** measuring showed the pill held 60 frames a second the whole time, even with
+  the model running flat out. The lag was the pause after letting go: a 6-second preview was
+  still running (about 0.8 s) and the final transcription had to wait behind it. A separate,
+  one-time 83 ms hitch came from the graphics card preparing the shimmering word's effects the
+  first time they appeared.
+- **Fix:** 4-second previews (half a second at most to wait); a finishing animation so the
+  wait reads as work; the effects drawn once, invisibly, when the pill loads.
+- **Rule:** measure before changing anything that "feels slow". `MELLO_PILL_STATS=1` prints
+  frames a second, stalls (frames over 50 ms late) and how late each preview arrives.

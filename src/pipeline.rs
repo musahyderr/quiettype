@@ -122,6 +122,13 @@ fn preview(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
         Ok(Some(audio)) => engine.transcribe(&audio).map(|raw| clean_text(&raw)).unwrap_or_default(),
         _ => String::new(),
     };
+    if std::env::var_os("MELLO_PILL_STATS").is_some() {
+        println!(
+            "  preview: {:.1} s of sound, ready {} ms after it was asked for",
+            job.recording.seconds(),
+            job.released_at.elapsed().as_millis()
+        );
+    }
     Outcome::Preview(text)
 }
 

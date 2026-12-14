@@ -24,7 +24,9 @@ pub const WORD_LIST_ON: bool = false;
 const PREVIEW_EVERY: Duration = Duration::from_millis(1000);
 /// How much of the end of your speech each preview transcribes. The pill only shows the last
 /// line or two, and a short piece keeps each preview quick however long you talk.
-const PREVIEW_SECS: f32 = 6.0;
+/// (4 s: a preview still running when you let go delays your text by up to its own length,
+/// about half a second here, where 6 s cost about 0.8 s.)
+const PREVIEW_SECS: f32 = 4.0;
 
 /// What the control thread needs.
 pub struct Control {
@@ -33,6 +35,8 @@ pub struct Control {
     pub words_file: PathBuf,
     /// Set from the tray menu: while true, the key does nothing.
     pub paused: Arc<AtomicBool>,
+    /// Set by the pill's ×; cleared when you next press the key.
+    pub cancelled: Arc<AtomicBool>,
     pub notify: Notify,
 }
 
@@ -49,6 +53,16 @@ impl Control {
                 match self.keys.recv_timeout(Duration::from_millis(50)) {
                     Ok(event) => event,
                     Err(RecvTimeoutError::Timeout) => {
+                        if self.cancelled.load(Ordering::Relaxed) {
+                            // The × while speaking: stop and throw the recording away.
+                            if let Some(rec) = recorder.as_mut() {
+                                drop(rec.stop());
+                            }
+                            recording_now = false;
+                            println!("  cancelled");
+                            (self.notify)(AppEvent::Status(Status::Idle));
+                            continue;
+                        }
                         if let Some(rec) = &recorder {
                             (self.notify)(AppEvent::Level(rec.level()));
                             // About once a second, ask for a preview of the last few seconds.
@@ -79,6 +93,7 @@ impl Control {
                         continue;
                     }
                     pressed_at = Instant::now();
+                    self.cancelled.store(false, Ordering::Relaxed);
                     if recorder.as_ref().is_some_and(Recorder::failed) {
                         println!("The microphone was disconnected. Reopening it...");
                         recorder = None;
