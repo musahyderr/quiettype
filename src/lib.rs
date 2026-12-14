@@ -18,3 +18,5 @@ pub mod languages;
 pub mod score;
 pub mod hardware;
 pub mod words;
+pub mod app;
+pub mod control;

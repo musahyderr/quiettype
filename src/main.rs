@@ -5,16 +5,20 @@
 //!   main thread    → starts / stops the microphone, hands finished recordings on
 //!   worker thread  → audio prep → Whisper → clean text → paste at the cursor
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
 
 use anyhow::Context;
-use mello::audio::capture::{Recorder, needs_reopen};
-use mello::audio::mute::default_mic_muted;
-use mello::hotkey::{self, KeyEvent};
+use mello::app::tray::Tray;
+use mello::app::{AppEvent, MenuChoice, Notify, Status};
+use mello::control::Control;
+use mello::hotkey;
 use mello::pipeline::{self, Job, Outcome};
 use mello::db::{self, repo};
-use mello::foreground::foreground_app;
+use tao::event::{Event, StartCause};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use mello::{instance, paths, setup, typing};
 
 fn main() -> anyhow::Result<()> {
@@ -56,30 +60,54 @@ fn main() -> anyhow::Result<()> {
     let on = if device == mello::stt::Device::Gpu { "graphics card" } else { "processor" };
     println!("{} loaded on the {on} in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
 
-    // 4. The worker: turns each recording into text, pastes it, and saves it.
+    // 4. The window event loop. It must be made on the main thread, before anything that
+    //    wants to send it events. Other threads talk to it through `notify`.
+    let event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    let notify: Notify = Arc::new(move |event| {
+        let _ = proxy.send_event(event);
+    });
+    let paused = Arc::new(AtomicBool::new(false));
+
+    // 5. The worker: turns each recording into text, pastes it, and saves it.
     //    It gets its own database connection, since it runs on its own thread.
     let history = db::open(&paths::db_path())?;
     let (job_tx, job_rx) = mpsc::channel::<Job>();
-    let _worker = pipeline::run_worker(job_rx, engine, move |outcome| match outcome {
-        Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name } => {
-            match typing::type_text(&text) {
-                Ok(()) => println!("  typed in {latency_ms} ms: {text}"),
-                Err(e) => println!("  couldn't type it ({e:#}). The text was: {text}"),
+    let worker_notify = notify.clone();
+    let worker_paused = paused.clone();
+    let _worker = pipeline::run_worker(job_rx, engine, move |outcome| {
+        match outcome {
+            Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name } => {
+                match typing::type_text(&text) {
+                    Ok(()) => {
+                        println!("  typed in {latency_ms} ms: {text}");
+                        worker_notify(AppEvent::Typed(text.clone()));
+                    }
+                    Err(e) => {
+                        println!("  couldn't type it ({e:#}). The text was: {text}");
+                        worker_notify(AppEvent::Problem(format!("Couldn't type it: {e:#}")));
+                    }
+                }
+                let row = repo::NewTranscript {
+                    duration_ms,
+                    language: language.clone(),
+                    model_id: Some(model_id),
+                    text,
+                    latency_ms,
+                    app_name,
+                };
+                if let Err(e) = repo::insert_transcript(&history, &row) {
+                    println!("  (couldn't save it to history: {e:#})");
+                }
             }
-            let row = repo::NewTranscript {
-                duration_ms,
-                language: language.clone(),
-                model_id: Some(model_id),
-                text,
-                latency_ms,
-                app_name,
-            };
-            if let Err(e) = repo::insert_transcript(&history, &row) {
-                println!("  (couldn't save it to history: {e:#})");
+            Outcome::Skipped(why) => println!("  skipped: {why}"),
+            Outcome::Failed(e) => {
+                println!("  failed: {e}");
+                worker_notify(AppEvent::Problem(format!("That didn't work: {e}")));
             }
         }
-        Outcome::Skipped(why) => println!("  skipped: {why}"),
-        Outcome::Failed(e) => println!("  failed: {e}"),
+        let after = if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle };
+        worker_notify(AppEvent::Status(after));
     });
 
     // Your word list (`mello --words`), read again each time you let go of the key.
@@ -89,69 +117,46 @@ fn main() -> anyhow::Result<()> {
         println!("Your word list has {word_count} words.");
     }
 
-    // 5. The microphone (if it fails now, we try again on the next key press).
-    let mut recorder = open_microphone();
-
-    // 6. The hotkey.
+    // 6. The hotkey, and the control thread that turns key presses into recordings.
     let (key_tx, key_rx) = mpsc::channel();
     let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, key_tx)
         .context("Couldn't listen for Right Ctrl")?;
-    println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Close this window to quit.)");
+    let control = Control { keys: key_rx, jobs: job_tx, words_file, paused: paused.clone(), notify: notify.clone() };
+    std::thread::Builder::new().name("control".into()).spawn(move || control.run())?;
+    println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Quit from the tray icon by the clock.)");
 
-    // 7. The main loop: one turn per key event.
-    let mut pressed_at = Instant::now();
-    for event in key_rx {
+    // 7. The tray menu's clicks arrive as events too.
+    let menu_notify = notify.clone();
+    mello::app::tray::on_menu_click(move |choice| menu_notify(AppEvent::Menu(choice)));
+
+    // 8. The main thread now runs the event loop for good: it draws the tray and (soon) the
+    //    pill and the app window, and reacts to events from the other threads.
+    let mut tray = None;
+    event_loop.run(move |event, _target, control_flow| {
+        *control_flow = ControlFlow::Wait; // sleep until the next event
         match event {
-            KeyEvent::Down => {
-                pressed_at = Instant::now();
-                if recorder.as_ref().is_some_and(Recorder::failed) {
-                    println!("The microphone was disconnected. Reopening it...");
-                    recorder = None;
-                }
-                if recorder.is_none() {
-                    recorder = open_microphone();
-                }
-                if let Some(rec) = recorder.as_mut() {
-                    rec.start();
-                    println!("Listening...");
+            Event::NewEvents(StartCause::Init) => match Tray::new() {
+                Ok(t) => tray = Some(t),
+                Err(e) => println!("Couldn't show the tray icon: {e:#}"),
+            },
+            Event::UserEvent(AppEvent::Status(status)) => {
+                if let Some(t) = &tray {
+                    t.show(status);
                 }
             }
-            KeyEvent::Up => {
-                let Some(rec) = recorder.as_mut() else { continue };
-                let recording = rec.stop();
-                if needs_reopen(&recording, pressed_at.elapsed(), rec.failed()) {
-                    // Nothing usable arrived: muted, unplugged, or a dead stream. Say which, and reopen.
-                    drop(recorder.take()); // close the old stream before opening a new one
-                    explain_silence();
-                    recorder = open_microphone();
-                    continue;
+            Event::UserEvent(AppEvent::Menu(MenuChoice::PauseOrResume)) => {
+                let now_paused = !paused.fetch_xor(true, Ordering::Relaxed);
+                println!("{}", if now_paused { "Paused." } else { "Resumed." });
+                if let Some(t) = &tray {
+                    t.show(if now_paused { Status::Paused } else { Status::Idle });
                 }
-                let _ = job_tx.send(Job { recording, released_at: Instant::now(), app_name: foreground_app(), words: mello::words::load(&words_file) });
             }
-        }
-    }
-    Ok(())
-}
-
-/// Opens the default microphone, warning if Windows has it muted.
-fn open_microphone() -> Option<Recorder> {
-    match Recorder::open_default() {
-        Ok(rec) => {
-            if matches!(default_mic_muted(), Ok(true)) {
-                println!("Warning: your microphone is muted in Windows. Unmute it, or mello will hear nothing.");
+            Event::UserEvent(AppEvent::Menu(MenuChoice::Quit)) => {
+                tray = None; // removes the icon from the tray before leaving
+                *control_flow = ControlFlow::Exit;
             }
-            Some(rec)
+            Event::UserEvent(AppEvent::Menu(MenuChoice::Open)) => println!("(The app window comes in the next step.)"),
+            _ => {}
         }
-        Err(e) => {
-            println!("Microphone problem: {e:#}. I'll try again when you press Right Ctrl.");
-            None
-        }
-    }
-}
-
-fn explain_silence() {
-    match default_mic_muted() {
-        Ok(true) => println!("  heard nothing: your microphone is muted in Windows. Unmute it and try again."),
-        _ => println!("  heard nothing at all: the microphone stopped sending sound. Reopening it..."),
-    }
+    })
 }
