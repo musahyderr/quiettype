@@ -173,6 +173,30 @@ dd { margin: 0; }
 .tag { font: 10.5px var(--mono); padding: 2px 8px; border-radius: 99px; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); align-self: center; }
 .privacy { font: 400 26px/1.4 var(--serif); margin: 4px 0 22px; max-width: 30em; }
 .privacy em { color: var(--accent); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 8px; }
+.badges li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--ink-2); background: color-mix(in srgb, var(--bg) 55%, transparent); }
+.badges .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.badges .ok { color: var(--text); border-color: color-mix(in srgb, #2f9e6a 55%, var(--line)); }
+.badges .tick, .pill-ok { color: #2f9e6a; font-weight: 700; }
+.pill-ok { white-space: nowrap; font: 600 12.5px var(--mono); padding: 5px 10px; border-radius: 999px; background: color-mix(in srgb, #2f9e6a 14%, transparent); }
+.steps { list-style: none; padding: 0; margin: 10px 0 4px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.steps li, .roadmap li { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--bg) 45%, transparent); }
+.steps .n, .roadmap .when { font: 11.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.steps b, .roadmap b, .support b { font-size: 15px; font-weight: 600; }
+.steps li > span:last-child, .roadmap li > span:last-child, .support span { font-size: 13.5px; color: var(--ink-2); line-height: 1.45; }
+.faq { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.faq summary { cursor: pointer; font-size: 15.5px; font-weight: 500; list-style: none; display: flex; justify-content: space-between; }
+.faq summary::after { content: "+"; color: var(--accent); font-size: 18px; transition: transform .25s; }
+.faq[open] summary::after { transform: rotate(45deg); }
+.faq p { margin: 8px 0 2px; color: var(--ink-2); font-size: 14.5px; }
+.roadmap { list-style: none; padding: 0; margin: 10px 0 4px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.support { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 10px 0 14px; }
+.support .card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 16px; border: 1px solid var(--line); border-radius: 14px; color: var(--text);
+  background: color-mix(in srgb, var(--bg) 45%, transparent); font: inherit; cursor: pointer; transition: transform .2s, border-color .2s; }
+.support .card:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--accent); }
+.support .card:disabled { cursor: default; opacity: .8; }
+.support em { margin-top: auto; padding-top: 6px; font-style: normal; font: 600 12.5px var(--mono); color: var(--accent); }
+@media (max-width: 860px) { .steps, .roadmap, .support { grid-template-columns: 1fr; } }
 
 /* Colour theme cards: a small picture of each scene with its name below. */
 .qt-theme-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
@@ -207,6 +231,8 @@ html[data-qt-scene="prism"] { --text: #eceef3; --bg: #0a0b0e; color-scheme: dark
 [data-qt-scene] .row .d, [data-qt-scene] .muted, [data-qt-scene] .qt-group-title, [data-qt-scene] .list .meta { color: var(--ink-2); }
 /* The Original theme's backdrop is the pill's own living rainbow glow, rising from the
    bottom of the window. */
+#scene { filter: brightness(.9) saturate(.88); }
+#aurora { opacity: .85; }
 [data-qt-scene="prism"] #scene, html:not([data-qt-scene="prism"]) #aurora { display: none; }
 [data-qt-scene="prism"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 42%, transparent); }
 @media (prefers-reduced-motion: reduce) { .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q::before, .qt-wordmark:hover .qt-wordmark-tail > span { animation: none; } }
@@ -285,6 +311,47 @@ html[data-qt-scene="prism"] { --text: #eceef3; --bg: #0a0b0e; color-scheme: dark
 
         <section id="about">
           <p class="privacy">Your voice, your words and your history <em>never leave this laptop.</em> mello only goes online to download a voice you choose.</p>
+          <ul class="badges" aria-label="What mello promises">
+            <li><span class="dot"></span>Runs on this laptop</li>
+            <li><span class="dot"></span>Works without internet</li>
+            <li><span class="dot"></span>No account</li>
+            <li><span class="dot"></span>No tracking</li>
+            <li><span class="dot"></span>Free</li>
+            <li class="ok"><span class="tick">&#10003;</span>Voice file verified</li>
+          </ul>
+
+          <div class="qt-group-title">How it works</div>
+          <ol class="steps">
+            <li><span class="n">01</span><b>You speak</b><span>Hold or tap Right Ctrl and talk. The microphone listens only while you ask it to.</span></li>
+            <li><span class="n">02</span><b>Your laptop listens</b><span>A voice model on your own processor turns the sound into words. Nothing is uploaded.</span></li>
+            <li><span class="n">03</span><b>The words appear</b><span>Right where your cursor is: Word, Google Docs, WhatsApp, your code editor, anywhere you type.</span></li>
+          </ol>
+
+          <div class="qt-group-title">Checks</div>
+          <div class="row"><div><div class="t">The voice file is checked every time it loads</div><div class="d">Its sha256 fingerprint must match the one recorded when it was published. A changed or damaged file is never used.</div></div><span class="pill-ok">&#10003; checked</span></div>
+          <div class="row"><div><div class="t">Every trip online is written down</div><div class="d">mello keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is only a voice download.</div></div></div>
+          <div class="row"><div><div class="t">Recordings are never kept</div><div class="d">Only the text is saved, in mello's data folder, so you can look back at it in History.</div></div></div>
+
+          <div class="qt-group-title">Questions</div>
+          <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. mello uses the internet only to download a voice you choose.</p></details>
+          <details class="faq"><summary>Do I need an account?</summary><p>No. There's no sign-up, no email address and no tracking.</p></details>
+          <details class="faq"><summary>Is it really free?</summary><p>Yes. No ads, no trial and no paid version.</p></details>
+          <details class="faq"><summary>Will it run on my laptop?</summary><p>It runs on Windows 10 and 11, on the processor; no graphics card needed.</p></details>
+
+          <div class="qt-group-title">In the works</div>
+          <ul class="roadmap">
+            <li><span class="when">Next</span><b>Hindi and English, mixed</b><span>For people who switch languages mid-sentence.</span></li>
+            <li><span class="when">Soon</span><b>More languages</b><span>With more voices to choose from.</span></li>
+            <li><span class="when">Later</span><b>An assistant on your laptop</b><span>Ask for things by voice, and still send nothing away.</span></li>
+          </ul>
+
+          <div class="qt-group-title">Support</div>
+          <div class="support">
+            <button class="card" id="donate" disabled><b>Buy me a coffee</b><span>mello is built in spare time and given away. If it saves you some typing, you can help keep it going.</span><em id="donatelabel">Coming soon</em></button>
+            <button class="card" data-url="https://github.com/musahyderr/mello"><b>Star it on GitHub</b><span>It helps other people find it.</span><em>Open GitHub &#8599;</em></button>
+            <button class="card" data-url="https://github.com/musahyderr/mello/issues"><b>Tell us what broke</b><span>Bugs, missing words, rough edges.</span><em>Report a problem &#8599;</em></button>
+          </div>
+
           <div class="row"><div><div class="t">Version</div><div class="d" id="aboutversion"></div></div></div>
           <div class="qt-group-title">Credits</div>
           <ul class="list" id="credits"></ul>
@@ -670,7 +737,7 @@ const WORLDS = {
       g.save(); g.globalCompositeOperation = "lighter";
       for (let i = 0; i < 6; i++) {
         const cx = w * (0.08 + i * 0.17) + Math.sin(t * 0.25 + i * 1.7) * w * 0.05, spread = w * (0.05 + 0.02 * Math.sin(t * 0.4 + i));
-        const a = 0.05 + 0.035 * Math.sin(t * 0.6 + i * 2.1);
+        const a = 0.035 + 0.025 * Math.sin(t * 0.6 + i * 2.1);
         const grad = g.createLinearGradient(0, 0, 0, h * 0.9);
         grad.addColorStop(0, "rgba(190,255,250," + a + ")"); grad.addColorStop(1, "rgba(190,255,250,0)");
         g.fillStyle = grad; g.beginPath();
@@ -775,7 +842,7 @@ function runLife(canvas, id) {
       }
       if (p.y < -200 && p.bvy < 0 && !p.burst) Object.assign(p, make(p.i, false));
       const fade = p.burst ? 1 - p.age / p.life : p.life === Infinity ? 1 : Math.min(1, p.age / 40, (p.life - p.age) / 60);
-      world.draw(g, p, t, Math.max(0, fade) * (0.85 + energy * 0.3));
+      world.draw(g, p, t, Math.max(0, fade) * (0.62 + energy * 0.3));
       keep.push(p);
     }
     parts = keep;
@@ -1045,6 +1112,14 @@ function showCredits(credits) {
   }
 }
 $("folder").addEventListener("click", () => ask({ do: "open_folder" }));
+for (const card of document.querySelectorAll(".support .card[data-url]")) card.onclick = () => ask({ do: "open_link", url: card.dataset.url });
+// The coffee link, once there is one, comes from Rust (DONATE_URL in main.rs).
+function showDonate(url) {
+  const b = $("donate");
+  if (!url) return;
+  b.disabled = false; $("donatelabel").textContent = "Donate \u2197";
+  b.onclick = () => ask({ do: "open_link", url });
+}
 
 // ---- Answers from Rust ----
 window.app = {
@@ -1070,6 +1145,7 @@ window.app = {
     if (msg.error) $("savemsg").textContent = msg.error;
     if (msg.model) showModel(msg.model, msg.language, msg.installed || []);
     if (msg.credits) showCredits(msg.credits);
+    if ("donate" in msg) showDonate(msg.donate);
     S.first = false;
   },
 };

@@ -55,6 +55,8 @@ impl Request {
 }
 
 pub struct AppWindow {
+    /// When the window was asked for, to report how long the page took.
+    asked_at: std::time::Instant,
     window: Window,
     view: WebView,
 }
@@ -67,6 +69,7 @@ impl AppWindow {
         context: &mut WebContext,
         on_request: impl Fn(Request) + 'static,
     ) -> anyhow::Result<Self> {
+        let asked_at = std::time::Instant::now();
         let window = WindowBuilder::new()
             .with_title("mello")
             .with_inner_size(LogicalSize::new(940.0, 660.0))
@@ -83,9 +86,8 @@ impl AppWindow {
                 }
             })
             .build(&window)?;
-        window.set_visible(true);
-        window.set_focus();
-        Ok(Self { window, view })
+        println!("  window: built in {} ms", asked_at.elapsed().as_millis());
+        Ok(Self { asked_at, window, view })
     }
 
     pub fn id(&self) -> WindowId {
@@ -94,8 +96,18 @@ impl AppWindow {
 
     /// Brings the window to the front (when you choose "Open mello" while it is open).
     pub fn focus(&self) {
+        self.window.set_visible(true);
         self.window.set_minimized(false);
         self.window.set_focus();
+    }
+
+    /// Shows the window once its page has its data, so it never opens half-empty.
+    pub fn show(&self) {
+        if !self.window.is_visible() {
+            println!("  window: ready in {} ms", self.asked_at.elapsed().as_millis());
+            self.window.set_visible(true);
+            self.window.set_focus();
+        }
     }
 
     /// Sends a JSON object to the page.

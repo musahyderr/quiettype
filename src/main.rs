@@ -257,6 +257,7 @@ fn main() -> anyhow::Result<()> {
             Event::UserEvent(AppEvent::Window(Request::Ready)) => {
                 if let Some(w) = &app_window {
                     w.send(&everything(&settings, &about, &words_file, status_now));
+                    w.show();
                 }
             }
             Event::UserEvent(AppEvent::Saved) => {
@@ -378,6 +379,10 @@ fn recent_history(conn: &db::Connection) -> serde_json::Value {
 }
 
 /// Everything the app window shows, sent when its page has loaded.
+/// The "Buy me a coffee" link on the About page. Empty until there is one; the card then
+/// says "Coming soon".
+const DONATE_URL: &str = "";
+
 fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path, status: Status) -> serde_json::Value {
     let mut all = recent_history(conn);
     let text = std::fs::read_to_string(words_file).unwrap_or_default();
@@ -405,6 +410,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "model": { "id": m.id, "name": m.display_name, "blurb": m.blurb, "credit": m.credit, "licence": m.licence,
                    "source": m.source_url, "device": format!("This laptop's {}", about.device) },
         "installed": installed,
+        "donate": DONATE_URL,
         "credits": [
             { "name": m.display_name, "what": format!("{} ({})", m.credit, m.licence), "url": m.source_url },
             { "name": "sherpa-onnx", "what": "runs the model (Apache-2.0)", "url": "https://github.com/k2-fsa/sherpa-onnx" },
