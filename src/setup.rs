@@ -28,7 +28,7 @@ pub fn offered(lang: &str) -> Vec<&'static ModelInfo> {
 pub fn options_for_laptop(lang: &str, power: crate::hardware::Power) -> Vec<&'static ModelInfo> {
     let mut options = offered(lang);
     let best = catalog::recommended_for(lang, power);
-    if let Some(i) = options.iter().position(|m| m.id == best.id) {
+    if let Some(i) = best.and_then(|b| options.iter().position(|m| m.id == b.id)) {
         let m = options.remove(i);
         options.insert(0, m);
     }
@@ -101,6 +101,12 @@ pub fn saved_model_if_it_serves(lang: &str, saved_id: Option<&str>, installed_id
     catalog::find(id).filter(|m| m.serves(lang))
 }
 
+/// The saved language, but only while it is still offered (a model for it passed the check).
+/// Otherwise mello asks again rather than starting with nothing to run.
+pub fn saved_language_if_offered(saved: Option<&str>) -> Option<String> {
+    saved.filter(|code| !offered(code).is_empty()).map(String::from)
+}
+
 /// Asks for a language from the tested list and returns its code.
 fn ask_language() -> anyhow::Result<String> {
     let list = crate::languages::offered();
@@ -126,7 +132,7 @@ Which language will you speak?");
 pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)> {
     // 1. Language: the saved one, if it's still offered; otherwise ask.
     let saved_lang = repo::get_setting(conn, "language")?.and_then(|v| v.as_str().map(String::from));
-    let language = match saved_lang.filter(|code| crate::languages::find(code).is_some()) {
+    let language = match saved_language_if_offered(saved_lang.as_deref()) {
         Some(lang) => lang,
         None => {
             let code = ask_language()?;
@@ -233,6 +239,15 @@ mod tests {
         assert_eq!(low[0].id, "whisper-large-v3-turbo-q5");
         assert_eq!(low.len(), 2, "the other model is still offered");
         assert_eq!(options_for_laptop("hi", Power::High)[0].id, "whisper-large-v3-turbo-q8");
+    }
+
+    /// Review finding: a saved language that is no longer offered crashed mello at start-up.
+    #[test]
+    fn saved_language_is_kept_only_while_offered() {
+        assert_eq!(saved_language_if_offered(Some("de")).as_deref(), Some("de"));
+        assert_eq!(saved_language_if_offered(Some("sv")), None, "Swedish failed the check: ask again");
+        assert_eq!(saved_language_if_offered(Some("xx")), None);
+        assert_eq!(saved_language_if_offered(None), None);
     }
 
     #[test]

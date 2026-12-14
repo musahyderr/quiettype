@@ -22,9 +22,11 @@ pub enum Power {
 
 impl Laptop {
     pub fn power(&self) -> Power {
-        if self.ram_gb < 8.0 || self.cores < 4 || !self.avx2 {
+        // Windows reports *usable* memory: an "8 GB" laptop shows 7.3-7.9 GB, a "16 GB" one 15.6.
+        // So the bars sit below the nominal sizes: 7 GB means "8 GB", 11 GB means "12 GB".
+        if self.ram_gb < 7.0 || self.cores < 4 || !self.avx2 {
             Power::Low
-        } else if self.cores >= 8 && self.ram_gb >= 12.0 {
+        } else if self.cores >= 8 && self.ram_gb >= 11.0 {
             Power::High
         } else {
             Power::Medium
@@ -88,6 +90,16 @@ mod tests {
         assert_eq!(laptop(8.0, 4, true).power(), Power::Medium);
         assert_eq!(laptop(16.0, 12, false).power(), Power::Low, "no fast maths (AVX2)");
         assert_eq!(laptop(16.0, 2, true).power(), Power::Low, "too few threads");
+    }
+
+    /// Review finding: Windows reports usable memory, so "8 GB" laptops show ~7.4-7.9 GB.
+    #[test]
+    fn memory_is_judged_by_nominal_size() {
+        assert_eq!(laptop(7.8, 8, true).power(), Power::Medium, "an 8 GB laptop");
+        assert_eq!(laptop(7.3, 8, true).power(), Power::Medium, "8 GB with graphics memory reserved");
+        assert_eq!(laptop(11.7, 8, true).power(), Power::High, "a 12 GB laptop");
+        assert_eq!(laptop(3.8, 8, true).power(), Power::Low, "a 4 GB laptop");
+        assert_eq!(laptop(5.9, 8, true).power(), Power::Low, "a 6 GB laptop");
     }
 
     #[test]

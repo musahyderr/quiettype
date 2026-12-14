@@ -108,11 +108,12 @@ that dictation feels broken. So before showing the model list, mello looks at th
 | Memory | `GlobalMemoryStatusEx` (Windows) | A 670 MB model needs room to load |
 | AVX2 | `is_x86_feature_detected!("avx2")` | Fast maths instructions most speech code relies on |
 
-It turns those into a grade:
+It turns those into a grade. (Why 7 and 11, not 8 and 12? Windows reports the memory you can
+*use*, which is a little less than what's printed on the box: an 8 GB laptop shows about 7.8.)
 
 ```rust
-if ram_gb < 8.0 || cores < 4 || !avx2 { Power::Low }
-else if cores >= 8 && ram_gb >= 12.0  { Power::High }
+if ram_gb < 7.0 || cores < 4 || !avx2 { Power::Low }
+else if cores >= 8 && ram_gb >= 11.0  { Power::High }
 else                                  { Power::Medium }
 ```
 

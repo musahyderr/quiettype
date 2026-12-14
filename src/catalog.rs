@@ -348,14 +348,14 @@ pub fn offered_for(lang: &str) -> Vec<&'static ModelInfo> {
 /// The model to recommend for `lang` on a laptop of this `power`: the catalog's pick if the
 /// laptop can run it well, otherwise the best lighter model for that language. If none is light
 /// enough, the lightest one (slow beats wrong).
-pub fn recommended_for(lang: &str, power: crate::hardware::Power) -> &'static ModelInfo {
+/// `None` if no model has passed the check for `lang` (the language isn't offered).
+pub fn recommended_for(lang: &str, power: crate::hardware::Power) -> Option<&'static ModelInfo> {
     let options = offered_for(lang);
     options
         .iter()
         .find(|m| m.weight.suits(power))
         .or_else(|| options.iter().min_by_key(|m| m.weight))
         .copied()
-        .expect("only called for offered languages, which have at least one passed model")
 }
 
 /// A model by its id.
@@ -442,22 +442,23 @@ mod tests {
     fn low_power_laptop_gets_a_light_model() {
         use crate::hardware::Power;
         // No light model passed for Hindi: the lightest one that did is offered instead.
-        assert_eq!(recommended_for("hi", Power::Low).id, "whisper-large-v3-turbo-q5");
-        assert_eq!(recommended_for("de", Power::Low).id, "parakeet-tdt-0.6b-v3", "the only one checked");
-        assert_eq!(recommended_for("en", Power::Low).weight, Weight::Light);
+        assert_eq!(recommended_for("hi", Power::Low).unwrap().id, "whisper-large-v3-turbo-q5");
+        assert!(recommended_for("sv", Power::High).is_none(), "a hidden language has no pick");
+        assert_eq!(recommended_for("de", Power::Low).unwrap().id, "parakeet-tdt-0.6b-v3", "the only one checked");
+        assert_eq!(recommended_for("en", Power::Low).unwrap().weight, Weight::Light);
     }
 
     #[test]
     fn strong_laptop_gets_the_catalog_choice() {
         use crate::hardware::Power;
         for lang in ["en", "hi", "ur", "de", "ar", "da"] {
-            assert_eq!(recommended_for(lang, Power::High).id, offered_for(lang)[0].id, "{lang}");
+            assert_eq!(recommended_for(lang, Power::High).unwrap().id, offered_for(lang)[0].id, "{lang}");
         }
         for lang in ["en", "de"] {
-            assert_eq!(recommended_for(lang, Power::Medium).id, offered_for(lang)[0].id, "{lang}");
+            assert_eq!(recommended_for(lang, Power::Medium).unwrap().id, offered_for(lang)[0].id, "{lang}");
         }
         // turbo q8 is Heavy: a medium laptop gets q5 for the Whisper-only languages.
-        assert_eq!(recommended_for("hi", Power::Medium).id, "whisper-large-v3-turbo-q5");
+        assert_eq!(recommended_for("hi", Power::Medium).unwrap().id, "whisper-large-v3-turbo-q5");
     }
 
     #[test]
