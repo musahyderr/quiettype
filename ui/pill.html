@@ -8,6 +8,7 @@
     pill.listen()       a mercury drop that moves with your voice
     pill.level(0..1)    how loud you are right now
     pill.work()         "Writing it down…" while the model runs
+    pill.partial(text)  what you've said so far, while you speak
     pill.typed(text)    shows what was typed, then fades away
     pill.problem(text)  shows a short problem, then fades away
     pill.idle()         fades away
@@ -50,7 +51,7 @@
     color: #f5f3ee; text-shadow: 0 1px 3px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .3s; height: 14px; }
   .timer i { width: 6px; height: 6px; border-radius: 50%; background: #e5484d; animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .25; } }
-  .wrap[data-mode="drop"] .timer { opacity: 1; }
+  .wrap[data-mode="drop"] .timer, .wrap.live .timer { opacity: 1; }
 </style>
 </head>
 <body>
@@ -159,10 +160,24 @@
   const $ = (s) => document.querySelector(s);
   const wrap = $(".wrap"), pill = $(".pill"), cv = $("canvas"), words = $(".words"), text = $(".text"),
     anchor = $(".anchor"), timer = $(".timer span");
-  const S = { mode: "hidden", lv: 0, voice: 0, hopAt: -1e9, bx: 0, by: 0, vx: 0, since: 0 };
+  const S = { mode: "hidden", lv: 0, voice: 0, hopAt: -1e9, bx: 0, by: 0, vx: 0, since: 0, live: false };
   let hideTimer = 0, wordTimer = 0;
 
   function setMode(m) { S.mode = m; pill.dataset.mode = m; wrap.dataset.mode = m; }
+  function setLive(on) { S.live = on; wrap.classList.toggle("live", on); }
+  // Live words: keep the words already shown that still match, swap in the rest.
+  // (Each preview hears only the last few seconds, so the start can shift a little.)
+  function renderLive(t) {
+    const parts = t.split(/(\s+)/).filter(Boolean);
+    const spans = [...text.children];
+    let keep = 0;
+    while (keep < spans.length && keep < parts.length && spans[keep].textContent === parts[keep]) keep++;
+    spans.slice(keep).forEach((s) => s.remove());
+    parts.slice(keep).forEach((p, i) => {
+      const s = document.createElement("span"); s.className = "word"; s.textContent = p; text.appendChild(s);
+      setTimeout(() => { s.classList.add("in"); S.hopAt = performance.now(); }, 40 * i);
+    });
+  }
   function stopTimers() { clearTimeout(hideTimer); clearInterval(wordTimer); }
   function fadeAway(after) {
     hideTimer = setTimeout(() => { setMode("out"); hideTimer = setTimeout(() => setMode("hidden"), 400); }, after);
@@ -183,11 +198,16 @@
   }
 
   window.pill = {
-    listen() { stopTimers(); S.since = performance.now(); S.voice = 0; setMode("drop"); },
+    listen() { stopTimers(); setLive(false); text.textContent = ""; S.since = performance.now(); S.voice = 0; setMode("drop"); },
+    partial(t) {
+      // Only while you're still speaking; a late preview never reopens the pill.
+      if (S.mode !== "drop" && !(S.mode === "open" && S.live)) return;
+      stopTimers(); words.classList.remove("problem"); setLive(true); renderLive(String(t)); setMode("open");
+    },
     level(v) { S.voice = clamp(Number(v) || 0, 0, 1); },
-    work() { stopTimers(); setMode("working"); },
-    typed(t) { showWords(String(t), false); },
-    problem(t) { showWords(String(t), true); },
+    work() { stopTimers(); setLive(false); setMode("working"); },
+    typed(t) { setLive(false); showWords(String(t), false); },
+    problem(t) { setLive(false); showWords(String(t), true); },
     idle() { if (S.mode !== "open" && S.mode !== "hidden") { stopTimers(); setMode("out"); hideTimer = setTimeout(() => setMode("hidden"), 400); } },
   };
 
@@ -198,7 +218,7 @@
     if (S.mode === "hidden" || now - last < 30) return;
     last = now;
     const t = now / 1000;
-    if (S.mode === "drop") {
+    if (S.mode === "drop" || S.live) {
       const sec = Math.floor((now - S.since) / 1000);
       timer.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
     }
@@ -210,7 +230,7 @@
       cv.style.width = W + "px"; cv.style.height = H + "px";
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const target = S.mode === "drop" ? 0.15 + 0.85 * S.voice : S.mode === "open" ? 0.3 : S.mode === "working" ? 0.12 : 0;
+    const target = S.mode === "drop" || S.live ? 0.15 + 0.85 * S.voice : S.mode === "open" ? 0.3 : S.mode === "working" ? 0.12 : 0;
     S.lv = lerp(S.lv, target, 0.25);
     if (S.mode === "open" || S.mode === "working") {
       g.save(); g.translate(BLEED, BLEED);

@@ -40,6 +40,8 @@ pub enum AppEvent {
     Level(f32),
     /// Text that was just typed.
     Typed(String),
+    /// What you've said so far, while you're still speaking.
+    Partial(String),
     /// Something you should know about ("your microphone is muted").
     Problem(String),
     /// A tray menu item was clicked.

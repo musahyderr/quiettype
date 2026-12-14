@@ -17,6 +17,15 @@ use crate::foreground::foreground_app;
 use crate::hotkey::KeyEvent;
 use crate::pipeline::Job;
 
+/// The word list is switched off until it is finished (owner's decision, 2026-12-15).
+pub const WORD_LIST_ON: bool = false;
+
+/// How often the pill's preview is refreshed while you speak.
+const PREVIEW_EVERY: Duration = Duration::from_millis(1000);
+/// How much of the end of your speech each preview transcribes. The pill only shows the last
+/// line or two, and a short piece keeps each preview quick however long you talk.
+const PREVIEW_SECS: f32 = 6.0;
+
 /// What the control thread needs.
 pub struct Control {
     pub keys: Receiver<KeyEvent>,
@@ -33,6 +42,7 @@ impl Control {
         let mut recorder = open_microphone(&self.notify);
         let mut pressed_at = Instant::now();
         let mut recording_now = false;
+        let mut last_preview = Instant::now();
         loop {
             // While recording, wake every 50 ms to send your voice level to the pill.
             let event = if recording_now {
@@ -41,6 +51,17 @@ impl Control {
                     Err(RecvTimeoutError::Timeout) => {
                         if let Some(rec) = &recorder {
                             (self.notify)(AppEvent::Level(rec.level()));
+                            // About once a second, ask for a preview of the last few seconds.
+                            if last_preview.elapsed() >= PREVIEW_EVERY {
+                                last_preview = Instant::now();
+                                let _ = self.jobs.send(Job {
+                                    recording: rec.snapshot(PREVIEW_SECS),
+                                    released_at: Instant::now(),
+                                    app_name: None,
+                                    words: Default::default(),
+                                    preview: true,
+                                });
+                            }
                         }
                         continue;
                     }
@@ -68,6 +89,7 @@ impl Control {
                     if let Some(rec) = recorder.as_mut() {
                         rec.start();
                         recording_now = true;
+                        last_preview = Instant::now();
                         (self.notify)(AppEvent::Status(Status::Listening));
                         println!("Listening...");
                     }
@@ -92,7 +114,10 @@ impl Control {
                         recording,
                         released_at: Instant::now(),
                         app_name: foreground_app(),
-                        words: crate::words::load(&self.words_file),
+                        // The word list is parked (it slowed Parakeet and wasn't reliable yet;
+                        // see docs/learn/13-word-list.md), so no words are passed on for now.
+                        preview: false,
+                        words: if WORD_LIST_ON { crate::words::load(&self.words_file) } else { Default::default() },
                     };
                     if self.jobs.send(job).is_err() {
                         return; // the worker has stopped: mello is closing

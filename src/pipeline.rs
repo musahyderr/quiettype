@@ -20,6 +20,8 @@ pub struct Job {
     pub app_name: Option<String>,
     /// Your word list, read when you let go of the key (block 13).
     pub words: WordList,
+    /// A preview while you're still speaking: shown in the pill, never typed or saved.
+    pub preview: bool,
 }
 
 /// What became of one job.
@@ -31,6 +33,9 @@ pub enum Outcome {
     Skipped(&'static str),
     /// Something went wrong with this clip; the next one still works.
     Failed(String),
+    /// What you've said so far (the last few seconds), while you're still holding the key.
+    /// Empty if nothing was heard yet.
+    Preview(String),
 }
 
 /// Starts the worker thread. It handles jobs strictly in the order they arrive and calls
@@ -43,15 +48,36 @@ pub fn run_worker(
     std::thread::Builder::new()
         .name("worker".into())
         .spawn(move || {
-            for job in rx {
-                sink(process(&mut *engine, &job));
+            // Take everything that's waiting, keep only what's worth doing, then do it.
+            while let Ok(first) = rx.recv() {
+                let mut waiting = vec![first];
+                waiting.extend(rx.try_iter());
+                for job in worth_doing(waiting) {
+                    sink(process(&mut *engine, &job));
+                }
             }
         })
         .expect("couldn't start the worker thread")
 }
 
+/// Drops previews that are out of date: only the newest preview is kept, and none at all
+/// once the finished recording is waiting (its full text matters more). Finished
+/// recordings are never dropped, and keep their order.
+fn worth_doing(jobs: Vec<Job>) -> Vec<Job> {
+    let last_final = jobs.iter().rposition(|j| !j.preview);
+    let last_preview = jobs.iter().rposition(|j| j.preview);
+    jobs.into_iter()
+        .enumerate()
+        .filter(|(i, j)| !j.preview || (Some(*i) == last_preview && last_final.is_none_or(|f| f < *i)))
+        .map(|(_, j)| j)
+        .collect()
+}
+
 /// One job, start to finish. Never panics: every problem becomes an `Outcome`.
 fn process(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
+    if job.preview {
+        return preview(engine, job);
+    }
     let rec = &job.recording;
     // A muted or dead microphone gives exact zeros; real rooms always have some noise.
     if rec.samples.iter().all(|&s| s == 0.0) {
@@ -59,7 +85,17 @@ fn process(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
     }
     let audio = match prep::prepare(rec) {
         Ok(Some(audio)) => audio,
-        Ok(None) => return Outcome::Skipped("too short"),
+        Ok(None) => {
+            // Say how loud it was, so "too short" can be told apart from "too quiet".
+            let peak = rec.samples.iter().fold(0f32, |m, s| m.max(s.abs()));
+            println!(
+                "  (heard {:.1} s; loudest {:.3}, speech needs about {})",
+                rec.seconds(),
+                peak,
+                prep::DEFAULT_SILENCE_RMS
+            );
+            return Outcome::Skipped("too short");
+        }
         Err(e) => return Outcome::Failed(format!("{e:#}")),
     };
     engine.use_words(&job.words.words);
@@ -78,6 +114,15 @@ fn process(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
         model_id: engine.model_id().to_string(),
         app_name: job.app_name.clone(),
     }
+}
+
+/// A preview: no messages, no history, just the words so far (or nothing).
+fn preview(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
+    let text = match prep::prepare(&job.recording) {
+        Ok(Some(audio)) => engine.transcribe(&audio).map(|raw| clean_text(&raw)).unwrap_or_default(),
+        _ => String::new(),
+    };
+    Outcome::Preview(text)
 }
 
 #[cfg(test)]
@@ -107,7 +152,7 @@ mod tests {
 
     fn speech(seconds: f32) -> Job {
         let n = (16_000.0 * seconds) as usize;
-        Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now(), app_name: None, words: WordList::default() }
+        Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now(), app_name: None, words: WordList::default(), preview: false }
     }
 
     /// Runs the worker on `jobs` and returns every outcome, in order.
@@ -131,6 +176,7 @@ mod tests {
                 Outcome::Typed { text, .. } => text.clone(),
                 Outcome::Skipped(why) => format!("skipped: {why}"),
                 Outcome::Failed(e) => format!("failed: {e}"),
+                Outcome::Preview(t) => format!("preview: {t}"),
             })
             .collect()
     }
@@ -173,6 +219,27 @@ mod tests {
             }
             other => panic!("expected Typed, got {other:?}"),
         }
+    }
+
+    fn preview_job(seconds: f32) -> Job {
+        Job { preview: true, ..speech(seconds) }
+    }
+
+    #[test]
+    fn only_the_newest_preview_is_kept_and_none_after_a_final() {
+        let kinds = |jobs: Vec<Job>| worth_doing(jobs).iter().map(|j| (j.preview, j.recording.samples.len())).collect::<Vec<_>>();
+        // Three previews waiting: only the newest (the longest recording) is worth doing.
+        assert_eq!(kinds(vec![preview_job(1.0), preview_job(2.0), preview_job(3.0)]), vec![(true, 48_000)]);
+        // A finished recording is waiting: previews before it are dropped.
+        assert_eq!(kinds(vec![preview_job(1.0), speech(1.5)]), vec![(false, 24_000)]);
+        // Finished recordings are all kept, in order.
+        assert_eq!(kinds(vec![speech(1.0), preview_job(2.0), speech(1.5)]), vec![(false, 16_000), (false, 24_000)]);
+    }
+
+    #[test]
+    fn previews_are_never_typed() {
+        let out = run(Fake { calls: 0, fail_on: None }, vec![preview_job(1.0)]);
+        assert_eq!(out, vec![Outcome::Preview("clip 1".into())]);
     }
 
     #[test]

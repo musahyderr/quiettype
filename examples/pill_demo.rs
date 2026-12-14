@@ -19,6 +19,7 @@ use wry::WebContext;
 enum Step {
     Status(Status),
     Level(f32),
+    Partial(String),
     Typed(&'static str),
     Problem(&'static str),
     Done,
@@ -49,6 +50,11 @@ fn main() -> anyhow::Result<()> {
             // A pretend voice: syllables rising and falling.
             let v = ((i as f32 * 0.7).sin() * (i as f32 * 0.23).sin()).abs();
             send(Step::Level(v));
+            if i % 12 == 11 {
+                // A preview about every 0.6 s, a few more words each time.
+                let said = ["Hello", "from", "mello.", "This", "sentence", "was", "typed", "where", "your", "cursor", "was."];
+                send(Step::Partial(said[..((i + 1) / 12 * 2).min(said.len())].join(" ")));
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
         send(Step::Status(Status::Working));
@@ -87,6 +93,7 @@ fn main() -> anyhow::Result<()> {
                         p.show_status(s)
                     }
                     Step::Level(v) => p.show_level(v),
+                    Step::Partial(t) => p.show_partial(&t),
                     Step::Typed(t) => {
                         println!("  typed");
                         p.show_typed(t)

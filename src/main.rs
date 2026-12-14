@@ -78,6 +78,12 @@ fn main() -> anyhow::Result<()> {
     let worker_notify = notify.clone();
     let worker_paused = paused.clone();
     let _worker = pipeline::run_worker(job_rx, engine, move |outcome| {
+        if let Outcome::Preview(text) = &outcome {
+            if !text.is_empty() {
+                worker_notify(AppEvent::Partial(text.clone()));
+            }
+            return; // still recording: the status stays "listening"
+        }
         match outcome {
             Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name } => {
                 match typing::type_text(&text) {
@@ -102,11 +108,15 @@ fn main() -> anyhow::Result<()> {
                     println!("  (couldn't save it to history: {e:#})");
                 }
             }
-            Outcome::Skipped(why) => println!("  skipped: {why}"),
+            Outcome::Skipped(why) => {
+                println!("  skipped: {why}");
+                worker_notify(AppEvent::Problem(skipped_message(why).to_string()));
+            }
             Outcome::Failed(e) => {
                 println!("  failed: {e}");
                 worker_notify(AppEvent::Problem(format!("That didn't work: {e}")));
             }
+            Outcome::Preview(_) => {}
         }
         let after = if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle };
         worker_notify(AppEvent::Status(after));
@@ -115,7 +125,7 @@ fn main() -> anyhow::Result<()> {
     // Your word list (`mello --words`), read again each time you let go of the key.
     let words_file = mello::words::path();
     let word_count = mello::words::load(&words_file).words.len();
-    if word_count > 0 {
+    if word_count > 0 && mello::control::WORD_LIST_ON {
         println!("Your word list has {word_count} words.");
     }
 
@@ -163,6 +173,11 @@ fn main() -> anyhow::Result<()> {
                     p.show_level(level);
                 }
             }
+            Event::UserEvent(AppEvent::Partial(text)) => {
+                if let Some(p) = &pill {
+                    p.show_partial(&text);
+                }
+            }
             Event::UserEvent(AppEvent::Typed(text)) => {
                 if let Some(p) = &pill {
                     p.show_typed(&text);
@@ -194,4 +209,13 @@ fn main() -> anyhow::Result<()> {
             _ => {}
         }
     })
+}
+
+/// What the pill says when a recording gave nothing to type.
+fn skipped_message(why: &str) -> &'static str {
+    match why {
+        "too short" => "I didn't hear speech. Hold Right Ctrl while you speak, a little closer to the mic.",
+        "silent" => "Heard nothing: check that your microphone isn't muted.",
+        _ => "I didn't catch any words. Try again.",
+    }
 }

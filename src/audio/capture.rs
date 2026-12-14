@@ -64,6 +64,8 @@ impl Recorder {
     pub fn open_default() -> anyhow::Result<Recorder> {
         let host = cpal::default_host();
         let device = pick_input(host.default_input_device())?;
+        let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "(no name)".into());
+        println!("Microphone: {name}");
         Self::open(device)
     }
 
@@ -115,6 +117,15 @@ impl Recorder {
         // The last ~50 ms of sound.
         let n = (self.sample_rate as usize * self.channels as usize / 20).max(1);
         loudness(&buffer[buffer.len().saturating_sub(n)..])
+    }
+
+    /// A copy of the last `max_secs` seconds recorded so far, while recording carries on.
+    /// For the live preview in the pill.
+    pub fn snapshot(&self, max_secs: f32) -> Recording {
+        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let keep = (max_secs * self.sample_rate as f32) as usize * self.channels as usize;
+        let samples = buffer[buffer.len().saturating_sub(keep)..].to_vec();
+        Recording { samples, sample_rate: self.sample_rate, channels: self.channels }
     }
 
     /// Stops saving and hands over everything recorded since `start()`.

@@ -67,10 +67,46 @@ pub fn trim_silence(samples: &[f32], rate: u32, threshold_rms: f32) -> Vec<f32> 
     samples[start.saturating_sub(pad)..(end + pad).min(samples.len())].to_vec()
 }
 
-/// The whole of block 3: mono → 16 kHz → trim. `None` means "too short to bother the model".
+/// Quiet recordings are made louder until their loudest moment reaches this.
+const TARGET_PEAK: f32 = 0.5;
+/// ...but never by more than this.
+const MAX_GAIN: f32 = 30.0;
+/// Only turn up a recording whose loudest moment stands this far above the room's
+/// background noise: a voice does, an empty room's hiss doesn't.
+const STANDS_OUT: f32 = 8.0;
+
+/// Automatic volume: a quiet microphone (Windows' level set low, or speaking from a
+/// distance) is turned up so its loudest moment reaches `TARGET_PEAK`. Loud recordings, and
+/// recordings of nothing but hiss, are left alone.
+pub fn boost(samples: &mut [f32], rate: u32) {
+    let peak = samples.iter().fold(0f32, |m, s| m.max(s.abs()));
+    if peak <= 0.0 || peak >= TARGET_PEAK || peak < noise_floor(samples, rate) * STANDS_OUT {
+        return;
+    }
+    let gain = (TARGET_PEAK / peak).min(MAX_GAIN);
+    samples.iter_mut().for_each(|s| *s *= gain);
+}
+
+/// How loud the room is when nobody speaks: the quietest fifth of the 20 ms slices.
+fn noise_floor(samples: &[f32], rate: u32) -> f32 {
+    let frame = ((rate as f32 * FRAME_SECS) as usize).max(1);
+    let mut levels: Vec<f32> = samples
+        .chunks(frame)
+        .map(|c| (c.iter().map(|s| s * s).sum::<f32>() / c.len() as f32).sqrt())
+        .collect();
+    if levels.is_empty() {
+        return 0.0;
+    }
+    levels.sort_by(f32::total_cmp);
+    levels[levels.len() / 5]
+}
+
+/// The whole of block 3: mono → 16 kHz → louder if quiet → trim.
+/// `None` means "too short to bother the model".
 pub fn prepare(rec: &Recording) -> anyhow::Result<Option<Vec<f32>>> {
     let mono = to_mono(&rec.samples, rec.channels);
-    let at_16k = resample(&mono, rec.sample_rate, TARGET_RATE)?;
+    let mut at_16k = resample(&mono, rec.sample_rate, TARGET_RATE)?;
+    boost(&mut at_16k, TARGET_RATE);
     // Measure the speech itself, before padding: a single click must not count as 0.3 s.
     let Some((start, end)) = speech_span(&at_16k, TARGET_RATE, DEFAULT_SILENCE_RMS) else {
         return Ok(None);
@@ -84,6 +120,49 @@ pub fn prepare(rec: &Recording) -> anyhow::Result<Option<Vec<f32>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One second of a 200 Hz "voice" at `loud`, between half-seconds of hiss at `hiss`.
+    fn quiet_voice(loud: f32, hiss: f32) -> Recording {
+        let mut samples = Vec::new();
+        for i in 0..32_000 {
+            let t = i as f32 / 16_000.0;
+            let noise = hiss * ((i * 7919 % 101) as f32 / 50.0 - 1.0);
+            let voice = if (0.5..1.5).contains(&t) { loud * (t * 200.0 * std::f32::consts::TAU).sin() } else { 0.0 };
+            samples.push(voice + noise);
+        }
+        Recording { samples, sample_rate: 16_000, channels: 1 }
+    }
+
+    #[test]
+    fn a_quiet_microphone_is_still_heard() {
+        // Like a laptop mic set low in Windows: speech peaking at only 0.03.
+        let out = prepare(&quiet_voice(0.03, 0.001)).unwrap().expect("quiet speech must not be skipped");
+        let peak = out.iter().fold(0f32, |m, s| m.max(s.abs()));
+        assert!((0.4..=0.55).contains(&peak), "turned up to about 0.5, got {peak}");
+    }
+
+    #[test]
+    fn a_silent_room_is_not_turned_into_speech() {
+        // Holding the key and saying nothing: only the room's hiss.
+        assert_eq!(prepare(&quiet_voice(0.0, 0.003)).unwrap(), None);
+    }
+
+    #[test]
+    fn loud_recordings_are_left_alone() {
+        let mut loud = quiet_voice(0.8, 0.001).samples;
+        let before = loud.clone();
+        boost(&mut loud, 16_000);
+        assert_eq!(loud, before);
+    }
+
+    #[test]
+    fn boost_is_capped() {
+        // A very faint voice: 0.005 would need 100x; it gets 30x at most.
+        let mut faint = quiet_voice(0.005, 0.0001).samples;
+        boost(&mut faint, 16_000);
+        let peak = faint.iter().fold(0f32, |m, s| m.max(s.abs()));
+        assert!((0.14..0.16).contains(&peak), "{peak}");
+    }
 
     #[test]
     fn stereo_to_mono_averages() {

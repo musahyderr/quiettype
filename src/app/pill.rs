@@ -79,6 +79,10 @@ impl Pill {
         self.run(&format!("pill.level({:.3})", level.clamp(0.0, 1.0)));
     }
 
+    pub fn show_partial(&self, text: &str) {
+        self.run(&format!("pill.partial({})", js_string(text)));
+    }
+
     pub fn show_typed(&self, text: &str) {
         self.run(&format!("pill.typed({})", js_string(text)));
     }
@@ -153,7 +157,7 @@ mod tests {
 
     #[test]
     fn the_page_offers_every_call_rust_makes() {
-        for call in ["listen()", "level(v)", "work()", "typed(t)", "problem(t)", "idle()"] {
+        for call in ["listen()", "level(v)", "partial(t)", "work()", "typed(t)", "problem(t)", "idle()"] {
             assert!(PAGE.contains(call), "ui/pill.html is missing pill.{call}");
         }
     }
