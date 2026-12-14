@@ -3,6 +3,8 @@
 
 /// Right Ctrl's Windows "virtual key" number. Any other key can be used instead later.
 pub const VK_RCONTROL: u32 = 0xA3;
+/// Escape: cancels a dictation (mello only listens; the key still reaches your app).
+const VK_ESCAPE: u32 = 0x1B;
 
 // The four Windows messages a keyboard hook can see.
 const WM_KEYDOWN: u32 = 0x100;
@@ -15,6 +17,8 @@ const WM_SYSKEYUP: u32 = 0x105;
 pub enum KeyEvent {
     Down,
     Up,
+    /// Escape was pressed (whatever mello is doing; the control thread decides if it matters).
+    Escape,
 }
 
 /// Turns the raw stream of keyboard messages into clean Down/Up events for one key.
@@ -34,7 +38,13 @@ impl KeyState {
     /// Feeds one keyboard message in. Returns an event only when something changed.
     /// `injected` is true when a program, not a person, sent the key.
     pub fn on(&mut self, vk: u32, msg: u32, injected: bool) -> Option<KeyEvent> {
-        if vk != self.talk_key || injected {
+        if injected {
+            return None;
+        }
+        if vk == VK_ESCAPE && vk != self.talk_key {
+            return matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN).then_some(KeyEvent::Escape);
+        }
+        if vk != self.talk_key {
             return None;
         }
         match msg {
@@ -142,6 +152,14 @@ mod tests {
         let mut k = KeyState::new(VK_RCONTROL);
         assert_eq!(k.on(0xA2, WM_KEYDOWN, false), None); // Left Ctrl
         assert_eq!(k.on(0xA3, WM_KEYDOWN, true), None); // sent by a program, not a person
+    }
+
+    #[test]
+    fn escape_is_noticed_once_per_press() {
+        let mut k = KeyState::new(VK_RCONTROL);
+        assert_eq!(k.on(VK_ESCAPE, WM_KEYDOWN, false), Some(KeyEvent::Escape));
+        assert_eq!(k.on(VK_ESCAPE, WM_KEYUP, false), None);
+        assert_eq!(k.on(VK_ESCAPE, WM_KEYDOWN, true), None, "a program's Escape doesn't count");
     }
 
     #[test]

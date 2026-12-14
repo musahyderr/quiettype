@@ -42,6 +42,7 @@ fn main() -> anyhow::Result<()> {
                 recorder.start();
                 println!("Recording...");
             }
+            KeyEvent::Escape => {}
             KeyEvent::Up => {
                 let rec = recorder.stop();
                 save_wav(&rec, &wav_path)?;

@@ -478,6 +478,7 @@
       }, 600);
     },
     problem(t) { finish(t, true); },
+    cancel() { if (S.mode !== "hidden" && S.mode !== "out") { S.calm = false; S.live = false; leave(); } },
     idle() { if (!S.finishing && S.mode !== "open" && S.mode !== "hidden" && S.mode !== "out") leave(); },
   };
 

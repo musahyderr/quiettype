@@ -18,6 +18,7 @@ fn main() -> anyhow::Result<()> {
                 pressed_at = Instant::now();
                 println!("Right Ctrl down");
             }
+            KeyEvent::Escape => println!("Escape"),
             KeyEvent::Up => println!("Right Ctrl up   (held {} ms)", pressed_at.elapsed().as_millis()),
         }
     }

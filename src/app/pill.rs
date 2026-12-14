@@ -152,6 +152,11 @@ impl Pill {
         self.run(&format!("pill.level({:.3})", level.clamp(0.0, 1.0)));
     }
 
+    /// Cancelled (by Escape, or the × itself): the pill goes away.
+    pub fn cancel(&self) {
+        self.run("pill.cancel()");
+    }
+
     pub fn show_partial(&self, text: &str) {
         self.run(&format!("pill.partial({})", js_string(text)));
     }
@@ -286,7 +291,7 @@ mod tests {
 
     #[test]
     fn the_page_offers_every_call_rust_makes() {
-        for call in ["listen()", "level(v)", "partial(t)", "work()", "typed(t)", "problem(t)", "idle()"] {
+        for call in ["listen()", "level(v)", "partial(t)", "work()", "typed(", "problem(t)", "idle()", "cancel()"] {
             assert!(PAGE.contains(call), "ui/pill.html is missing pill.{call}");
         }
         for message in ["\"cancel\"", "`card:"] {

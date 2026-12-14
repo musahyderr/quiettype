@@ -1,7 +1,7 @@
 //! Block 2: the microphone. Records while the talk key is held.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 
 use anyhow::Context;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -104,9 +104,14 @@ impl Recorder {
         self.failed.load(Ordering::SeqCst)
     }
 
-    /// Starts saving sound (throws away anything from before).
+    /// Starts saving sound (throws away anything from before). Room for a minute of sound
+    /// is set aside now, so the buffer doesn't have to grow (copying itself while the
+    /// microphone waits) in the middle of a dictation.
     pub fn start(&mut self) {
-        self.buffer.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        buffer.clear();
+        buffer.reserve(self.sample_rate as usize * self.channels as usize * 60);
+        drop(buffer);
         self.recording.store(true, Ordering::SeqCst);
     }
 
@@ -215,12 +220,26 @@ where
 {
     let buffer = Arc::clone(buffer);
     let recording = Arc::clone(recording);
+    // The microphone's thread must never wait: if Windows' audio thread is held up, sound is
+    // lost ("buffer overrun"). So if mello is busy reading the buffer (a preview copying it),
+    // this batch waits here and joins the next one, about 10 ms later.
+    let mut waiting: Vec<f32> = Vec::with_capacity(config.sample_rate as usize * config.channels as usize);
     let stream = device.build_input_stream(
-        config.clone(),
+        *config,
         move |data: &[T], _info: &cpal::InputCallbackInfo| {
-            if recording.load(Ordering::Relaxed) {
-                let mut buf = buffer.lock().unwrap_or_else(|e| e.into_inner());
-                buf.extend(data.iter().map(|s| s.to_sample::<f32>()));
+            if !recording.load(Ordering::Relaxed) {
+                waiting.clear();
+                return;
+            }
+            waiting.extend(data.iter().map(|s| s.to_sample::<f32>()));
+            let buf = match buffer.try_lock() {
+                Ok(buf) => Some(buf),
+                Err(TryLockError::Poisoned(p)) => Some(p.into_inner()),
+                Err(TryLockError::WouldBlock) => None,
+            };
+            if let Some(mut buf) = buf {
+                buf.extend_from_slice(&waiting);
+                waiting.clear();
             }
         },
         error_reporter(Arc::clone(failed)),

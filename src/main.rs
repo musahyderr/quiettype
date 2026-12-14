@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use anyhow::Context;
 use mello::app::pill::Pill;
+use mello::app::sound::{self, Cue};
 use mello::app::tray::Tray;
 use mello::app::{AppEvent, MenuChoice, Notify, Status};
 use mello::control::Control;
@@ -79,9 +80,18 @@ fn main() -> anyhow::Result<()> {
     let worker_paused = paused.clone();
     let cancelled = Arc::new(AtomicBool::new(false));
     let worker_cancelled = cancelled.clone();
+    let finishing = Arc::new(AtomicBool::new(false));
+    let worker_finishing = finishing.clone();
+    // Start/stop sounds: on unless you switched them off in the tray (remembered).
+    let settings = db::open(&paths::db_path())?;
+    let sounds_on = repo::get_setting(&settings, sound::SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
+    sound::set_on(sounds_on);
     let _worker = pipeline::run_worker(job_rx, engine, move |outcome| {
+        if !matches!(outcome, Outcome::Preview(_)) {
+            worker_finishing.store(false, Ordering::Relaxed);
+        }
         if worker_cancelled.load(Ordering::Relaxed) {
-            // You clicked the ×: nothing is typed or saved.
+            // You clicked the × or pressed Escape: nothing is typed or saved.
             if !matches!(outcome, Outcome::Preview(_)) {
                 println!("  cancelled: nothing typed");
                 let after = if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle };
@@ -144,7 +154,7 @@ fn main() -> anyhow::Result<()> {
     let (key_tx, key_rx) = mpsc::channel();
     let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, key_tx)
         .context("Couldn't listen for Right Ctrl")?;
-    let control = Control { keys: key_rx, jobs: job_tx, words_file, paused: paused.clone(), cancelled: cancelled.clone(), notify: notify.clone() };
+    let control = Control { keys: key_rx, jobs: job_tx, words_file, paused: paused.clone(), cancelled: cancelled.clone(), finishing, notify: notify.clone() };
     std::thread::Builder::new().name("control".into()).spawn(move || control.run())?;
     println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Quit from the tray icon by the clock.)");
 
@@ -162,7 +172,7 @@ fn main() -> anyhow::Result<()> {
         *control_flow = ControlFlow::Wait; // sleep until the next event
         match event {
             Event::NewEvents(StartCause::Init) => {
-                match Tray::new() {
+                match Tray::new(sound::is_on()) {
                     Ok(t) => tray = Some(t),
                     Err(e) => println!("Couldn't show the tray icon: {e:#}"),
                 }
@@ -196,8 +206,13 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Cancel) => {
-                println!("  × clicked");
-                cancelled.store(true, Ordering::Relaxed);
+                if !cancelled.swap(true, Ordering::Relaxed) {
+                    println!("  cancelled");
+                    sound::play(Cue::Cancel);
+                }
+                if let Some(p) = &pill {
+                    p.cancel();
+                }
             }
             Event::UserEvent(AppEvent::Problem(text)) => {
                 if let Some(p) = &pill {
@@ -215,6 +230,12 @@ fn main() -> anyhow::Result<()> {
                 if let Some(t) = &tray {
                     t.show(if now_paused { Status::Paused } else { Status::Idle });
                 }
+            }
+            Event::UserEvent(AppEvent::Menu(MenuChoice::Sounds)) => {
+                let on = !sound::is_on();
+                sound::set_on(on);
+                let _ = repo::set_setting(&settings, sound::SETTING, &serde_json::Value::Bool(on));
+                println!("Sounds {}.", if on { "on" } else { "off" });
             }
             Event::UserEvent(AppEvent::Menu(MenuChoice::Quit)) => {
                 tray = None; // removes the icon from the tray before leaving

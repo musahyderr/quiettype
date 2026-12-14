@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use crate::app::sound::{self, Cue};
 use crate::app::{AppEvent, Notify, Status};
 use crate::audio::capture::{Recorder, needs_reopen};
 use crate::audio::mute::default_mic_muted;
@@ -27,10 +28,10 @@ const PREVIEW_EVERY: Duration = Duration::from_millis(1000);
 /// Once this much speech is waiting, look for a pause to cut a finished piece off at
 /// (see `audio::pieces`). Pieces are transcribed while you speak, so letting go leaves only
 /// the last few seconds to do: a 45-second dictation took 5.4 s to finish without them.
-const PIECE_AFTER_SECS: f32 = 6.0;
+const PIECE_AFTER_SECS: f32 = 5.0;
 /// A preview transcribes what isn't in a piece yet, but at most this much of its end, so a
 /// preview stays quick (a preview still running when you let go delays your text).
-const PREVIEW_MAX_SECS: f32 = 6.0;
+const PREVIEW_MAX_SECS: f32 = 4.0;
 
 /// What the control thread needs.
 pub struct Control {
@@ -39,8 +40,10 @@ pub struct Control {
     pub words_file: PathBuf,
     /// Set from the tray menu: while true, the key does nothing.
     pub paused: Arc<AtomicBool>,
-    /// Set by the pill's ×; cleared when you next press the key.
+    /// Set by the pill's × (or Escape); cleared when you next press the key.
     pub cancelled: Arc<AtomicBool>,
+    /// True from letting go of the key until the text is typed (so Escape knows it matters).
+    pub finishing: Arc<AtomicBool>,
     pub notify: Notify,
 }
 
@@ -102,6 +105,13 @@ impl Control {
                 }
             };
             match event {
+                KeyEvent::Escape => {
+                    // Escape cancels like the pill's ×, but only while there is something to
+                    // cancel; otherwise it is just your app's Escape.
+                    if recording_now || self.finishing.load(Ordering::Relaxed) {
+                        (self.notify)(AppEvent::Cancel);
+                    }
+                }
                 KeyEvent::Down => {
                     if self.paused.load(Ordering::Relaxed) {
                         continue;
@@ -119,7 +129,14 @@ impl Control {
                         rec.start();
                         recording_now = true;
                         session += 1;
-                        done_upto = 0;
+                        sound::play(Cue::Start);
+                        // Skip the start sound, so the microphone never hears it.
+                        done_upto = if sound::is_on() {
+                            let ch = rec.channels() as usize;
+                            (sound::START_SOUND_SECS * rec.sample_rate() as f32) as usize * ch
+                        } else {
+                            0
+                        };
                         last_preview = Instant::now();
                         (self.notify)(AppEvent::Status(Status::Listening));
                         println!("Listening...");
@@ -132,6 +149,7 @@ impl Control {
                     }
                     let Some(rec) = recorder.as_mut() else { continue };
                     let recording = rec.stop();
+                    sound::play(Cue::Stop);
                     if needs_reopen(&recording, pressed_at.elapsed(), rec.failed()) {
                         // Nothing usable arrived: muted, unplugged, or a dead stream. Say which, and reopen.
                         drop(recorder.take()); // close the old stream before opening a new one
@@ -141,6 +159,7 @@ impl Control {
                         continue;
                     }
                     (self.notify)(AppEvent::Status(Status::Working));
+                    self.finishing.store(true, Ordering::Relaxed);
                     let spoken_secs = recording.seconds();
                     let ch = recording.channels.max(1) as usize;
                     let start = (done_upto / ch * ch).min(recording.samples.len());

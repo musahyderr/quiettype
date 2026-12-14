@@ -3,6 +3,7 @@
 //! sending an `AppEvent`.
 
 pub mod pill;
+pub mod sound;
 pub mod tray;
 
 use std::sync::Arc;
@@ -42,7 +43,8 @@ pub enum AppEvent {
     Typed(String),
     /// What you've said so far, while you're still speaking.
     Partial(String),
-    /// You clicked the pill's ×: drop the recording or the result that's on its way.
+    /// You clicked the pill's × or pressed Escape: drop the recording or the result that's
+    /// on its way.
     Cancel,
     /// Something you should know about ("your microphone is muted").
     Problem(String),
@@ -55,6 +57,8 @@ pub enum AppEvent {
 pub enum MenuChoice {
     Open,
     PauseOrResume,
+    /// Turn the start/stop sounds on or off.
+    Sounds,
     Quit,
 }
 

@@ -85,6 +85,7 @@ fn main() -> anyhow::Result<()> {
     for event in rx {
         match event {
             KeyEvent::Down => recorder.start(),
+            KeyEvent::Escape => {}
             KeyEvent::Up => compare(&mut engines, &recorder.stop())?,
         }
     }

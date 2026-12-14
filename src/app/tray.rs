@@ -2,7 +2,7 @@
 //!
 //! The icons are drawn here in code (a soft-edged dot), so there are no image files to ship.
 
-use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use super::{MenuChoice, Status};
@@ -10,6 +10,7 @@ use super::{MenuChoice, Status};
 /// Ids for the menu items, so a click can be matched to a `MenuChoice`.
 const OPEN: &str = "open";
 const PAUSE: &str = "pause";
+const SOUNDS: &str = "sounds";
 const QUIT: &str = "quit";
 
 pub struct Tray {
@@ -19,12 +20,15 @@ pub struct Tray {
 
 impl Tray {
     /// Creates the tray icon. Must run on the thread with the window event loop.
-    pub fn new() -> anyhow::Result<Self> {
+    /// `sounds_on` ticks the Sounds item.
+    pub fn new(sounds_on: bool) -> anyhow::Result<Self> {
         let menu = Menu::new();
         let open = MenuItem::with_id(OPEN, "Open mello", true, None);
         let pause_item = MenuItem::with_id(PAUSE, "Pause", true, None);
+        // A tick box: muda flips the tick itself when clicked.
+        let sounds = CheckMenuItem::with_id(SOUNDS, "Sounds", true, sounds_on, None);
         let quit = MenuItem::with_id(QUIT, "Quit mello", true, None);
-        menu.append_items(&[&open, &pause_item, &PredefinedMenuItem::separator(), &quit])?;
+        menu.append_items(&[&open, &pause_item, &sounds, &PredefinedMenuItem::separator(), &quit])?;
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip(Status::Idle.describe())
@@ -46,6 +50,7 @@ pub fn choice_for(id: &MenuId) -> Option<MenuChoice> {
     match id.0.as_str() {
         OPEN => Some(MenuChoice::Open),
         PAUSE => Some(MenuChoice::PauseOrResume),
+        SOUNDS => Some(MenuChoice::Sounds),
         QUIT => Some(MenuChoice::Quit),
         _ => None,
     }
@@ -103,6 +108,7 @@ mod tests {
     fn menu_ids_map_to_choices() {
         assert_eq!(choice_for(&MenuId::new(OPEN)), Some(MenuChoice::Open));
         assert_eq!(choice_for(&MenuId::new(PAUSE)), Some(MenuChoice::PauseOrResume));
+        assert_eq!(choice_for(&MenuId::new(SOUNDS)), Some(MenuChoice::Sounds));
         assert_eq!(choice_for(&MenuId::new(QUIT)), Some(MenuChoice::Quit));
         assert_eq!(choice_for(&MenuId::new("other")), None);
     }
