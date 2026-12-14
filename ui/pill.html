@@ -38,7 +38,7 @@
 
   /* It starts as a round 40 x 40 drop and morphs into the card as words come. */
   .card { position: relative; isolation: isolate; width: 40px; height: 40px; border-radius: 999px; box-shadow: none;
-    transition: width 560ms var(--ease), height 420ms var(--ease), border-radius 560ms var(--ease), box-shadow 360ms ease 80ms; }
+    transition: width 720ms var(--ease), height 620ms var(--ease), border-radius 720ms var(--ease), box-shadow 450ms ease 100ms; }
   .card.open { width: 300px; border-radius: 20px; }
   .card.working { width: 180px; }
   .card.glass { box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32); }
@@ -50,7 +50,7 @@
       linear-gradient(180deg, rgba(66, 68, 76, 0.95) 0%, rgba(44, 45, 51, 0.95) 55%, rgba(34, 35, 40, 0.96) 100%);
     background-size: 120px 120px, auto;
     box-shadow: inset 0 -10px 18px rgba(0, 0, 0, 0.18);
-    transition: opacity 360ms ease 80ms; }
+    transition: opacity 450ms ease 100ms; }
   .card.glass::before { opacity: 1; }
 
   /* The living layer: reaches 30px past the card so the drop is never cut off. */
@@ -74,7 +74,7 @@
   .cap p { margin: 0; }
 
   /* Each word types itself in: a soft-edged reveal sweeping left to right. */
-  .ow { display: inline-block; white-space: pre; transition: color 380ms ease;
+  .ow { display: inline-block; white-space: pre; transition: color 650ms ease;
     -webkit-mask-image: linear-gradient(90deg, #000 40%, transparent 60%); mask-image: linear-gradient(90deg, #000 40%, transparent 60%);
     -webkit-mask-size: 260% 100%; mask-size: 260% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
     -webkit-mask-position: 0 0; mask-position: 0 0;
@@ -91,7 +91,7 @@
     font: 400 12px var(--ui); opacity: 0; transition: opacity 220ms ease 160ms; }
   .card.working .label { opacity: 1; }
   .label span { background: linear-gradient(90deg, #8d9099 0%, #f4f4f6 45%, #8d9099 60%) 0 0 / 220% 100%;
-    -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.4s linear infinite; }
+    -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.6s ease-in-out infinite; }
   @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -100% 0; } }
 
   @media (prefers-reduced-motion: reduce) { .ow { animation: none; } }
@@ -124,7 +124,7 @@
   // Seven overlapping lobes: horizontal offset, colour slot, drift speed, phase.
   const LOBES = [[-0.36,0,0.31,0],[-0.22,1,0.43,1.7],[-0.08,2,0.37,3.1],[0.06,3,0.29,4.4],[0.2,4,0.47,2.2],[0.34,5,0.35,5.3],[0,1.5,0.52,0.9]];
 
-  const ROW_H = 40, BLEED = 30, FLARE_MS = 900, LAYER_SCALE = 0.5;
+  const ROW_H = 40, BLEED = 30, FLARE_MS = 1300, RIPPLE_MS = 1000, LAYER_SCALE = 0.5;
 
   // TV-static grain: light and dark specks, made once and shifted every frame.
   function makeGrain(size = 160) {
@@ -280,7 +280,8 @@
   }
 
   // ---- Words that type themselves in (timed per word, longer words a little longer) ----
-  const CHAR_MS = 34, MIN_MS = 140, MAX_MS = 480, MAX_LAG_MS = 650;
+  // Calmer than Quiet Type's pace, which felt rushed in mello.
+  const CHAR_MS = 58, MIN_MS = 230, MAX_MS = 700, MAX_LAG_MS = 1200;
   let queueEnd = 0;
   // `list` is [word, "committed" | "tentative"]. Words are kept by position: a guessed
   // word that changes is swapped in place; only new words type in.
@@ -363,10 +364,17 @@
   let glowX = -1, wordCount = 0, leaveAt = 0, hop = 0, kick = 0, lastFrame = 0;
   let drops = [], flares = [], bandShown = [];
 
+  // Motion is measured in time, not frames, so it stays smooth and the same speed
+  // whatever the screen's refresh rate or a busy moment. `per(k)` turns "k of the way
+  // each 1/30 s" into the right amount for this frame.
+  let dt = 1, slow = 0;
+  const per = (k) => 1 - Math.pow(1 - k, dt);
+  const decay = (k) => Math.pow(k, dt);
+
   function frame(now) {
     requestAnimationFrame(frame);
-    if (S.mode === "hidden") { bx = -1; glowX = -1; openK = 0; shown = 0; leaveAt = 0; return; }
-    if (now - lastFrame < 31) return;
+    if (S.mode === "hidden") { bx = -1; glowX = -1; openK = 0; shown = 0; leaveAt = 0; lastFrame = 0; return; }
+    dt = lastFrame ? clamp((now - lastFrame) / 33.3, 0.1, 3) : 1;
     lastFrame = now;
     const w = cv.clientWidth - 2 * BLEED, h = cv.clientHeight - 2 * BLEED;
     const dpr = window.devicePixelRatio || 1;
@@ -375,7 +383,9 @@
     if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
     g.setTransform(dpr, 0, 0, dpr, BLEED * dpr, BLEED * dpr);
     g.clearRect(-BLEED, -BLEED, w + 2 * BLEED, h + 2 * BLEED);
-    const t = reduce ? 0 : now / 1000;
+    // Everything drifts at 70% of real time: unhurried.
+    slow += reduce ? 0 : (dt * 33.3 / 1000) * 0.7;
+    const t = slow;
     const isOpen = S.mode === "open";
     const radius = Math.min(h / 2, w / 2, isOpen ? 20 : h / 2);
     g.save();
@@ -384,14 +394,14 @@
     // The voice: one level, spread into seven "pitches" that dance separately.
     const target = S.calm || S.mode === "out" ? 0 : S.voice;
     const bands = LOBES.map((_, i) => target * (0.55 + 0.45 * Math.sin(t * (1.3 + i * 0.37) + i * 1.9)));
-    bandShown = bands.map((v, i) => { const p = bandShown[i] || 0; return p + (v - p) * (v > p ? 0.55 : 0.19); });
-    if (target - shown > 0.18) boom = Math.min(1, boom + (target - shown) * 1.6);
-    boom *= 0.81;
-    shown += (target - shown) * (target > shown ? 0.48 : 0.13);
+    bandShown = bands.map((v, i) => { const p = bandShown[i] || 0; return p + (v - p) * per(v > p ? 0.3 : 0.12); });
+    if (target - shown > 0.25) boom = Math.min(1, boom + (target - shown) * 1.1 * Math.min(1, dt));
+    boom *= decay(0.86);
+    shown += (target - shown) * per(target > shown ? 0.28 : 0.1);
     if (S.leaving && !leaveAt) leaveAt = now;
     if (!S.leaving) leaveAt = 0;
-    const fade = leaveAt ? 1 - out((now - leaveAt) / 280) : 1;
-    hop *= 0.74; kick *= 0.85;
+    const fade = leaveAt ? 1 - out((now - leaveAt) / 400) : 1;
+    hop *= decay(0.82); kick *= decay(0.9);
     flares = flares.filter((f) => now - f.at < FLARE_MS);
     const rowCy = h - Math.min(h, ROW_H) / 2;
     const glowRise = isOpen ? Math.min(h * 0.4, 46) : h * 0.62;
@@ -420,31 +430,37 @@
     wordCount = active + 1;
 
     // 0 = the round starting drop, 1 = the full card.
-    openK = lerp(openK, isOpen || S.calm ? 1 : 0, 0.22);
+    openK = lerp(openK, isOpen || S.calm ? 1 : 0, per(0.12));
     const tx = endX >= 0 ? endX + 11 : S.mode === "working" ? 21 : w / 2;
     const ty = endX >= 0 ? endY : rowCy - (isOpen || S.calm ? 0 : 2);
     if (bx < 0) { bx = tx; by = ty; }
-    // A spring: a little bouncy, snapping forward so it never covers the newest word.
-    vx = (vx + (tx - bx) * (tx > bx ? 0.42 : 0.24)) * 0.6;
-    vy = (vy + (ty - by) * 0.32) * 0.58;
-    bx += vx; by += vy;
-    glowX = glowX < 0 ? bx : lerp(glowX, bx, 0.11);
+    // A soft spring, stepped in small fixed slices so it is the same at any frame rate.
+    // Nearly critically damped: it glides to its place in about a quarter second with
+    // only a hint of overshoot, instead of bouncing.
+    for (let left = dt * 2; left > 0; left -= 1) {
+      const f = Math.min(1, left);
+      vx = (vx + (tx - bx) * (tx > bx ? 0.09 : 0.06) * f) * Math.pow(0.56, f);
+      vy = (vy + (ty - by) * 0.07 * f) * Math.pow(0.56, f);
+      bx += vx * f; by += vy * f;
+    }
+    glowX = glowX < 0 ? bx : lerp(glowX, bx, per(0.07));
     // At the start the rainbow lives inside the drop; as the card opens it pours out.
     if (openK > 0.03) drawAurora(g, layer, grain, w, h, dpr, glowX, glowRise * openK, shown, bandShown, boom, t, flares, now);
-    drops = drops.filter((d) => now - d.at < 700);
+    drops = drops.filter((d) => now - d.at < RIPPLE_MS);
     for (const d of drops) {
-      const k = (now - d.at) / 700;
+      const k = (now - d.at) / RIPPLE_MS;
       g.strokeStyle = `rgba(236,236,238,${(1 - k) * 0.55})`; g.lineWidth = 1;
-      g.beginPath(); g.arc(d.x, d.y, 4 + out(k) * 15, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.arc(d.x, d.y, 4 + out(k) * 11, 0, Math.PI * 2); g.stroke();
     }
     // The mercury is free: lift the card clip so it can swell past the edge.
     g.restore();
 
-    const breath = reduce ? 1 : 1 + 0.045 * Math.sin(t * 2.2) + (S.calm ? 0.08 * Math.sin(t * 5) : 0);
-    const startR = Math.min(h, ROW_H) * 0.5;
-    const r = (lerp(startR, isOpen ? 6.5 : 8, openK) + shown * 2.6 + kick * 1.2) * breath;
-    const prism = 1 - openK, stretch = clamp(vx / 9, -1, 1);
-    if (Math.abs(vx) > 1.2 && r * fade > 0.5) {
+    const breath = reduce ? 1 : 1 + 0.04 * Math.sin(t * 2.2) + (S.calm ? 0.07 * Math.sin(t * 3) : 0);
+    // The starting drop is a modest 24 px, not the full 40 px row.
+    const startR = 12;
+    const r = (lerp(startR, isOpen ? 6 : 7.5, openK) + shown * 1.8 + kick * 0.8) * breath;
+    const prism = 1 - openK, stretch = clamp(vx / 7, -0.7, 0.7);
+    if (Math.abs(vx) > 1.6 && r * fade > 0.5) {
       // A faint liquid tail when it moves quickly.
       for (let i = 1; i <= 3; i++) {
         g.globalAlpha = 0.22 / i;
@@ -460,8 +476,8 @@
     }
     if (r * fade > 0.5) drawBead(g, bx, by, r * fade, shown, t, hop, stretch, prism);
     // Now and then light catches it: a small four-point sparkle on the shine.
-    if (!reduce && now > nextGlint) { glintAt = now; nextGlint = now + 2200 + Math.random() * 2600; }
-    const gk = (now - glintAt) / 520;
+    if (!reduce && now > nextGlint) { glintAt = now; nextGlint = now + 3500 + Math.random() * 3500; }
+    const gk = (now - glintAt) / 800;
     if (gk >= 0 && gk <= 1 && r * fade > 2) {
       const a = Math.sin(gk * Math.PI), gx = bx - r * 0.42, gy = by - r * 0.46, len = r * (0.5 + a * 0.6);
       g.save();

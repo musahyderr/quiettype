@@ -22,11 +22,18 @@ use std::path::Path;
 use crate::catalog::ModelInfo;
 use crate::download::verify;
 
-/// How many CPU threads an engine uses: most of the cores, leaving one free so the laptop
-/// stays responsive while it works.
+/// How many CPU threads an engine uses. `MELLO_THREADS` overrides it (for measuring).
 pub fn thread_count() -> i32 {
-    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-    cores.saturating_sub(1).clamp(1, 8) as i32
+    let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    let chosen = std::env::var("MELLO_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(threads_for(logical));
+    chosen.clamp(1, 16) as i32
+}
+
+/// Most PCs run two threads on each real core, so `logical` is usually twice the real cores.
+/// Using one thread per real core keeps the model nearly as fast, and leaves room for the
+/// pill's animation and the rest of Windows. Small PCs (4 or fewer) keep one free instead.
+pub fn threads_for(logical: usize) -> usize {
+    if logical <= 4 { logical.saturating_sub(1).max(1) } else { (logical / 2).min(8) }
 }
 
 /// Where a model runs.
@@ -118,6 +125,20 @@ pub fn load_engine_on(info: &ModelInfo, dir: &Path, language: &str, device: Devi
         }
         "parakeet" => Ok(Box::new(parakeet::ParakeetEngine::load(info.id, dir)?)),
         other => anyhow::bail!("mello can't run {other} models yet"),
+    }
+}
+
+#[cfg(test)]
+mod thread_tests {
+    use super::threads_for;
+
+    #[test]
+    fn one_thread_per_real_core_leaves_room() {
+        assert_eq!(threads_for(12), 6);
+        assert_eq!(threads_for(8), 4);
+        assert_eq!(threads_for(32), 8);
+        assert_eq!(threads_for(4), 3);
+        assert_eq!(threads_for(1), 1);
     }
 }
 
