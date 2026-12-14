@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
-use std::time::Instant;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
 
 use crate::app::{AppEvent, Notify, Status};
 use crate::audio::capture::{Recorder, needs_reopen};
@@ -33,7 +33,25 @@ impl Control {
         let mut recorder = open_microphone(&self.notify);
         let mut pressed_at = Instant::now();
         let mut recording_now = false;
-        for event in &self.keys {
+        loop {
+            // While recording, wake every 50 ms to send your voice level to the pill.
+            let event = if recording_now {
+                match self.keys.recv_timeout(Duration::from_millis(50)) {
+                    Ok(event) => event,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if let Some(rec) = &recorder {
+                            (self.notify)(AppEvent::Level(rec.level()));
+                        }
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            } else {
+                match self.keys.recv() {
+                    Ok(event) => event,
+                    Err(_) => return,
+                }
+            };
             match event {
                 KeyEvent::Down => {
                     if self.paused.load(Ordering::Relaxed) {

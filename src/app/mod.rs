@@ -2,6 +2,7 @@
 //! thread, inside one window "event loop". The other threads tell them what is happening by
 //! sending an `AppEvent`.
 
+pub mod pill;
 pub mod tray;
 
 use std::sync::Arc;

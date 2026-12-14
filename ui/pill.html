@@ -1,0 +1,238 @@
+<!doctype html>
+<!--
+  mello's pill: the small glass capsule at the bottom of the screen while you dictate.
+  Its look (glass, rainbow glow, mercury bead) comes from the Quiet Type site's demo
+  (quiet-type-site/shared/demo.js and base.css), the owner's own design.
+
+  Rust drives it by calling these (see src/app/pill.rs):
+    pill.listen()       a mercury drop that moves with your voice
+    pill.level(0..1)    how loud you are right now
+    pill.work()         "Writing it down…" while the model runs
+    pill.typed(text)    shows what was typed, then fades away
+    pill.problem(text)  shows a short problem, then fades away
+    pill.idle()         fades away
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+  .wrap { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    transition: opacity .35s, transform .45s cubic-bezier(.32,.72,0,1); }
+  .wrap[data-mode="hidden"] { opacity: 0; transform: translateX(-50%) translateY(10px) scale(.7); }
+  .wrap[data-mode="out"] { opacity: 0; transform: translateX(-50%) scale(.8); }
+  .pill { position: relative; width: 40px; height: 40px; border-radius: 20px; color: #ececee;
+    font: 400 13.5px/19px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    transition: width 560ms cubic-bezier(.32,.72,0,1), height 420ms cubic-bezier(.32,.72,0,1); }
+  .pill::before { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity .3s;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.06'/%3E%3C/svg%3E"),
+      linear-gradient(180deg, rgba(66,68,76,.95), rgba(44,45,51,.95) 55%, rgba(34,35,40,.96));
+    box-shadow: 0 10px 24px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.08); }
+  .pill[data-mode="open"]::before, .pill[data-mode="working"]::before { opacity: 1; }
+  .pill[data-mode="open"] { width: 300px; height: auto; min-height: 40px; }
+  .pill[data-mode="working"] { width: 180px; }
+  canvas { position: absolute; left: -30px; top: -30px; pointer-events: none; z-index: 1; }
+  .words { position: relative; z-index: 2; display: none; padding: 10px 16px 11px; max-height: 78px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(transparent, #000 14px); }
+  .pill[data-mode="open"] .words { display: flex; flex-direction: column; justify-content: flex-end; }
+  .words p { margin: 0; }
+  .word { color: #a7aab2; opacity: 0; transition: opacity .25s, color .5s; }
+  .word.in { opacity: 1; color: #ececee; }
+  .words.problem .word { color: #f3b4a6; }
+  .anchor { display: inline-block; width: 16px; height: 1em; }
+  .status { position: absolute; inset: 0; z-index: 2; display: none; align-items: center; padding-left: 40px; }
+  .pill[data-mode="working"] .status { display: flex; }
+  .status span { background: linear-gradient(90deg, #8d9099 0%, #f4f4f6 45%, #8d9099 60%) 0 0 / 220% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.4s linear infinite; }
+  @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -100% 0; } }
+  .timer { display: flex; align-items: center; gap: 6px; font: 500 11px ui-monospace, "Cascadia Mono", Consolas, monospace;
+    color: #f5f3ee; text-shadow: 0 1px 3px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .3s; height: 14px; }
+  .timer i { width: 6px; height: 6px; border-radius: 50%; background: #e5484d; animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .wrap[data-mode="drop"] .timer { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap" data-mode="hidden">
+  <div class="timer"><i></i><span>0:00</span></div>
+  <div class="pill" data-mode="hidden">
+    <canvas></canvas>
+    <div class="words"><p><span class="text"></span><span class="anchor"></span></p></div>
+    <div class="status"><span>Writing it down…</span></div>
+  </div>
+</div>
+<script>
+(() => {
+  const PALETTE = [[78,112,226],[142,104,222],[214,104,168],[236,128,112],[236,186,104],[92,196,176]];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  function paletteAt(f) {
+    const n = PALETTE.length, x = ((f % n) + n) % n, i = Math.floor(x), k = x - i;
+    const a = PALETTE[i], b = PALETTE[(i + 1) % n];
+    return [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+  }
+  const LOBES = [[-0.36,0,0.31,0],[-0.22,1,0.43,1.7],[-0.08,2,0.37,3.1],[0.06,3,0.29,4.4],[0.2,4,0.47,2.2],[0.34,5,0.35,5.3],[0,1.5,0.52,0.9]];
+
+  // The mercury bead: a silver drop whose edge ripples with your voice.
+  function drawBead(g, x, y, r, lv, t, hop = 0, prism = 0) {
+    const amp = 0.35 + lv * r * 0.26;
+    g.save();
+    g.translate(x, y); g.scale(1 + hop * 0.32, 1 - hop * 0.22); g.translate(-x, -y);
+    g.beginPath();
+    for (let i = 0; i <= 56; i++) {
+      const a = (i / 56) * Math.PI * 2;
+      const d = amp * (Math.sin(a * 5 + t * 6.5) * 0.6 + Math.sin(a * 3 - t * 4) * 0.4)
+        + prism * r * (0.07 * Math.sin(a * 2 + t * 1.1) + 0.05 * Math.sin(a * 3 - t * 1.7));
+      const below = Math.sin(a) > 0 ? 1 - 0.14 * prism : 1;
+      const px = x + Math.cos(a) * (r + d) * (1 + 0.06 * prism), py = y + Math.sin(a) * (r + d) * below;
+      i ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.closePath(); g.clip();
+    const m = r * 0.3 + amp + 4, cover = () => g.fillRect(x - r - m, y - r - m, (r + m) * 2, (r + m) * 2);
+    const base = g.createRadialGradient(x - r * 0.35, y - r * 0.45, r * 0.05, x, y, r + amp);
+    [["#ffffff",0],["#e6e7ec",0.28],["#a4a7b2",0.6],["#5d606b",0.86],["#33353c",1]].forEach(([c, o]) => base.addColorStop(o, c));
+    g.fillStyle = base; cover();
+    if (prism > 0.01) {
+      for (const [dir, alpha] of [[1, 0.55], [-0.6, 0.35]]) {
+        const cg = g.createConicGradient(t * 0.9 * dir, x, y);
+        PALETTE.forEach(([a, b, c], i) => cg.addColorStop(i / PALETTE.length, `rgb(${a},${b},${c})`));
+        cg.addColorStop(1, `rgb(${PALETTE[0]})`);
+        g.globalAlpha = alpha * prism; g.fillStyle = cg; cover();
+      }
+      g.globalAlpha = 1;
+      const core = g.createRadialGradient(x, y, 0, x, y, r);
+      core.addColorStop(0, `rgba(255,255,255,${0.35 * prism})`); core.addColorStop(0.55, "rgba(255,255,255,0)");
+      core.addColorStop(1, `rgba(20,22,28,${0.35 * prism})`);
+      g.fillStyle = core; cover();
+    }
+    const [cr, cg2, cb] = paletteAt(1 + t * 0.06), [ar, ag, ab] = paletteAt(3 + t * 0.06);
+    const top = y - r * 0.3, hz = g.createLinearGradient(0, top, 0, y + r);
+    hz.addColorStop(0, "rgba(40,42,50,0)"); hz.addColorStop(0.25, "rgba(40,42,50,0.35)");
+    hz.addColorStop(0.62, `rgba(${cr},${cg2},${cb},0.4)`); hz.addColorStop(1, `rgba(${ar},${ag},${ab},0.5)`);
+    g.fillStyle = hz; g.fillRect(x - r - m, top, (r + m) * 2, y + r + m - top);
+    const sa = -2.3 + 0.45 * Math.sin(t * 1.3) + hop * 0.6;
+    const sx = x + Math.cos(sa) * r * 0.55, sy = y + Math.sin(sa) * r * 0.55;
+    const sp = g.createRadialGradient(sx, sy, 0, sx, sy, r * 0.38);
+    sp.addColorStop(0, "rgba(255,255,255,0.95)"); sp.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = sp; g.fillRect(x - r, y - r, r * 2, r * 2);
+    g.restore();
+  }
+
+  // The rainbow light along the bottom of the glass, breathing with the voice.
+  function drawGlow(g, w, h, lv, t) {
+    const bandH = h * (0.42 + lv * 0.35), shift = t * 0.05;
+    const hz = g.createLinearGradient(0, 0, w, 0);
+    for (let i = 0; i <= 6; i++) { const [r, gg, b] = paletteAt(i + shift); hz.addColorStop(i / 6, `rgb(${r},${gg},${b})`); }
+    g.save();
+    const fade = g.createLinearGradient(0, h - bandH, 0, h);
+    g.fillStyle = hz; g.globalAlpha = 0.55; g.fillRect(0, h - bandH, w, bandH);
+    g.globalCompositeOperation = "destination-out";
+    fade.addColorStop(0, "rgba(0,0,0,1)"); fade.addColorStop(1, "rgba(0,0,0,0)");
+    g.globalAlpha = 1; g.fillStyle = fade; g.fillRect(0, h - bandH, w, bandH);
+    g.restore();
+    g.save();
+    g.filter = `blur(${Math.round(10 + lv * 4)}px) saturate(1.3)`;
+    const lobe = (x, rise, hw, [r, gg, b], alpha) => {
+      const grad = g.createRadialGradient(x, h, 0, x, h, Math.max(hw, rise));
+      grad.addColorStop(0, `rgba(${r},${gg},${b},0.9)`); grad.addColorStop(0.6, `rgba(${r},${gg},${b},0.45)`);
+      grad.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+      g.fillStyle = grad; g.globalAlpha = alpha;
+      g.beginPath(); g.ellipse(x, h + rise * 0.1, hw, rise, 0, Math.PI, 0); g.fill();
+    };
+    const maxRise = Math.min(h, 46);
+    LOBES.forEach(([off, slot, sp, ph]) => {
+      const x = w / 2 + w * (off + 0.06 * Math.sin(t * sp * 2 + ph));
+      const breathe = 0.78 + 0.22 * Math.sin(t * sp * 3 + ph * 1.3);
+      const rise = maxRise * Math.min(1.05, (0.42 + lv * 0.45) * breathe);
+      lobe(x, rise, w * (0.2 + 0.04 * Math.sin(t * sp + ph)), paletteAt(slot + shift), 0.7);
+    });
+    g.restore();
+  }
+
+  function roundRect(g, x, y, w, h, r) {
+    r = Math.min(r, h / 2, w / 2);
+    g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+  }
+
+  const $ = (s) => document.querySelector(s);
+  const wrap = $(".wrap"), pill = $(".pill"), cv = $("canvas"), words = $(".words"), text = $(".text"),
+    anchor = $(".anchor"), timer = $(".timer span");
+  const S = { mode: "hidden", lv: 0, voice: 0, hopAt: -1e9, bx: 0, by: 0, vx: 0, since: 0 };
+  let hideTimer = 0, wordTimer = 0;
+
+  function setMode(m) { S.mode = m; pill.dataset.mode = m; wrap.dataset.mode = m; }
+  function stopTimers() { clearTimeout(hideTimer); clearInterval(wordTimer); }
+  function fadeAway(after) {
+    hideTimer = setTimeout(() => { setMode("out"); hideTimer = setTimeout(() => setMode("hidden"), 400); }, after);
+  }
+  // Shows text one word at a time, the bead hopping along behind it, then fades away.
+  function showWords(t, isProblem) {
+    stopTimers();
+    words.classList.toggle("problem", isProblem);
+    text.textContent = "";
+    const parts = t.split(/(\s+)/).filter(Boolean);
+    const spans = parts.map((p) => { const s = document.createElement("span"); s.className = "word"; s.textContent = p; text.appendChild(s); return s; });
+    setMode("open");
+    let i = 0;
+    wordTimer = setInterval(() => {
+      if (i >= spans.length) { clearInterval(wordTimer); fadeAway(isProblem ? 3500 : 1600); return; }
+      spans[i++].classList.add("in"); S.hopAt = performance.now();
+    }, Math.max(18, Math.min(70, 900 / spans.length)));
+  }
+
+  window.pill = {
+    listen() { stopTimers(); S.since = performance.now(); S.voice = 0; setMode("drop"); },
+    level(v) { S.voice = clamp(Number(v) || 0, 0, 1); },
+    work() { stopTimers(); setMode("working"); },
+    typed(t) { showWords(String(t), false); },
+    problem(t) { showWords(String(t), true); },
+    idle() { if (S.mode !== "open" && S.mode !== "hidden") { stopTimers(); setMode("out"); hideTimer = setTimeout(() => setMode("hidden"), 400); } },
+  };
+
+  // Drawing: the bead and the glow, about 30 times a second, only while the pill shows.
+  const g = cv.getContext("2d"); const BLEED = 30; let last = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (S.mode === "hidden" || now - last < 30) return;
+    last = now;
+    const t = now / 1000;
+    if (S.mode === "drop") {
+      const sec = Math.floor((now - S.since) / 1000);
+      timer.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    }
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const w = pill.offsetWidth, h = pill.offsetHeight;
+    const W = w + BLEED * 2, H = h + BLEED * 2;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      cv.style.width = W + "px"; cv.style.height = H + "px";
+    }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const target = S.mode === "drop" ? 0.15 + 0.85 * S.voice : S.mode === "open" ? 0.3 : S.mode === "working" ? 0.12 : 0;
+    S.lv = lerp(S.lv, target, 0.25);
+    if (S.mode === "open" || S.mode === "working") {
+      g.save(); g.translate(BLEED, BLEED);
+      roundRect(g, 0, 0, w, h, parseFloat(getComputedStyle(pill).borderTopLeftRadius) || 20); g.clip();
+      drawGlow(g, w, h, S.lv, t);
+      g.restore();
+    }
+    // Where the bead goes: free in the middle as a drop, at the end of the words, or
+    // beside "Writing it down…".
+    let tx = BLEED + w / 2, ty = BLEED + h / 2, r = 13, prism = 1;
+    if (S.mode === "open") {
+      const a = anchor.getBoundingClientRect(), p = pill.getBoundingClientRect();
+      const k = p.width / w || 1;
+      tx = BLEED + (a.left - p.left) / k + 7; ty = BLEED + (a.top - p.top) / k + a.height / k / 2; r = 7; prism = 0.25;
+    } else if (S.mode === "working") { tx = BLEED + 22; r = 7; prism = 0.4; }
+    S.vx = (S.vx + (tx - S.bx) * 0.22) * 0.62; S.bx += S.vx; S.by = lerp(S.by, ty, 0.3);
+    const hop = Math.max(0, 1 - (now - S.hopAt) / 260) * (S.mode === "open" ? 1 : 0);
+    const breathe = S.mode === "working" ? 1 + 0.12 * Math.sin(t * 5) : 1;
+    drawBead(g, S.bx, S.by, r * breathe, S.lv, t, hop * 0.6, prism);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

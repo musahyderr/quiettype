@@ -11,13 +11,15 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use anyhow::Context;
+use mello::app::pill::Pill;
 use mello::app::tray::Tray;
 use mello::app::{AppEvent, MenuChoice, Notify, Status};
 use mello::control::Control;
 use mello::hotkey;
 use mello::pipeline::{self, Job, Outcome};
 use mello::db::{self, repo};
-use tao::event::{Event, StartCause};
+use tao::event::{Event, StartCause, WindowEvent};
+use wry::WebContext;
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use mello::{instance, paths, setup, typing};
 
@@ -132,16 +134,48 @@ fn main() -> anyhow::Result<()> {
     // 8. The main thread now runs the event loop for good: it draws the tray and (soon) the
     //    pill and the app window, and reacts to events from the other threads.
     let mut tray = None;
-    event_loop.run(move |event, _target, control_flow| {
+    let mut pill = None;
+    // WebView2 keeps its own files (cache, settings) here, inside mello's data folder.
+    let mut web_context = WebContext::new(Some(paths::data_dir().join("webview")));
+    event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait; // sleep until the next event
         match event {
-            Event::NewEvents(StartCause::Init) => match Tray::new() {
-                Ok(t) => tray = Some(t),
-                Err(e) => println!("Couldn't show the tray icon: {e:#}"),
-            },
+            Event::NewEvents(StartCause::Init) => {
+                match Tray::new() {
+                    Ok(t) => tray = Some(t),
+                    Err(e) => println!("Couldn't show the tray icon: {e:#}"),
+                }
+                match Pill::new(target, &mut web_context) {
+                    Ok(p) => pill = Some(p),
+                    Err(e) => println!("Couldn't show the pill (is Microsoft Edge WebView2 installed?): {e:#}"),
+                }
+            }
             Event::UserEvent(AppEvent::Status(status)) => {
                 if let Some(t) = &tray {
                     t.show(status);
+                }
+                if let Some(p) = &pill {
+                    p.show_status(status);
+                }
+            }
+            Event::UserEvent(AppEvent::Level(level)) => {
+                if let Some(p) = &pill {
+                    p.show_level(level);
+                }
+            }
+            Event::UserEvent(AppEvent::Typed(text)) => {
+                if let Some(p) = &pill {
+                    p.show_typed(&text);
+                }
+            }
+            Event::UserEvent(AppEvent::Problem(text)) => {
+                if let Some(p) = &pill {
+                    p.show_problem(&text);
+                }
+            }
+            Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
+                if let Some(p) = &pill {
+                    p.reposition();
                 }
             }
             Event::UserEvent(AppEvent::Menu(MenuChoice::PauseOrResume)) => {
@@ -153,6 +187,7 @@ fn main() -> anyhow::Result<()> {
             }
             Event::UserEvent(AppEvent::Menu(MenuChoice::Quit)) => {
                 tray = None; // removes the icon from the tray before leaving
+                pill = None;
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(AppEvent::Menu(MenuChoice::Open)) => println!("(The app window comes in the next step.)"),

@@ -108,12 +108,31 @@ impl Recorder {
         self.recording.store(true, Ordering::SeqCst);
     }
 
+    /// How loud the last moment of the recording is, 0.0 (silent) to 1.0 (very loud).
+    /// For the pill, which moves with your voice.
+    pub fn level(&self) -> f32 {
+        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        // The last ~50 ms of sound.
+        let n = (self.sample_rate as usize * self.channels as usize / 20).max(1);
+        loudness(&buffer[buffer.len().saturating_sub(n)..])
+    }
+
     /// Stops saving and hands over everything recorded since `start()`.
     pub fn stop(&mut self) -> Recording {
         self.recording.store(false, Ordering::SeqCst);
         let samples = std::mem::take(&mut *self.buffer.lock().unwrap_or_else(|e| e.into_inner()));
         Recording { samples, sample_rate: self.sample_rate, channels: self.channels }
     }
+}
+
+/// Loudness of some samples on a 0–1 scale. Speech is quiet in raw numbers (often 0.01–0.1),
+/// so the root-mean-square is scaled up and capped.
+pub fn loudness(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt();
+    (rms * 8.0).min(1.0)
 }
 
 /// Prints microphone errors at most once every 10 seconds (with how many happened),
@@ -183,6 +202,16 @@ where
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    #[test]
+    fn loudness_is_zero_to_one() {
+        use super::loudness;
+        assert_eq!(loudness(&[]), 0.0);
+        assert_eq!(loudness(&[0.0; 100]), 0.0);
+        let speech = loudness(&[0.05, -0.05, 0.05, -0.05]);
+        assert!((0.3..0.5).contains(&speech), "{speech}");
+        assert_eq!(loudness(&[0.9; 10]), 1.0, "capped");
+    }
 
     fn rec(samples: Vec<f32>) -> Recording {
         Recording { samples, sample_rate: 16_000, channels: 1 }
