@@ -103,3 +103,21 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
   start", which whisper.cpp already handles.
 - **Rule:** an optional hardware library must never be a start-up dependency. Check with
   `dumpbin /imports`, and test the "missing" path by watching which DLLs the process loads.
+
+## 2026-12-15: A test ran an old mello.exe and started a 661 MB download
+- **What happened:** to try `mello --words` I ran `target\release\mello.exe` straight after
+  `cargo test`. That file was from before the change, so it didn't know `--words`. It started
+  first-run setup in the scratch data folder and began downloading Parakeet onto a nearly full disk.
+- **Root cause:** `cargo test` builds the test programs, not the `mello.exe` you run.
+- **Fix:** stopped it, deleted the partial download, ran `cargo build --release --bin mello`, and
+  tried again.
+- **Rule:** build the exact program before running it by path; when trying it, use a run that
+  can't download (or check the program's date first).
+
+## 2026-12-15: The word-list decoder costs time, so use it only when needed
+- **What happened:** Parakeet's hotwords need "modified beam search". With 4 guesses open it was
+  about 0.4 s slower per short sentence than the usual greedy search, even with an empty list.
+- **Fix:** 2 guesses fixed the same words for half the cost, and the beam decoder is built only
+  while the list has words. An empty list keeps the old speed.
+- **Rule:** a feature most people don't use yet mustn't slow everyone down. Measure the
+  feature's cost with it switched off, not just on.

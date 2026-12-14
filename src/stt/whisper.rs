@@ -24,6 +24,8 @@ pub struct WhisperEngine {
     threads: i32,
     /// The language you speak (ISO code). Whisper is told it, so it never has to guess.
     language: String,
+    /// Your words, given to Whisper as a short "earlier text" so it leans towards their spelling.
+    prompt: Option<String>,
 }
 
 impl WhisperEngine {
@@ -40,7 +42,7 @@ impl WhisperEngine {
         ctx_params.use_gpu(gpu);
         let ctx = WhisperContext::new_with_params(path_str, ctx_params)
             .with_context(|| format!("Couldn't load the Whisper model at {}", path.display()))?;
-        Ok(Self { model_id: model_id.to_string(), ctx, threads: super::thread_count(), language: language.to_string() })
+        Ok(Self { model_id: model_id.to_string(), ctx, threads: super::thread_count(), language: language.to_string(), prompt: None })
     }
 }
 
@@ -55,6 +57,9 @@ impl Transcriber for WhisperEngine {
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
+        if let Some(prompt) = &self.prompt {
+            params.set_initial_prompt(prompt);
+        }
 
         // A fresh "state" per clip: the model stays loaded, the scratch work starts clean.
         let mut state = self.ctx.create_state().context("Whisper couldn't start")?;
@@ -75,6 +80,16 @@ impl Transcriber for WhisperEngine {
     fn model_id(&self) -> &str {
         &self.model_id
     }
+
+    fn use_words(&mut self, words: &[String]) {
+        self.prompt = whisper_prompt(words);
+    }
+}
+
+/// Whisper reads a prompt as text that came just before the clip. A plain list of your
+/// words is enough to make it spell them your way.
+fn whisper_prompt(words: &[String]) -> Option<String> {
+    (!words.is_empty()).then(|| format!("{}.", words.join(", ")))
 }
 
 #[cfg(test)]
@@ -83,6 +98,12 @@ mod tests {
 
     fn base_en() -> std::path::PathBuf {
         crate::paths::models_dir().join("whisper-base-en").join("ggml-base.en.bin")
+    }
+
+    #[test]
+    fn word_list_becomes_a_short_prompt() {
+        assert_eq!(whisper_prompt(&["Priya Raman".into(), "NEET".into()]).as_deref(), Some("Priya Raman, NEET."));
+        assert_eq!(whisper_prompt(&[]), None);
     }
 
     #[test]

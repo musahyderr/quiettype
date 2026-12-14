@@ -17,3 +17,4 @@ pub mod console;
 pub mod languages;
 pub mod score;
 pub mod hardware;
+pub mod words;

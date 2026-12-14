@@ -12,6 +12,9 @@ pub trait Transcriber: Send {
     fn transcribe(&mut self, audio_16k: &[f32]) -> anyhow::Result<String>;
     /// Which model is loaded, e.g. "whisper-base-en". Saved with each transcript.
     fn model_id(&self) -> &str;
+    /// Your word list (block 13): names and terms to lean towards in the next clips.
+    /// Engines that can't use hints simply ignore it.
+    fn use_words(&mut self, _words: &[String]) {}
 }
 
 use std::path::Path;

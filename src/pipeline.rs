@@ -9,6 +9,7 @@ use crate::audio::capture::Recording;
 use crate::stt::Transcriber;
 use crate::audio::prep;
 use crate::typing::clean_text;
+use crate::words::{self, WordList};
 
 /// One finished recording, waiting to be turned into text.
 pub struct Job {
@@ -17,6 +18,8 @@ pub struct Job {
     pub released_at: Instant,
     /// The app in front when you let go (where the text will be typed).
     pub app_name: Option<String>,
+    /// Your word list, read when you let go of the key (block 13).
+    pub words: WordList,
 }
 
 /// What became of one job.
@@ -59,11 +62,12 @@ fn process(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
         Ok(None) => return Outcome::Skipped("too short"),
         Err(e) => return Outcome::Failed(format!("{e:#}")),
     };
+    engine.use_words(&job.words.words);
     let raw = match engine.transcribe(&audio) {
         Ok(raw) => raw,
         Err(e) => return Outcome::Failed(format!("{e:#}")),
     };
-    let text = clean_text(&raw);
+    let text = words::apply(&clean_text(&raw), &job.words);
     if text.is_empty() {
         return Outcome::Skipped("no words");
     }
@@ -103,7 +107,7 @@ mod tests {
 
     fn speech(seconds: f32) -> Job {
         let n = (16_000.0 * seconds) as usize;
-        Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now(), app_name: None }
+        Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now(), app_name: None, words: WordList::default() }
     }
 
     /// Runs the worker on `jobs` and returns every outcome, in order.
@@ -169,5 +173,13 @@ mod tests {
             }
             other => panic!("expected Typed, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn word_list_tidies_the_text() {
+        let mut job = speech(1.0);
+        job.words = crate::words::parse("clip -> Snip\n");
+        let out = run(Fake { calls: 0, fail_on: None }, vec![job]);
+        assert!(matches!(&out[0], Outcome::Typed { text, .. } if text == "Snip 1"), "{out:?}");
     }
 }

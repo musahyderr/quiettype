@@ -21,6 +21,14 @@ fn main() -> anyhow::Result<()> {
     // 0. Let the terminal show every script (Hindi, Arabic, Chinese…).
     mello::console::use_utf8();
 
+    // `mello --words` opens your word list in Notepad and stops. It works while mello is
+    // running too: the list is read again for every dictation.
+    if std::env::args().any(|a| a == "--words") {
+        let path = mello::words::open_in_editor().context("Couldn't open your word list")?;
+        println!("Your word list is open in Notepad ({}). Save it, and your next dictation uses it.", path.display());
+        return Ok(());
+    }
+
     // 1. Only one copy at a time.
     let Some(_guard) = instance::claim("mello-single-instance")? else {
         println!("mello is already running. Use that window, or close it first.");
@@ -74,6 +82,13 @@ fn main() -> anyhow::Result<()> {
         Outcome::Failed(e) => println!("  failed: {e}"),
     });
 
+    // Your word list (`mello --words`), read again each time you let go of the key.
+    let words_file = mello::words::path();
+    let word_count = mello::words::load(&words_file).words.len();
+    if word_count > 0 {
+        println!("Your word list has {word_count} words.");
+    }
+
     // 5. The microphone (if it fails now, we try again on the next key press).
     let mut recorder = open_microphone();
 
@@ -111,7 +126,7 @@ fn main() -> anyhow::Result<()> {
                     recorder = open_microphone();
                     continue;
                 }
-                let _ = job_tx.send(Job { recording, released_at: Instant::now(), app_name: foreground_app() });
+                let _ = job_tx.send(Job { recording, released_at: Instant::now(), app_name: foreground_app(), words: mello::words::load(&words_file) });
             }
         }
     }
