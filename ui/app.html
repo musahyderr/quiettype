@@ -181,6 +181,7 @@ dd { margin: 0; }
 .qt-theme-art { position: relative; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden;
   background: radial-gradient(70% 60% at 50% 120%, rgba(142,104,222,.35), transparent 70%), radial-gradient(50% 40% at 20% 110%, rgba(236,128,112,.3), transparent 70%), #16171c;
   box-shadow: inset 0 0 0 1px var(--line); transition: transform .2s, box-shadow .2s; }
+.qt-theme-card[data-id="prism"] .qt-theme-art { background: var(--bg); }
 .qt-theme-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .qt-theme-card:hover .qt-theme-art { transform: translateY(-2px); }
 .qt-theme-card[aria-checked="true"] .qt-theme-art, .qt-theme-card:focus-visible .qt-theme-art { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
@@ -193,6 +194,12 @@ dd { margin: 0; }
 .qt-scene-veil { background: color-mix(in srgb, var(--bg) 22%, transparent); }
 [data-qt-scene="aero"] .qt-scene-veil, [data-qt-scene="candy"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 30%, transparent); }
 html:not([data-qt-scene]) .qt-scene, html:not([data-qt-scene]) .qt-scene-veil { display: none; }
+/* The Original theme's backdrop is the pill's own living rainbow glow, rising from the
+   bottom of the window on the paper. */
+[data-qt-scene="prism"] #scene, html:not([data-qt-scene="prism"]) #aurora { display: none; }
+[data-qt-scene="prism"] .qt-scene-veil { background: transparent; }
+[data-qt-scene="prism"] body { --sheet: color-mix(in srgb, var(--bg) 58%, transparent); }
+[data-qt-scene="prism"] .qt-rail, [data-qt-scene="prism"] .qt-statusbar { background: color-mix(in srgb, var(--bg) 45%, transparent); }
 [data-qt-scene] body { --sheet: color-mix(in srgb, var(--bg) 78%, transparent); }
 [data-qt-scene] .qt-page { margin-top: 18px; margin-bottom: 18px; border-radius: 22px; background: var(--sheet);
   backdrop-filter: blur(18px) saturate(1.2); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 20px 50px -20px rgba(0,0,0,.45); }
@@ -203,6 +210,7 @@ html:not([data-qt-scene]) .qt-scene, html:not([data-qt-scene]) .qt-scene-veil { 
 </head>
 <body data-status="ready">
 <canvas class="qt-scene" id="scene" aria-hidden="true"></canvas>
+<canvas class="qt-scene" id="aurora" aria-hidden="true"></canvas>
 <div class="qt-scene-veil" aria-hidden="true"></div>
 <div class="app" id="app" data-section="general">
   <div class="body">
@@ -340,15 +348,15 @@ function applyTheme(id, tell) {
   theme = id; PALETTE = THEMES[id].pill;
   THEMES[id].accents.forEach((c, i) => document.documentElement.style.setProperty("--qt-a-" + PAGES[i], c));
   if (stopScene) { stopScene(); stopScene = null; }
-  if (id === "prism") delete document.documentElement.dataset.qtScene;
-  else { document.documentElement.dataset.qtScene = id; stopScene = runScene($("scene"), id, { fps: 20, idleFps: 5, maxDpr: 1 }); }
+  document.documentElement.dataset.qtScene = id;
+  stopScene = id === "prism" ? runAurora($("aurora")) : runScene($("scene"), id, { fps: 20, idleFps: 5, maxDpr: 1 });
   document.querySelectorAll(".qt-theme-card").forEach((c) => c.setAttribute("aria-checked", String(c.dataset.id === id)));
   if (tell) ask({ do: "theme", name: id });
 }
 Object.entries(THEMES).forEach(([id, t]) => {
   const card = el("button", "qt-theme-card"), art = el("span", "qt-theme-art");
   card.type = "button"; card.dataset.id = id; card.setAttribute("role", "radio"); card.setAttribute("aria-checked", "false");
-  if (id !== "prism") art.append(el("canvas"));
+  art.append(el("canvas"));
   card.append(art, el("span", "qt-theme-name", t.name));
   card.addEventListener("click", () => applyTheme(id, true));
   $("themes").append(card);
@@ -422,6 +430,7 @@ function paintThemeCards() {
   document.querySelectorAll(".qt-theme-card").forEach((card) => {
     const canvas = card.querySelector("canvas"), scene = card.dataset.id;
     if (!canvas) return;
+    if (scene === "prism") { paintAuroraStill(canvas); return; }
     const w = canvas.clientWidth, h = canvas.clientHeight, g = canvas.getContext("2d");
     if (!w || !h || !g) return;
     const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
@@ -435,6 +444,113 @@ function paintThemeCards() {
     drawScene(pr, W, H, START, 0, 0);
     g.drawImage(still.cv, 0, 0);
   });
+}
+
+// ---- The Original theme's backdrop: the pill's glow (ui/pill.html drawAurora), grown to
+// fill the window. A continuous rainbow band along the bottom with seven overlapping
+// colour lobes breathing and drifting, a soft bloom, and TV-static grain over the light.
+// It rises while you speak and blooms while mello writes. Slow: 24 frames a second while
+// the window is focused, 6 when it isn't, none while hidden. ----
+const LOBES = [[-0.36,0,0.31,0],[-0.22,1,0.43,1.7],[-0.08,2,0.37,3.1],[0.06,3,0.29,4.4],[0.2,4,0.47,2.2],[0.34,5,0.35,5.3],[0,1.5,0.52,0.9]];
+function makeGrain(size = 160) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const x = c.getContext("2d"), img = x.createImageData(size, size);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.random() < 0.5 ? 255 : 0;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = Math.random() < 0.55 ? Math.round(90 + Math.random() * 110) : 0;
+  }
+  x.putImageData(img, 0, 0);
+  return c;
+}
+const grain = makeGrain(), auroraLayer = document.createElement("canvas");
+function paintAurora(g, layer, w, h, t, lv, boom, withGrain) {
+  const s = 0.35, cx = w / 2, maxRise = h * 0.95;
+  if (layer.width !== Math.round(w * s) || layer.height !== Math.round(h * s)) { layer.width = Math.round(w * s); layer.height = Math.round(h * s); }
+  const L = layer.getContext("2d");
+  L.setTransform(s, 0, 0, s, 0, 0);
+  L.clearRect(0, 0, w, h);
+  const shift = t * 0.05;
+  // 1. The rainbow band along the bottom, hues sliding slowly sideways.
+  const bandH = maxRise * (0.42 + lv * 0.3 + boom * 0.15);
+  const hz = L.createLinearGradient(0, 0, w, 0);
+  for (let i = 0; i <= 6; i++) { const [r, gg, b] = paletteAt(i + shift); hz.addColorStop(i / 6, "rgb(" + r + "," + gg + "," + b + ")"); }
+  L.fillStyle = hz; L.fillRect(0, h - bandH, w, bandH);
+  L.save();
+  L.globalCompositeOperation = "destination-in";
+  const fadeUp = L.createLinearGradient(0, h - bandH, 0, h);
+  fadeUp.addColorStop(0, "rgba(0,0,0,0)"); fadeUp.addColorStop(1, "rgba(0,0,0,0.9)");
+  L.fillStyle = fadeUp; L.fillRect(0, 0, w, h);
+  L.restore();
+  // 2. The lobes, each breathing and drifting on its own.
+  L.save();
+  L.filter = "blur(" + Math.round(28 * s) + "px) saturate(1.4)";
+  LOBES.forEach(([off, slot, sp, ph]) => {
+    const x = cx + w * (off + 0.06 * Math.sin(t * sp * 0.8 + ph));
+    const breathe = 0.78 + 0.22 * Math.sin(t * sp * 1.2 + ph * 1.3);
+    const band = lv * (0.5 + 0.5 * Math.sin(t * (5 + sp * 6) + ph));
+    const rise = maxRise * Math.min(1.05, (0.42 + lv * 0.2 + band * 0.4 + boom * 0.2) * breathe);
+    const hw = w * (0.2 + 0.04 * Math.sin(t * sp * 0.5 + ph) + band * 0.03);
+    const [r, gg, b] = paletteAt(slot + shift);
+    const grad = L.createRadialGradient(x, h, 0, x, h, Math.max(hw, rise));
+    grad.addColorStop(0, "rgba(" + r + "," + gg + "," + b + ",0.95)");
+    grad.addColorStop(0.6, "rgba(" + r + "," + gg + "," + b + ",0.5)");
+    grad.addColorStop(1, "rgba(" + r + "," + gg + "," + b + ",0)");
+    L.fillStyle = grad; L.globalAlpha = 0.75 + band * 0.25;
+    L.beginPath(); L.ellipse(x, h + rise * 0.1, hw, rise, 0, Math.PI, 0); L.fill();
+  });
+  L.restore();
+  // 3. The light, plus a soft brighter copy for the bloom.
+  g.save();
+  g.clearRect(0, 0, w, h);
+  g.imageSmoothingQuality = "high";
+  g.drawImage(layer, 0, 0, w, h);
+  g.globalCompositeOperation = "screen";
+  g.globalAlpha = 0.22 + lv * 0.2 + boom * 0.2;
+  g.drawImage(layer, -w * 0.04, -h * 0.06, w * 1.08, h * 1.06);
+  g.restore();
+  // 4. Static over the light only, flickering about twelve times a second.
+  if (withGrain) {
+    g.save();
+    g.globalCompositeOperation = "source-atop";
+    g.globalAlpha = 0.2;
+    const step = Math.floor(t * 12), ox = -((step * 53) % grain.width), oy = -((step * 29) % grain.height);
+    for (let y = oy; y < h; y += grain.height) for (let x = ox; x < w; x += grain.width) g.drawImage(grain, x, y);
+    g.restore();
+  }
+}
+function runAurora(canvas) {
+  const g = canvas.getContext("2d");
+  let raf = 0, last = -1e9, stopped = false, lv = 0, boom = 0;
+  const t0 = performance.now() - 20000;
+  const frame = (now) => {
+    if (stopped) return;
+    raf = requestAnimationFrame(frame);
+    if (document.hidden) return;
+    const fps = document.hasFocus() ? 24 : 6;
+    if (now - last < 1000 / fps) return;
+    last = now;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(1.5, devicePixelRatio || 1);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    lv += ((S.status === "listening" ? 0.8 : 0) - lv) * 0.08;
+    boom += ((S.status === "working" ? 1 : 0) - boom) * 0.06;
+    paintAurora(g, auroraLayer, w, h, reduce ? 20 : (now - t0) / 1000, lv, boom, !reduce);
+  };
+  raf = requestAnimationFrame(frame);
+  return () => { stopped = true; cancelAnimationFrame(raf); };
+}
+function paintAuroraStill(canvas) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, g = canvas.getContext("2d");
+  if (!w || !h || !g) return;
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const saved = PALETTE; PALETTE = THEMES.prism.pill;
+  paintAurora(g, document.createElement("canvas"), w, h, 20, 0, 0, true);
+  PALETTE = saved;
 }
 
 // ---- The mercury drop (Quiet Type's drawBead, as in mello's pill) ----
