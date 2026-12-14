@@ -3,6 +3,7 @@
 //!   cargo run --release --example language_check -- hi              (recommended model)
 //!   cargo run --release --example language_check -- hi --all-models (every model for Hindi)
 //!   cargo run --release --example language_check -- all            (every language)
+//!   cargo run --release --example language_check -- da --model whisper-large-v3-turbo-q8
 //!   cargo run --release --example language_check -- --clips D:\my-clips   (your own recordings)
 //!
 //! Test speech comes from Google's FLEURS set (CC BY 4.0), pinned to one version. Only the start
@@ -179,6 +180,8 @@ fn main() -> anyhow::Result<()> {
     mello::console::use_utf8();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let all_models = args.iter().any(|a| a == "--all-models");
+    // `--model <id>`: check only this model (it must serve the language).
+    let only_model = args.iter().position(|a| a == "--model").and_then(|i| args.get(i + 1)).cloned();
     let show = args.iter().any(|a| a == "--show");
     let conn = db::open(&paths::db_path())?;
 
@@ -190,7 +193,7 @@ fn main() -> anyhow::Result<()> {
         by_lang.sort_by(|a, b| a.0.cmp(&b.0));
         work = by_lang;
     } else {
-        let target = args.iter().find(|a| !a.starts_with("--")).cloned().unwrap_or_else(|| "all".into());
+        let target = args.iter().enumerate().find(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--model")).map(|(_, a)| a.clone()).unwrap_or_else(|| "all".into());
         let codes: Vec<String> = if target == "all" {
             // Priority languages first (the owner's strategy: English, Hindi, Urdu).
             let mut codes: Vec<String> = languages::LANGUAGES.iter().map(|l| l.code.to_string()).collect();
@@ -211,11 +214,16 @@ fn main() -> anyhow::Result<()> {
     std::fs::create_dir_all(results.parent().unwrap())?;
     let mut engines: HashMap<String, Box<dyn Transcriber>> = HashMap::new();
     for (lang, clips) in &work {
-        let models: Vec<_> = if all_models {
+        let models: Vec<_> = if let Some(id) = &only_model {
+            catalog::CATALOG.iter().filter(|m| m.id == id && m.serves(lang)).collect()
+        } else if all_models {
             catalog::for_language(lang)
         } else {
             catalog::for_language(lang).into_iter().take(1).collect()
         };
+        if models.is_empty() {
+            println!("{lang:>3}  no model to check (does --model serve this language?)");
+        }
         for info in models {
             // Parakeet doesn't depend on the language, so one load serves all 24; Whisper is
             // told the language at load time.

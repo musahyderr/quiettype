@@ -1,5 +1,5 @@
-//! The languages mello can offer. A language is shown only once it has passed a test on real
-//! speech (see `examples/language_check.rs` and `docs/languages.md`).
+//! The languages mello knows. A language is shown only once a model has passed a test on real
+//! speech for it (see `catalog::PASSED_CHECK` and `docs/languages.md`).
 
 /// One language mello knows about.
 #[derive(Debug, PartialEq)]
@@ -10,49 +10,47 @@ pub struct Language {
     pub english: &'static str,
     /// Its name in itself ("हिन्दी"), so people can find their own language at a glance.
     pub native: &'static str,
-    /// Passed the real-speech check with its recommended model. Only these are shown.
-    pub tested: bool,
 }
 
 /// Every language the catalog has models for (37).
 pub static LANGUAGES: &[Language] = &[
-    Language { code: "en", english: "English", native: "English", tested: true },
-    Language { code: "ar", english: "Arabic", native: "العربية", tested: false },
-    Language { code: "bn", english: "Bengali", native: "বাংলা", tested: false },
-    Language { code: "bg", english: "Bulgarian", native: "Български", tested: false },
-    Language { code: "zh", english: "Chinese (Mandarin)", native: "中文", tested: false },
-    Language { code: "hr", english: "Croatian", native: "Hrvatski", tested: false },
-    Language { code: "cs", english: "Czech", native: "Čeština", tested: false },
-    Language { code: "da", english: "Danish", native: "Dansk", tested: false },
-    Language { code: "nl", english: "Dutch", native: "Nederlands", tested: false },
-    Language { code: "et", english: "Estonian", native: "Eesti", tested: false },
-    Language { code: "fi", english: "Finnish", native: "Suomi", tested: false },
-    Language { code: "fr", english: "French", native: "Français", tested: false },
-    Language { code: "de", english: "German", native: "Deutsch", tested: false },
-    Language { code: "el", english: "Greek", native: "Ελληνικά", tested: false },
-    Language { code: "hi", english: "Hindi", native: "हिन्दी", tested: false },
-    Language { code: "hu", english: "Hungarian", native: "Magyar", tested: false },
-    Language { code: "id", english: "Indonesian", native: "Bahasa Indonesia", tested: false },
-    Language { code: "it", english: "Italian", native: "Italiano", tested: false },
-    Language { code: "ja", english: "Japanese", native: "日本語", tested: false },
-    Language { code: "ko", english: "Korean", native: "한국어", tested: false },
-    Language { code: "lv", english: "Latvian", native: "Latviešu", tested: false },
-    Language { code: "lt", english: "Lithuanian", native: "Lietuvių", tested: false },
-    Language { code: "mt", english: "Maltese", native: "Malti", tested: false },
-    Language { code: "fa", english: "Persian", native: "فارسی", tested: false },
-    Language { code: "pl", english: "Polish", native: "Polski", tested: false },
-    Language { code: "pt", english: "Portuguese", native: "Português", tested: false },
-    Language { code: "ro", english: "Romanian", native: "Română", tested: false },
-    Language { code: "ru", english: "Russian", native: "Русский", tested: false },
-    Language { code: "sk", english: "Slovak", native: "Slovenčina", tested: false },
-    Language { code: "sl", english: "Slovenian", native: "Slovenščina", tested: false },
-    Language { code: "es", english: "Spanish", native: "Español", tested: false },
-    Language { code: "sv", english: "Swedish", native: "Svenska", tested: false },
-    Language { code: "th", english: "Thai", native: "ไทย", tested: false },
-    Language { code: "tr", english: "Turkish", native: "Türkçe", tested: false },
-    Language { code: "uk", english: "Ukrainian", native: "Українська", tested: false },
-    Language { code: "ur", english: "Urdu", native: "اردو", tested: false },
-    Language { code: "vi", english: "Vietnamese", native: "Tiếng Việt", tested: false },
+    Language { code: "en", english: "English", native: "English" },
+    Language { code: "ar", english: "Arabic", native: "العربية" },
+    Language { code: "bn", english: "Bengali", native: "বাংলা" },
+    Language { code: "bg", english: "Bulgarian", native: "Български" },
+    Language { code: "zh", english: "Chinese (Mandarin)", native: "中文" },
+    Language { code: "hr", english: "Croatian", native: "Hrvatski" },
+    Language { code: "cs", english: "Czech", native: "Čeština" },
+    Language { code: "da", english: "Danish", native: "Dansk" },
+    Language { code: "nl", english: "Dutch", native: "Nederlands" },
+    Language { code: "et", english: "Estonian", native: "Eesti" },
+    Language { code: "fi", english: "Finnish", native: "Suomi" },
+    Language { code: "fr", english: "French", native: "Français" },
+    Language { code: "de", english: "German", native: "Deutsch" },
+    Language { code: "el", english: "Greek", native: "Ελληνικά" },
+    Language { code: "hi", english: "Hindi", native: "हिन्दी" },
+    Language { code: "hu", english: "Hungarian", native: "Magyar" },
+    Language { code: "id", english: "Indonesian", native: "Bahasa Indonesia" },
+    Language { code: "it", english: "Italian", native: "Italiano" },
+    Language { code: "ja", english: "Japanese", native: "日本語" },
+    Language { code: "ko", english: "Korean", native: "한국어" },
+    Language { code: "lv", english: "Latvian", native: "Latviešu" },
+    Language { code: "lt", english: "Lithuanian", native: "Lietuvių" },
+    Language { code: "mt", english: "Maltese", native: "Malti" },
+    Language { code: "fa", english: "Persian", native: "فارسی" },
+    Language { code: "pl", english: "Polish", native: "Polski" },
+    Language { code: "pt", english: "Portuguese", native: "Português" },
+    Language { code: "ro", english: "Romanian", native: "Română" },
+    Language { code: "ru", english: "Russian", native: "Русский" },
+    Language { code: "sk", english: "Slovak", native: "Slovenčina" },
+    Language { code: "sl", english: "Slovenian", native: "Slovenščina" },
+    Language { code: "es", english: "Spanish", native: "Español" },
+    Language { code: "sv", english: "Swedish", native: "Svenska" },
+    Language { code: "th", english: "Thai", native: "ไทย" },
+    Language { code: "tr", english: "Turkish", native: "Türkçe" },
+    Language { code: "uk", english: "Ukrainian", native: "Українська" },
+    Language { code: "ur", english: "Urdu", native: "اردو" },
+    Language { code: "vi", english: "Vietnamese", native: "Tiếng Việt" },
 ];
 
 /// A language by its code.
@@ -66,9 +64,10 @@ fn in_menu_order(mut list: Vec<&'static Language>) -> Vec<&'static Language> {
     list
 }
 
-/// The languages shown in the picker: tested ones only, in menu order.
+/// The languages shown in the picker: those with at least one model that passed the
+/// real-speech check (`catalog::PASSED_CHECK`), in menu order.
 pub fn offered() -> Vec<&'static Language> {
-    in_menu_order(LANGUAGES.iter().filter(|l| l.tested).collect())
+    in_menu_order(LANGUAGES.iter().filter(|l| !crate::catalog::offered_for(l.code).is_empty()).collect())
 }
 
 #[cfg(test)]
@@ -101,8 +100,15 @@ mod tests {
 
     #[test]
     fn untested_languages_are_hidden() {
-        assert!(offered().iter().all(|l| l.tested));
-        assert!(offered().iter().any(|l| l.code == "en"), "English is always tested");
+        assert!(offered().iter().all(|l| !catalog::offered_for(l.code).is_empty()));
+        let codes: Vec<_> = offered().iter().map(|l| l.code).collect();
+        assert_eq!(codes.len(), 27, "{codes:?}");
+        for hidden in ["lv", "lt", "mt", "sv", "zh", "ja", "tr", "vi", "fa", "bn"] {
+            assert!(!codes.contains(&hidden), "{hidden} failed the check");
+        }
+        for shown in ["en", "hi", "ur", "de", "da", "ar", "th"] {
+            assert!(codes.contains(&shown), "{shown} passed the check");
+        }
     }
 
     #[test]

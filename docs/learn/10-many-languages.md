@@ -34,6 +34,11 @@ turbo is the recommended one.
 `for_language("de")` collects the models that serve German, puts the recommended one first and
 keeps the rest in catalog order: Parakeet v3, Whisper turbo, Whisper small. Always at most 3.
 
+That's what the catalog *could* offer. What mello actually shows is `offered_for("de")`: only the
+pairs that passed the real-speech test (`PASSED_CHECK`, results in `docs/languages.md`). For
+German that's Parakeet v3 alone, because the others were never tested on German. A pair that
+failed, or wasn't tested, stays hidden. That's "fail closed": not knowing counts as no.
+
 ## A join table
 
 The database used to store one language per model, in a column of `models`. One column can't
@@ -118,8 +123,13 @@ best lighter model:
 
 | Laptop | Hindi gets | German gets |
 |---|---|---|
-| Strong (yours: 12 threads, 16 GB, AVX2) | Whisper turbo | Parakeet v3 |
-| Low (e.g. 4 GB, or no AVX2) | Whisper small | Whisper small |
+| Strong (yours: 12 threads, 16 GB, AVX2) | Whisper turbo, high precision | Parakeet v3 |
+| Medium | Whisper turbo, compressed | Parakeet v3 |
+| Low (e.g. 4 GB, or no AVX2) | Whisper turbo, compressed, with a "expect a wait" note | Parakeet v3 |
+
+On a low-power laptop, why not Whisper small for Hindi? Because it failed the real-speech test:
+it got 65% of words wrong. A slow right answer beats a fast wrong one, so when no light model
+has passed, mello picks the lightest one that did and warns about the wait.
 
 Nothing is hidden: the other models are still listed underneath, so anyone can pick a bigger one.
 mello prints what it found, e.g. *This laptop: 12 threads, 16 GB memory, fast maths (AVX2): strong.*

@@ -295,31 +295,67 @@ pub static CATALOG: &[ModelInfo] = &[
 
 /// The models offered for one language, recommended first.
 pub fn for_language(lang: &str) -> Vec<&'static ModelInfo> {
-    let failed = |m: &ModelInfo| FAILED_CHECK.contains(&(lang, m.id));
-    let mut list: Vec<_> = CATALOG.iter().filter(|m| m.serves(lang) && !failed(m)).collect();
+    let mut list: Vec<_> = CATALOG.iter().filter(|m| m.serves(lang)).collect();
     // Stable sort: the recommended model first, the rest keep catalog order.
     list.sort_by_key(|m| !m.recommended_in(lang));
     list
 }
 
-/// (language, model) pairs that failed the real-speech check (`examples/language_check.rs`,
-/// results in `docs/languages.md`). They are never offered for that language.
-pub const FAILED_CHECK: &[(&str, &str)] = &[
-    ("hi", "whisper-small-q5"), // 65% word errors
-    ("ur", "whisper-small-q5"), // 35% word errors
+/// (language, model) pairs that PASSED the real-speech check (`examples/language_check.rs`):
+/// at most 30% of words wrong (20% of characters for Thai), on 10 FLEURS clips.
+/// Only these are offered. A pair that failed, or was never checked, stays hidden (fail closed).
+/// Full results, including the failures: `docs/languages.md`.
+pub const PASSED_CHECK: &[(&str, &str)] = &[
+    ("en", "parakeet-tdt-0.6b-v2-en"),     // 2.8% word errors
+    ("en", "whisper-small-en"),            // 4.8%
+    ("en", "whisper-base-en"),             // 6.9%
+    ("bg", "parakeet-tdt-0.6b-v3"),        // 12.5%
+    ("hr", "parakeet-tdt-0.6b-v3"),        // 18.4%
+    ("cs", "parakeet-tdt-0.6b-v3"),        // 20.3%
+    ("nl", "parakeet-tdt-0.6b-v3"),        // 13.8%
+    ("et", "parakeet-tdt-0.6b-v3"),        // 22.0%
+    ("fi", "parakeet-tdt-0.6b-v3"),        // 17.6%
+    ("fr", "parakeet-tdt-0.6b-v3"),        // 10.1%
+    ("de", "parakeet-tdt-0.6b-v3"),        // 9.8%
+    ("it", "parakeet-tdt-0.6b-v3"),        // 3.8%
+    ("pl", "parakeet-tdt-0.6b-v3"),        // 10.2%
+    ("pt", "parakeet-tdt-0.6b-v3"),        // 7.4%
+    ("ro", "parakeet-tdt-0.6b-v3"),        // 27.7%
+    ("sk", "parakeet-tdt-0.6b-v3"),        // 16.8%
+    ("es", "parakeet-tdt-0.6b-v3"),        // 4.5%
+    ("ru", "parakeet-tdt-0.6b-v3"),        // 6.7%
+    ("uk", "parakeet-tdt-0.6b-v3"),        // 8.5%
+    ("hi", "whisper-large-v3-turbo-q8"),   // 28.6%
+    ("ur", "whisper-large-v3-turbo-q8"),   // 22.6%
+    ("ar", "whisper-large-v3-turbo-q8"),   // 19.7%
+    ("ko", "whisper-large-v3-turbo-q8"),   // 18.8%
+    ("id", "whisper-large-v3-turbo-q8"),   // 20.3%
+    ("th", "whisper-large-v3-turbo-q8"),   // 12.1% character errors
+    ("hi", "whisper-large-v3-turbo-q5"),   // 28.8%
+    ("ur", "whisper-large-v3-turbo-q5"),   // 23.7%
+    ("da", "whisper-large-v3-turbo-q5"),   // 24.5%
+    ("el", "whisper-large-v3-turbo-q5"),   // 14.9%
+    ("hu", "whisper-large-v3-turbo-q5"),   // 23.2%
+    ("sl", "whisper-large-v3-turbo-q5"),   // 22.9%
 ];
+
+/// The models offered for `lang`: those that passed the check, recommended first.
+/// Empty means the language isn't offered.
+pub fn offered_for(lang: &str) -> Vec<&'static ModelInfo> {
+    for_language(lang).into_iter().filter(|m| PASSED_CHECK.contains(&(lang, m.id))).collect()
+}
 
 /// The model to recommend for `lang` on a laptop of this `power`: the catalog's pick if the
 /// laptop can run it well, otherwise the best lighter model for that language. If none is light
 /// enough, the lightest one (slow beats wrong).
 pub fn recommended_for(lang: &str, power: crate::hardware::Power) -> &'static ModelInfo {
-    let options = for_language(lang);
+    let options = offered_for(lang);
     options
         .iter()
         .find(|m| m.weight.suits(power))
         .or_else(|| options.iter().min_by_key(|m| m.weight))
         .copied()
-        .expect("every language in LANGUAGES has at least one model")
+        .expect("only called for offered languages, which have at least one passed model")
 }
 
 /// A model by its id.
@@ -333,6 +369,10 @@ mod tests {
 
     fn ids(lang: &str) -> Vec<&'static str> {
         for_language(lang).iter().map(|m| m.id).collect()
+    }
+
+    fn offered_ids(lang: &str) -> Vec<&'static str> {
+        offered_for(lang).iter().map(|m| m.id).collect()
     }
 
     #[test]
@@ -361,21 +401,41 @@ mod tests {
 
     #[test]
     fn hindi_offers_turbo_first() {
-        assert_eq!(ids("hi"), ["whisper-large-v3-turbo-q8", "whisper-large-v3-turbo-q5"]);
+        assert_eq!(offered_ids("hi"), ["whisper-large-v3-turbo-q8", "whisper-large-v3-turbo-q5"]);
+        assert!(ids("hi").contains(&"whisper-small-q5"), "the catalog still knows it; it just failed");
     }
 
     /// Whisper small failed the real-speech check for Hindi and Urdu (65% and 35% word errors).
     #[test]
-    fn models_that_failed_the_check_are_not_offered() {
-        for lang in ["hi", "ur"] {
-            assert!(!ids(lang).contains(&"whisper-small-q5"), "{lang}");
+    fn only_models_that_passed_the_check_are_offered() {
+        for code in crate::languages::LANGUAGES.iter().map(|l| l.code) {
+            for m in offered_for(code) {
+                assert!(PASSED_CHECK.contains(&(code, m.id)), "{code} {}", m.id);
+            }
         }
-        assert!(ids("de").contains(&"whisper-small-q5"), "only the failed pairs are removed");
+        // Whisper small failed Hindi and Urdu and was never checked elsewhere: offered nowhere.
+        assert!(!offered_ids("hi").contains(&"whisper-small-q5"));
+        assert!(!offered_ids("de").contains(&"whisper-small-q5"), "untested is hidden too");
+    }
+
+    #[test]
+    fn every_passed_pair_is_a_real_model_for_that_language() {
+        for (lang, id) in PASSED_CHECK {
+            assert!(find(id).is_some_and(|m| m.serves(lang)), "{lang} {id}");
+        }
+    }
+
+    #[test]
+    fn danish_falls_back_to_whisper() {
+        // Parakeet v3 failed Danish (32%); Whisper turbo passed (24.5%).
+        assert_eq!(offered_ids("da"), ["whisper-large-v3-turbo-q5"]);
+        assert!(offered_for("sv").is_empty(), "both failed Swedish");
     }
 
     #[test]
     fn german_offers_parakeet_v3_first() {
         assert_eq!(ids("de"), ["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo-q5", "whisper-small-q5"]);
+        assert_eq!(offered_ids("de"), ["parakeet-tdt-0.6b-v3"]);
     }
 
     #[test]
@@ -383,18 +443,18 @@ mod tests {
         use crate::hardware::Power;
         // No light model passed for Hindi: the lightest one that did is offered instead.
         assert_eq!(recommended_for("hi", Power::Low).id, "whisper-large-v3-turbo-q5");
-        assert_eq!(recommended_for("de", Power::Low).id, "whisper-small-q5");
+        assert_eq!(recommended_for("de", Power::Low).id, "parakeet-tdt-0.6b-v3", "the only one checked");
         assert_eq!(recommended_for("en", Power::Low).weight, Weight::Light);
     }
 
     #[test]
     fn strong_laptop_gets_the_catalog_choice() {
         use crate::hardware::Power;
-        for lang in ["en", "hi", "ur", "de", "ja"] {
-            assert_eq!(recommended_for(lang, Power::High).id, for_language(lang)[0].id, "{lang}");
+        for lang in ["en", "hi", "ur", "de", "ar", "da"] {
+            assert_eq!(recommended_for(lang, Power::High).id, offered_for(lang)[0].id, "{lang}");
         }
         for lang in ["en", "de"] {
-            assert_eq!(recommended_for(lang, Power::Medium).id, for_language(lang)[0].id, "{lang}");
+            assert_eq!(recommended_for(lang, Power::Medium).id, offered_for(lang)[0].id, "{lang}");
         }
         // turbo q8 is Heavy: a medium laptop gets q5 for the Whisper-only languages.
         assert_eq!(recommended_for("hi", Power::Medium).id, "whisper-large-v3-turbo-q5");

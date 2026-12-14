@@ -21,7 +21,7 @@ pub fn parse_choice(input: &str, count: usize) -> Option<usize> {
 
 /// The models to offer for a language: only ones this version can actually run.
 pub fn offered(lang: &str) -> Vec<&'static ModelInfo> {
-    catalog::for_language(lang).into_iter().filter(|m| crate::stt::can_run(m.family)).collect()
+    catalog::offered_for(lang).into_iter().filter(|m| crate::stt::can_run(m.family)).collect()
 }
 
 /// The models offered for `lang`, with the one that suits this laptop's power first.
