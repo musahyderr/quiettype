@@ -35,7 +35,9 @@
   .stage { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
     transition: opacity 300ms ease, transform 450ms var(--ease); }
   .stage[data-mode="hidden"] { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.7); }
-  .stage[data-mode="out"] { opacity: 0; transition: opacity 350ms ease 120ms; }
+  /* Leaving: the whole pill lifts a little and dissolves while the drop vanishes. */
+  .stage[data-mode="out"] { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(0.94);
+    transition: opacity 420ms ease 160ms, transform 620ms var(--ease); }
 
   /* It starts as a round 40 x 40 drop and morphs into the card as words come. */
   .card { position: relative; isolation: isolate; width: 40px; height: 40px; border-radius: 999px; box-shadow: none;
@@ -70,8 +72,12 @@
   /* Words: clean sans, top-left; the newest line stays in view. */
   .cap { position: relative; z-index: 2; margin: 12px 40px 0 18px; max-height: 100px; overflow: hidden; opacity: 0;
     font: 400 14px/1.42 var(--ui); letter-spacing: -0.005em; color: var(--word);
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); transition: opacity 220ms ease 160ms; }
-  .card.open .cap { opacity: 1; }
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+    /* Going: the words drift up and soften away quickly, before the card folds. */
+    filter: blur(3px); transform: translateY(-6px);
+    transition: opacity 240ms ease, filter 280ms ease, transform 360ms var(--ease); }
+  .card.open .cap { opacity: 1; filter: none; transform: none;
+    transition: opacity 220ms ease 160ms, filter 220ms ease 160ms, transform 320ms var(--ease) 120ms; }
   .cap.over { -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); }
   .cap p { margin: 0; }
 
@@ -374,7 +380,7 @@
     S.finishing = false;
     S.leaving = true;
     setMode("out");
-    hideTimer = setTimeout(() => setMode("hidden"), 450);
+    hideTimer = setTimeout(() => setMode("hidden"), 700);
   }
 
   // ---- Words that type themselves in (timed per word, longer words a little longer) ----
@@ -460,12 +466,16 @@
       S.finishing = true;
       if (S.mode === "open") { S.calm = true; card.classList.add("calm"); fitCard(); }
       else if (S.mode !== "working") setMode("working");
+      // 1. "Done", with a little celebration: a ripple, a hop and colour blooming up.
       sayInLabel("Done ✓");
+      S.celebrate = true;
+      // 2. The words drift away and the card folds back into the drop...
       hideTimer = setTimeout(() => {
         S.calm = false; S.live = false;
         setMode("closing");
-        hideTimer = setTimeout(leave, 520);
-      }, 520);
+        // 3. ...and once it has folded, the drop lifts and vanishes with a glint.
+        hideTimer = setTimeout(leave, 760);
+      }, 600);
     },
     problem(t) { finish(t, true); },
     idle() { if (!S.finishing && S.mode !== "open" && S.mode !== "hidden" && S.mode !== "out") leave(); },
@@ -543,7 +553,12 @@
     shown += (target - shown) * per(target > shown ? 0.28 : 0.1);
     if (S.leaving && !leaveAt) leaveAt = now;
     if (!S.leaving) leaveAt = 0;
-    const fade = leaveAt ? 1 - out((now - leaveAt) / 400) : 1;
+    // Vanishing: the drop swells a touch, then shrinks to nothing as it lifts (0.55 s).
+    const vk = leaveAt ? clamp((now - leaveAt) / 550, 0, 1) : 0;
+    const fade = !leaveAt ? 1 : vk < 0.25 ? 1 + 0.14 * out(vk / 0.25) : 1.14 * (1 - Math.pow((vk - 0.25) / 0.75, 2));
+    const lift = 9 * out(vk);
+    if (leaveAt && !S.vanishGlint) { S.vanishGlint = true; glintAt = now; drops.push({ x: bx, y: by, at: now }); }
+    if (!leaveAt) S.vanishGlint = false;
     hop *= decay(0.82); kick *= decay(0.9);
     flares = flares.filter((f) => now - f.at < FLARE_MS);
     const rowCy = h - Math.min(h, ROW_H) / 2;
@@ -573,6 +588,15 @@
       hop = 1; kick = 1;
     }
     wordCount = active + 1;
+    if (S.celebrate) {
+      // Done: a ripple at the bead, a hop, and colour blooming up across the card.
+      S.celebrate = false;
+      if (!reduce) {
+        drops.push({ x: bx, y: by, at: now });
+        [0.2, 0.5, 0.8].forEach((f, i) => flares.push({ x: w * f, at: now + i * 90, slot: 1 + i * 1.7 }));
+        hop = 1; kick = 1;
+      }
+    }
 
     // 0 = the round starting drop, 1 = the full card.
     openK = lerp(openK, isOpen || S.calm ? 1 : 0, per(0.12));
@@ -619,12 +643,13 @@
       sh.addColorStop(0, `rgba(0,0,0,${0.45 * prism * fade})`); sh.addColorStop(1, "rgba(0,0,0,0)");
       g.fillStyle = sh; g.beginPath(); g.ellipse(bx, by + r * 0.95, r * 1.1, r * 0.35, 0, 0, Math.PI * 2); g.fill();
     }
-    if (r * fade > 0.5) drawBead(g, bx, by, r * fade, shown, t, hop, stretch, prism);
+    if (r * fade > 0.5) drawBead(g, bx, by - lift, r * fade, shown, t, hop, stretch, prism);
     // Now and then light catches it: a small four-point sparkle on the shine.
     if (!reduce && now > nextGlint) { glintAt = now; nextGlint = now + 3500 + Math.random() * 3500; }
     const gk = (now - glintAt) / 800;
-    if (gk >= 0 && gk <= 1 && r * fade > 2) {
-      const a = Math.sin(gk * Math.PI), gx = bx - r * 0.42, gy = by - r * 0.46, len = r * (0.5 + a * 0.6);
+    if (gk >= 0 && gk <= 1 && r * Math.max(fade, leaveAt ? 0.6 : 0) > 2) {
+      const a = Math.sin(gk * Math.PI), gx = bx - r * 0.42, gy = by - lift - r * 0.46;
+      const len = r * (0.5 + a * (leaveAt ? 1.1 : 0.6)); // the parting glint is a little bigger
       g.save();
       g.globalAlpha = a * 0.95; g.strokeStyle = "#ffffff"; g.lineWidth = 0.9; g.lineCap = "round";
       g.beginPath(); g.moveTo(gx - len, gy); g.lineTo(gx + len, gy); g.moveTo(gx, gy - len); g.lineTo(gx, gy + len); g.stroke();
