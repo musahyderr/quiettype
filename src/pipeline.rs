@@ -1,11 +1,16 @@
-//! Block 6: the pipeline. A worker thread takes finished recordings one at a time and
-//! turns each into an `Outcome`: prepare the audio → transcribe → clean the text.
+//! Block 6: the pipeline. A worker thread takes recordings one at a time and turns each
+//! into an `Outcome`: prepare the audio → transcribe → clean the text.
+//!
+//! A long dictation arrives in parts (see `audio::pieces`): finished pieces while you speak,
+//! previews of what's not finished yet, and at the end the last bit. The worker keeps each
+//! dictation's piece texts and joins them with the last bit into the text that is typed.
 
 use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
 use crate::audio::capture::Recording;
+use crate::audio::pieces;
 use crate::stt::Transcriber;
 use crate::audio::prep;
 use crate::typing::clean_text;
@@ -20,8 +25,22 @@ pub struct Job {
     pub app_name: Option<String>,
     /// Your word list, read when you let go of the key (block 13).
     pub words: WordList,
-    /// A preview while you're still speaking: shown in the pill, never typed or saved.
-    pub preview: bool,
+    /// Which part of a dictation this is.
+    pub kind: JobKind,
+    /// Which dictation it belongs to (a new number each time you press the key).
+    pub session: u64,
+    /// How long you spoke in all (for a final job, whose recording is only the last bit).
+    pub spoken_secs: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobKind {
+    /// What's not finished yet, while you speak: shown in the pill, never typed or saved.
+    Preview,
+    /// A finished piece of a long dictation, cut at a pause while you speak.
+    Piece,
+    /// The rest, after you let go: joined with the pieces and typed.
+    Final,
 }
 
 /// What became of one job.
@@ -33,8 +52,7 @@ pub enum Outcome {
     Skipped(&'static str),
     /// Something went wrong with this clip; the next one still works.
     Failed(String),
-    /// What you've said so far (the last few seconds), while you're still holding the key.
-    /// Empty if nothing was heard yet.
+    /// What you've said so far, while you're still holding the key. Empty if nothing yet.
     Preview(String),
 }
 
@@ -48,12 +66,13 @@ pub fn run_worker(
     std::thread::Builder::new()
         .name("worker".into())
         .spawn(move || {
+            let mut dictation = Dictation::default();
             // Take everything that's waiting, keep only what's worth doing, then do it.
             while let Ok(first) = rx.recv() {
                 let mut waiting = vec![first];
                 waiting.extend(rx.try_iter());
                 for job in worth_doing(waiting) {
-                    sink(process(&mut *engine, &job));
+                    sink(dictation.handle(&mut *engine, &job));
                 }
             }
         })
@@ -61,30 +80,78 @@ pub fn run_worker(
 }
 
 /// Drops previews that are out of date: only the newest preview is kept, and none at all
-/// once the finished recording is waiting (its full text matters more). Finished
-/// recordings are never dropped, and keep their order.
+/// once a piece or the end of a dictation is waiting behind it (those matter more).
+/// Pieces and ends are never dropped, and keep their order.
 fn worth_doing(jobs: Vec<Job>) -> Vec<Job> {
-    let last_final = jobs.iter().rposition(|j| !j.preview);
-    let last_preview = jobs.iter().rposition(|j| j.preview);
+    let is_preview = |j: &Job| j.kind == JobKind::Preview;
+    let last_other = jobs.iter().rposition(|j| !is_preview(j));
+    let last_preview = jobs.iter().rposition(is_preview);
     jobs.into_iter()
         .enumerate()
-        .filter(|(i, j)| !j.preview || (Some(*i) == last_preview && last_final.is_none_or(|f| f < *i)))
+        .filter(|(i, j)| !is_preview(j) || (Some(*i) == last_preview && last_other.is_none_or(|f| f < *i)))
         .map(|(_, j)| j)
         .collect()
 }
 
-/// One job, start to finish. Never panics: every problem becomes an `Outcome`.
-fn process(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
-    if job.preview {
-        return preview(engine, job);
+/// The dictation in progress: the text of its finished pieces so far.
+#[derive(Default)]
+struct Dictation {
+    session: u64,
+    pieces: Vec<String>,
+}
+
+impl Dictation {
+    /// One job, start to finish. Never panics: every problem becomes an `Outcome`.
+    fn handle(&mut self, engine: &mut dyn Transcriber, job: &Job) -> Outcome {
+        if job.session != self.session {
+            self.session = job.session;
+            self.pieces.clear();
+        }
+        match job.kind {
+            JobKind::Piece => {
+                self.pieces.push(transcribe_quietly(engine, &job.recording));
+                Outcome::Preview(pieces::join(&self.pieces))
+            }
+            JobKind::Preview => {
+                let tail = transcribe_quietly(engine, &job.recording);
+                if std::env::var_os("MELLO_PILL_STATS").is_some() {
+                    println!(
+                        "  preview: {:.1} s of sound, ready {} ms after it was asked for",
+                        job.recording.seconds(),
+                        job.released_at.elapsed().as_millis()
+                    );
+                }
+                let mut all = self.pieces.clone();
+                all.push(tail);
+                Outcome::Preview(pieces::join(&all))
+            }
+            JobKind::Final => {
+                let done = std::mem::take(&mut self.pieces);
+                finish(engine, job, done)
+            }
+        }
     }
+}
+
+/// A piece or a preview: just its words (or nothing), no messages.
+fn transcribe_quietly(engine: &mut dyn Transcriber, rec: &Recording) -> String {
+    match prep::prepare(rec) {
+        Ok(Some(audio)) => engine.transcribe(&audio).map(|raw| clean_text(&raw)).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// The end of a dictation: the last bit, joined with the pieces done while you spoke.
+fn finish(engine: &mut dyn Transcriber, job: &Job, mut done: Vec<String>) -> Outcome {
     let rec = &job.recording;
+    let had_pieces = done.iter().any(|p| !p.is_empty());
     // A muted or dead microphone gives exact zeros; real rooms always have some noise.
-    if rec.samples.iter().all(|&s| s == 0.0) {
+    if !had_pieces && rec.samples.iter().all(|&s| s == 0.0) {
         return Outcome::Skipped("silent");
     }
     let audio = match prep::prepare(rec) {
-        Ok(Some(audio)) => audio,
+        Ok(Some(audio)) => Some(audio),
+        Ok(None) if had_pieces => None, // you stopped in a pause: the pieces are all there is
         Ok(None) => {
             // Say how loud it was, so "too short" can be told apart from "too quiet".
             let peak = rec.samples.iter().fold(0f32, |m, s| m.max(s.abs()));
@@ -98,38 +165,24 @@ fn process(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
         }
         Err(e) => return Outcome::Failed(format!("{e:#}")),
     };
-    engine.use_words(&job.words.words);
-    let raw = match engine.transcribe(&audio) {
-        Ok(raw) => raw,
-        Err(e) => return Outcome::Failed(format!("{e:#}")),
-    };
-    let text = words::apply(&clean_text(&raw), &job.words);
+    if let Some(audio) = audio {
+        engine.use_words(&job.words.words);
+        match engine.transcribe(&audio) {
+            Ok(raw) => done.push(clean_text(&raw)),
+            Err(e) => return Outcome::Failed(format!("{e:#}")),
+        }
+    }
+    let text = words::apply(&pieces::join(&done), &job.words);
     if text.is_empty() {
         return Outcome::Skipped("no words");
     }
     Outcome::Typed {
         text,
-        duration_ms: (rec.seconds() * 1000.0) as u64,
+        duration_ms: (job.spoken_secs.max(rec.seconds()) * 1000.0) as u64,
         latency_ms: job.released_at.elapsed().as_millis() as u64,
         model_id: engine.model_id().to_string(),
         app_name: job.app_name.clone(),
     }
-}
-
-/// A preview: no messages, no history, just the words so far (or nothing).
-fn preview(engine: &mut dyn Transcriber, job: &Job) -> Outcome {
-    let text = match prep::prepare(&job.recording) {
-        Ok(Some(audio)) => engine.transcribe(&audio).map(|raw| clean_text(&raw)).unwrap_or_default(),
-        _ => String::new(),
-    };
-    if std::env::var_os("MELLO_PILL_STATS").is_some() {
-        println!(
-            "  preview: {:.1} s of sound, ready {} ms after it was asked for",
-            job.recording.seconds(),
-            job.released_at.elapsed().as_millis()
-        );
-    }
-    Outcome::Preview(text)
 }
 
 #[cfg(test)]
@@ -159,7 +212,7 @@ mod tests {
 
     fn speech(seconds: f32) -> Job {
         let n = (16_000.0 * seconds) as usize;
-        Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now(), app_name: None, words: WordList::default(), preview: false }
+        Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now(), app_name: None, words: WordList::default(), kind: JobKind::Final, session: 0, spoken_secs: seconds }
     }
 
     /// Runs the worker on `jobs` and returns every outcome, in order.
@@ -229,18 +282,63 @@ mod tests {
     }
 
     fn preview_job(seconds: f32) -> Job {
-        Job { preview: true, ..speech(seconds) }
+        Job { kind: JobKind::Preview, ..speech(seconds) }
+    }
+
+    fn piece(seconds: f32) -> Job {
+        Job { kind: JobKind::Piece, ..speech(seconds) }
+    }
+
+    #[test]
+    fn pieces_are_joined_with_the_last_bit() {
+        let out = run(Fake { calls: 0, fail_on: None }, vec![piece(4.0), piece(5.0), speech(2.0)]);
+        assert_eq!(texts(&out), vec!["preview: clip 1", "preview: clip 1 clip 2", "clip 1 clip 2 clip 3"]);
+    }
+
+    #[test]
+    fn a_preview_shows_everything_said_so_far() {
+        let out = run(Fake { calls: 0, fail_on: None }, vec![piece(4.0), preview_job(2.0)]);
+        assert_eq!(texts(&out), vec!["preview: clip 1", "preview: clip 1 clip 2"]);
+    }
+
+    #[test]
+    fn stopping_in_a_pause_still_types_the_pieces() {
+        let mut end = speech(1.0);
+        end.recording.samples = vec![0.001; 16_000]; // nothing loud after the last piece
+        let out = run(Fake { calls: 0, fail_on: None }, vec![piece(4.0), end]);
+        assert_eq!(texts(&out), vec!["preview: clip 1", "clip 1"]);
+    }
+
+    #[test]
+    fn a_new_dictation_starts_with_no_pieces() {
+        let first = Job { session: 1, ..piece(4.0) };
+        let second = Job { session: 2, ..speech(1.0) };
+        let out = run(Fake { calls: 0, fail_on: None }, vec![first, second]);
+        assert_eq!(texts(&out), vec!["preview: clip 1", "clip 2"]);
+    }
+
+    #[test]
+    fn the_typed_length_counts_the_whole_dictation() {
+        let end = Job { spoken_secs: 12.0, ..speech(2.0) };
+        match &run(Fake { calls: 0, fail_on: None }, vec![end])[0] {
+            Outcome::Typed { duration_ms, .. } => assert_eq!(*duration_ms, 12_000),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
     fn only_the_newest_preview_is_kept_and_none_after_a_final() {
-        let kinds = |jobs: Vec<Job>| worth_doing(jobs).iter().map(|j| (j.preview, j.recording.samples.len())).collect::<Vec<_>>();
+        let kinds = |jobs: Vec<Job>| {
+            worth_doing(jobs).iter().map(|j| (j.kind == JobKind::Preview, j.recording.samples.len())).collect::<Vec<_>>()
+        };
         // Three previews waiting: only the newest (the longest recording) is worth doing.
         assert_eq!(kinds(vec![preview_job(1.0), preview_job(2.0), preview_job(3.0)]), vec![(true, 48_000)]);
         // A finished recording is waiting: previews before it are dropped.
         assert_eq!(kinds(vec![preview_job(1.0), speech(1.5)]), vec![(false, 24_000)]);
         // Finished recordings are all kept, in order.
         assert_eq!(kinds(vec![speech(1.0), preview_job(2.0), speech(1.5)]), vec![(false, 16_000), (false, 24_000)]);
+        // A piece waiting behind a preview makes the preview stale too.
+        assert_eq!(kinds(vec![preview_job(1.0), piece(4.0)]), vec![(false, 64_000)]);
     }
 
     #[test]

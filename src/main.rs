@@ -196,6 +196,7 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Cancel) => {
+                println!("  × clicked");
                 cancelled.store(true, Ordering::Relaxed);
             }
             Event::UserEvent(AppEvent::Problem(text)) => {

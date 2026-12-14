@@ -119,13 +119,32 @@ impl Recorder {
         loudness(&buffer[buffer.len().saturating_sub(n)..])
     }
 
-    /// A copy of the last `max_secs` seconds recorded so far, while recording carries on.
-    /// For the live preview in the pill.
-    pub fn snapshot(&self, max_secs: f32) -> Recording {
+    /// Samples a second, per channel.
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    pub fn channels(&self) -> u16 {
+        self.channels
+    }
+
+    /// How many samples (all channels counted) have been recorded since `start()`.
+    pub fn len(&self) -> usize {
+        self.buffer.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// A copy of the samples from `from` to `to` (all channels counted), while recording
+    /// carries on. Both ends are rounded down to a whole moment (one sample per channel).
+    pub fn copy_range(&self, from: usize, to: usize) -> Recording {
         let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
-        let keep = (max_secs * self.sample_rate as f32) as usize * self.channels as usize;
-        let samples = buffer[buffer.len().saturating_sub(keep)..].to_vec();
-        Recording { samples, sample_rate: self.sample_rate, channels: self.channels }
+        let ch = self.channels.max(1) as usize;
+        let to = to.min(buffer.len()) / ch * ch;
+        let from = (from / ch * ch).min(to);
+        Recording { samples: buffer[from..to].to_vec(), sample_rate: self.sample_rate, channels: self.channels }
     }
 
     /// Stops saving and hands over everything recorded since `start()`.

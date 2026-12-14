@@ -15,18 +15,22 @@ use crate::audio::capture::{Recorder, needs_reopen};
 use crate::audio::mute::default_mic_muted;
 use crate::foreground::foreground_app;
 use crate::hotkey::KeyEvent;
-use crate::pipeline::Job;
+use crate::audio::pieces;
+use crate::audio::prep::to_mono;
+use crate::pipeline::{Job, JobKind};
 
 /// The word list is switched off until it is finished (owner's decision, 2026-12-15).
 pub const WORD_LIST_ON: bool = false;
 
 /// How often the pill's preview is refreshed while you speak.
 const PREVIEW_EVERY: Duration = Duration::from_millis(1000);
-/// How much of the end of your speech each preview transcribes. The pill only shows the last
-/// line or two, and a short piece keeps each preview quick however long you talk.
-/// (4 s: a preview still running when you let go delays your text by up to its own length,
-/// about half a second here, where 6 s cost about 0.8 s.)
-const PREVIEW_SECS: f32 = 4.0;
+/// Once this much speech is waiting, look for a pause to cut a finished piece off at
+/// (see `audio::pieces`). Pieces are transcribed while you speak, so letting go leaves only
+/// the last few seconds to do: a 45-second dictation took 5.4 s to finish without them.
+const PIECE_AFTER_SECS: f32 = 6.0;
+/// A preview transcribes what isn't in a piece yet, but at most this much of its end, so a
+/// preview stays quick (a preview still running when you let go delays your text).
+const PREVIEW_MAX_SECS: f32 = 6.0;
 
 /// What the control thread needs.
 pub struct Control {
@@ -47,6 +51,9 @@ impl Control {
         let mut pressed_at = Instant::now();
         let mut recording_now = false;
         let mut last_preview = Instant::now();
+        // The dictation's number, and how much of it has gone off in finished pieces.
+        let mut session = 0u64;
+        let mut done_upto = 0usize;
         loop {
             // While recording, wake every 50 ms to send your voice level to the pill.
             let event = if recording_now {
@@ -65,16 +72,23 @@ impl Control {
                         }
                         if let Some(rec) = &recorder {
                             (self.notify)(AppEvent::Level(rec.level()));
-                            // About once a second, ask for a preview of the last few seconds.
+                            // About once a second: cut off a finished piece if you've paused,
+                            // then ask for a preview of what's not in a piece yet.
                             if last_preview.elapsed() >= PREVIEW_EVERY {
                                 last_preview = Instant::now();
-                                let _ = self.jobs.send(Job {
-                                    recording: rec.snapshot(PREVIEW_SECS),
-                                    released_at: Instant::now(),
-                                    app_name: None,
-                                    words: Default::default(),
-                                    preview: true,
-                                });
+                                let per_sec = rec.sample_rate() as usize * rec.channels() as usize;
+                                let len = rec.len();
+                                if len - done_upto >= (PIECE_AFTER_SECS * per_sec as f32) as usize {
+                                    let waiting = rec.copy_range(done_upto, len);
+                                    let mono = to_mono(&waiting.samples, waiting.channels);
+                                    if let Some(cut) = pieces::find_cut(&mono, waiting.sample_rate) {
+                                        let end = done_upto + cut * waiting.channels as usize;
+                                        self.send(rec.copy_range(done_upto, end), JobKind::Piece, session);
+                                        done_upto = end;
+                                    }
+                                }
+                                let from = done_upto.max(len.saturating_sub((PREVIEW_MAX_SECS * per_sec as f32) as usize));
+                                self.send(rec.copy_range(from, len), JobKind::Preview, session);
                             }
                         }
                         continue;
@@ -104,6 +118,8 @@ impl Control {
                     if let Some(rec) = recorder.as_mut() {
                         rec.start();
                         recording_now = true;
+                        session += 1;
+                        done_upto = 0;
                         last_preview = Instant::now();
                         (self.notify)(AppEvent::Status(Status::Listening));
                         println!("Listening...");
@@ -125,14 +141,23 @@ impl Control {
                         continue;
                     }
                     (self.notify)(AppEvent::Status(Status::Working));
+                    let spoken_secs = recording.seconds();
+                    let ch = recording.channels.max(1) as usize;
+                    let start = (done_upto / ch * ch).min(recording.samples.len());
                     let job = Job {
-                        recording,
+                        // Only what isn't in a finished piece yet.
+                        recording: crate::audio::capture::Recording {
+                            samples: recording.samples[start..].to_vec(),
+                            ..recording
+                        },
                         released_at: Instant::now(),
                         app_name: foreground_app(),
                         // The word list is parked (it slowed Parakeet and wasn't reliable yet;
                         // see docs/learn/13-word-list.md), so no words are passed on for now.
-                        preview: false,
                         words: if WORD_LIST_ON { crate::words::load(&self.words_file) } else { Default::default() },
+                        kind: JobKind::Final,
+                        session,
+                        spoken_secs,
                     };
                     if self.jobs.send(job).is_err() {
                         return; // the worker has stopped: mello is closing
@@ -140,6 +165,20 @@ impl Control {
                 }
             }
         }
+    }
+}
+
+impl Control {
+    fn send(&self, recording: crate::audio::capture::Recording, kind: JobKind, session: u64) {
+        let _ = self.jobs.send(Job {
+            recording,
+            released_at: Instant::now(),
+            app_name: None,
+            words: Default::default(),
+            kind,
+            session,
+            spoken_secs: 0.0,
+        });
     }
 }
 

@@ -30,9 +30,10 @@ use super::Status;
 
 const PAGE: &str = include_str!("../../ui/pill.html");
 
-/// The pill window's size, in logical pixels: room for the widest pill plus its glow.
-const WIDTH: f64 = 380.0;
-const HEIGHT: f64 = 170.0;
+/// The pill window's size, in logical pixels: room for the biggest card (360 × 146, when a
+/// long prompt has grown it) plus its glow. Clicks pass through all of it but the card.
+const WIDTH: f64 = 440.0;
+const HEIGHT: f64 = 240.0;
 
 /// The card's place inside the pill window, in page (logical) pixels: x, y, width, height.
 type CardRect = [f64; 4];
