@@ -1,254 +1,233 @@
-// The colour-theme scenes from Quiet Type (the owner's own "Living studies" shaders,
-// src/lib/qtShaderSources.ts), kept verbatim; only the TypeScript types are removed.
-// Quiet Type: the three colour-theme scenes, as WebGL fragment shaders.
-// Designed as "Living studies" (Cotton Candy, Blue Lagoon, Frutiger Aero) and
-// kept verbatim. Each takes R (size in pixels), T (seconds) and M (pointer,
-// -1..1, eased) and crops itself to keep both margins in the wide pill.
+// mello's colour-theme scenes: one WebGL fragment shader each, drawn behind the whole window.
+// Each takes R (size in pixels), T (seconds) and M (the pointer, -1..1, eased), and keeps the
+// middle of the window calm so the text above it stays easy to read.
+//
+//  - Frutiger Aero: a clear morning. High sky, a low sun with a lens streak, light ribbons
+//    sweeping across, and two glossy green hills with a shine along their crests.
+//  - Cotton Candy: spun-sugar clouds at golden hour. Banks of cloud lit pink on the sun's
+//    side and lilac in their shadows, with a clear opening through the middle.
+//  - Blue Lagoon: looking straight down into a shallow lagoon at noon. Rippled sand under
+//    clear water that deepens from pale turquoise to blue, nets of sunlight dancing on
+//    the sand, and slow cloud shadows passing over.
 
-
+const SCENE_COMMON = `
+precision highp float;
+uniform vec2 R;
+uniform float T;
+uniform vec2 M;
+float hash(vec2 p){ vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+vec2 hash2(vec2 p){ return vec2(hash(p), hash(p+19.19)); }
+float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+1.),f.x), f.y); }
+float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*noise(p); p=p*2.03+vec2(1.7,9.2); a*=.5; } return s; }
+`;
 
 const SHADERS = {
-  // Cotton Candy: A peach-lit opening between banks of spun sugar.
-  candy: `// Quiet Type / Cotton Candy / Living studies
-precision highp float;
-uniform vec2 R;
-uniform float T;
-uniform vec2 M;
-
-float sq(float x){return x*x;}
-float bell(float x){return exp2(-x*x);}
-float hash(vec2 p){
-    vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
-    q+=dot(q,q.yzx+33.33);
-    return fract((q.x+q.y)*q.z);
+  aero: SCENE_COMMON + `
+float hill(float x, float base, float a1, float f1, float a2, float f2, float ph){
+  return base + a1*sin(x*f1+ph) + a2*sin(x*f2+ph*1.7);
 }
-float noise2(vec2 p){
-    vec2 i=floor(p), f=fract(p);
-    f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
-               mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
-}
-float wash(vec2 p){
-    mat2 a=mat2(1.64,1.23,-1.23,1.64);
-    float v=.54*noise2(p);
-    p=a*p+7.1; v+=.27*noise2(p);
-    p=a*p+3.4; v+=.13*noise2(p);
-    return v+.06*noise2(a*p);
-}
-
-
-vec3 bank(vec3 col,vec2 u,float j){
-    vec2 q=u+(.006+.011*j)*M;
-    float x=q.x;
-    float h=.54-.18*j+(.16+.12*j)*cos(4.7*x+2.8*j-.37);
-    if(j>1.5)h=.17+.13*cos(6.*x+.8)+.23*x;
-    h+=.046*sin(.38*T+5.*x+j*3.);
-    vec2 p=q*vec2(4.2,3.6)+vec2(7.+13.*j-(.045+.019*j)*T,1.8*j+.18*sin(.29*T+j));
-    p.y+=.32*noise2(p*.8+.07*T);
-    float w=wash(p), n=noise2(p*4.6+2.);
-    float d=h-q.y+.49*(w-.47)+.038*(n-.5);
-    float l=clamp(.5+2.7*(w-noise2(p*.96+vec2(.11,-.24)))+.28*(n-.5),0.,1.);
-    vec3 shade=mix(vec3(.52,.316,.52),vec3(.98,.59,.67),.19+.59*l+.19*bell(d/.21));
-    shade=mix(shade,vec3(1.,.805,.73),.73*bell((d-.033)/.105));
-    shade+=vec3(.135,.12,.058)*bell((d-.006)/.033);
-    col+=vec3(.105,.055,.028)*bell(d/.108);
-    return mix(col,shade,smoothstep(-.045,.025,d)*(.72+.14*j));
-}
-vec3 paint(vec2 u){
-    vec3 c=mix(vec3(1.,.725,.577),vec3(.36,.66,.79),smoothstep(.31,1.02,u.y));
-    float v=wash(u*vec2(3.8,6.5)+vec2(-.033*T,.06*sin(.31*T)));
-    c=mix(c,vec3(1.,.755,.82),smoothstep(.36,.69,v+.075*sin(.29*T+u.x*7.)));
-    c+=vec3(.16,.12,.07)*bell((u.x-.31+.11*sin(.25*T))/.29)*bell((u.y-.66)/.32);
-    c=bank(c,u,0.);c=bank(c,u,1.);
-    return bank(c,u,2.);
-}
-
 void main(){
-    vec2 uv=gl_FragCoord.xy/R;
-    float ar=R.x/R.y;
-    // Keep both margins in the pill and crop the vertical field.
-    uv.y=.5+(uv.y-.5)*min(1.,1.50/ar);
-    vec3 rgb=paint(uv);
-    float grain=hash(gl_FragCoord.xy);
-    gl_FragColor=vec4(clamp(rgb+.02*(grain-.5),0.,1.),1.);
+  vec2 uv = gl_FragCoord.xy / R;
+  float asp = R.x / R.y;
+  vec2 p = vec2((uv.x - .5) * asp, uv.y);
+  float px = 1.5 / R.y;
+
+  // Sky: deep blue overhead, clear blue, then a bright haze at the horizon.
+  vec3 col = mix(vec3(.80,.93,1.), vec3(.38,.72,.98), smoothstep(.22,.62,uv.y));
+  col = mix(col, vec3(.07,.40,.85), smoothstep(.62,1.05,uv.y));
+
+  // Sun, high on the right, with a soft bloom and a horizontal lens streak.
+  vec2 sun = vec2(.30*asp + M.x*.03, .88 + M.y*.02);
+  float sd = length(p - sun);
+  col += vec3(1.,.98,.88) * (exp(-sd*14.)*.95 + exp(-sd*3.)*.22);
+  col += vec3(.85,.93,1.) * exp(-abs(p.y - sun.y)*90.) * exp(-abs(p.x - sun.x)*1.6) * .35;
+
+  // Fair-weather clouds drifting right, thinning towards the top.
+  vec2 cq = vec2(p.x*1.1 - T*.010, p.y*2.6);
+  float c = fbm(cq*1.7 + vec2(0., T*.003));
+  float cm = smoothstep(.52,.78,c) * smoothstep(.30,.55,uv.y) * (1. - .6*smoothstep(.85,1.,uv.y));
+  float lit = smoothstep(.5,.9, c + (p.y - .5)*.25);
+  col = mix(col, mix(vec3(.82,.90,.99), vec3(1.), lit), cm*.9);
+
+  // Light ribbons sweeping across the sky.
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float y = .44 + fi*.045 + .09*sin(p.x*1.25 + T*.12 + fi*1.9) + .03*sin(p.x*3.1 - T*.07 + fi);
+    float d = p.y - y;
+    float edge = smoothstep(-1.1*asp*.5, -.2, p.x) * (1. - smoothstep(.2, .55*asp, p.x));
+    float band = exp(-d*d*2600.)*.45 + exp(-d*d*120.)*.10;
+    col += mix(vec3(.75,1.,.85), vec3(1.), fi*.5) * band * edge;
+  }
+
+  // Back hill: soft, hazier green.
+  float h1 = hill(p.x, .27, .045, 1.4, .02, 3.3, 1.2 + M.x*.04);
+  float in1 = smoothstep(0., px*2., h1 - p.y);
+  vec3 g1 = mix(vec3(.30,.62,.22), vec3(.62,.84,.40), smoothstep(h1-.12, h1, p.y));
+  g1 = mix(g1, vec3(.70,.86,.80), .25);
+  col = mix(col, g1, in1);
+
+  // Front hill: rich grass green with a glossy shine just under its crest.
+  float h2 = hill(p.x, .15, .07, .95, .025, 2.6, -.6 + M.x*.08);
+  float in2 = smoothstep(0., px*2., h2 - p.y);
+  float depth = h2 - p.y;
+  vec3 g2 = mix(vec3(.13,.47,.08), vec3(.42,.78,.12), smoothstep(.22, 0., depth));
+  g2 += (noise(p*vec2(140.,420.)) - .5) * .05;
+  g2 += vec3(.9,1.,.75) * exp(-pow((depth - .022)*70., 2.)) * .45;
+  g2 += vec3(1.) * exp(-pow((depth - .010)*160., 2.)) * .25 * smoothstep(-.4, .6, p.x - sun.x + .8);
+  col = mix(col, g2, in2);
+
+  // A gentle vignette keeps the corners from glaring.
+  col *= 1. - .10 * pow(length(uv - .5) * 1.25, 2.);
+  gl_FragColor = vec4(col, 1.);
 }
 `,
-  // Blue Lagoon: Looking up through cool water from a sheltered cove.
-  lagoon: `// Quiet Type / Blue Lagoon / Living studies
-precision highp float;
-uniform vec2 R;
-uniform float T;
-uniform vec2 M;
 
-float sq(float x){return x*x;}
-float bell(float x){return exp2(-x*x);}
-float hash(vec2 p){
-    vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
-    q+=dot(q,q.yzx+33.33);
-    return fract((q.x+q.y)*q.z);
+  candy: SCENE_COMMON + `
+// The top of a cloud: overlapping round bumps (each the top of a circle), so the edge
+// is scalloped like real cumulus.
+float lobes(float x, float sz, float seed){
+  float i = floor(x / sz), e = -1.;
+  for (int k = -1; k <= 1; k++) {
+    float c = i + float(k);
+    float cx = (c + .5 + (hash(vec2(c, seed)) - .5) * .6) * sz;
+    float r = sz * (.6 + .5 * hash(vec2(c, seed + 1.)));
+    float dx = x - cx;
+    e = max(e, sqrt(max(0., r*r - dx*dx)) - r*.3 + (hash(vec2(c, seed + 2.)) - .5) * sz * .5);
+  }
+  return e;
 }
-float noise2(vec2 p){
-    vec2 i=floor(p), f=fract(p);
-    f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
-               mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+// One bank of cumulus: a lumpy, rounded top edge, a rim lit by the low sun, lilac shadow
+// deeper in, and a soft fluffy fringe. 'down' flips it to hang from the top of the sky.
+vec3 bank(vec3 col, vec2 p, float base, float amp, float freq, float speed, float seed,
+          vec3 rim, vec3 body, vec3 shadow, float haze, float down){
+  float x = p.x, y = mix(p.y, 1. - p.y, down);
+  float xs = x + T*speed;
+  float big = lobes(xs, .42/freq, seed);
+  float small = lobes(xs + 1.3, .16/freq, seed + 5.);
+  float e = base + amp*(noise(vec2(xs*freq*.5, seed))*.8 - .4) + max(big, big*.85 + small*.55);
+  float dd = e - y;
+  float fringe = (noise(p*vec2(38., 38.) + seed) - .5) * .012;
+  float inside = smoothstep(-.004, .006, dd + fringe);
+  // Inner lobes: little rounded ridges below the top edge, each with its own lit rim.
+  float lobes = noise(vec2(x*freq*3.3 + T*speed, y*9. + seed));
+  float depthShade = smoothstep(.02, .30, dd - lobes*.04);
+  vec3 c = mix(rim, body, smoothstep(0., .03, dd));
+  c = mix(c, shadow, depthShade * .7);
+  c += rim * exp(-dd*55.) * .25;
+  c = mix(c, col, haze);
+  return mix(col, c, inside);
 }
-float wash(vec2 p){
-    mat2 a=mat2(1.64,1.23,-1.23,1.64);
-    float v=.54*noise2(p);
-    p=a*p+7.1; v+=.27*noise2(p);
-    p=a*p+3.4; v+=.13*noise2(p);
-    return v+.06*noise2(a*p);
-}
-
-
-vec3 paint(vec2 u){
-    vec2 q=u+.009*M;
-    float z=1.-q.y,x=q.x-.255+.21*z;
-    float a=x/(.65+z)+.07*sin(.44*T)+.026*sin(5.*z+.35*T);
-    float fan=noise2(vec2(12.*a,T*.095))+.55*noise2(vec2(38.*a+3.,T*.106));
-    float light=bell(a*2.6);
-    vec3 c=mix(vec3(.009,.112,.23),vec3(.0,.65,.65),exp2(-2.7*z)*(.6+.55*light));
-    c+=vec3(.23,.46,.33)*light*(.11+.96*fan)*exp2(-1.78*z);
-    vec2 p=vec2(q.x*5.,2.15/(z+.2));
-    float w=wash(p+vec2(.12*T,.063*T));
-    float k=noise2(p*vec2(1.5,1.)+w*3.-.116*T);
-    float m=noise2(p*.84-1.9*k+.08*T);
-    c+=vec3(.4,.48,.35)*exp2(-8.8*z)*(.54*w+bell((k-.55)*7.)+.52*bell((m-.49)*8.));
-    for(int i=0;i<3;i++){
-        float j=float(i);
-        vec2 v=u+M*.009*j;
-        float h=.09+.47*sq(2.*v.x-1.)-.135*j+.119*sin(5.*v.x+j*2.)+.24*(wash(v*vec2(9.,5.)+j*9.)-.5);
-        vec3 reef=mix(vec3(.018,.29,.315),vec3(.005,.054,.115),j*.48);
-        reef+=vec3(.01,.09,.068)*bell((h-v.y)/.048)*fan;
-        c=mix(c,reef,smoothstep(-.044,.032,h-v.y)*(.54+.225*j));
-    }
-    vec2 v=u+.024*M;
-    for(int i=0;i<7;i++){
-        float j=float(i),y=v.y/(.31+.16*cos(4.*j));
-        float b=(j<3.?v.x:1.-v.x)-.036*mod(j,4.)-.01;
-        b-=y*(.038+.036*sin(5.*y+j+.53*T)+.029*sin(.39*T+j));
-        float width=.019*max(0.,1.-sq(1.7*y-.7));
-        c=mix(c,vec3(.004,.073,.104)+vec3(.0,.07,.05)*y,.78*(1.-smoothstep(-.006,.009,abs(b)-width))*(1.-smoothstep(.84,1.,y)));
-    }
-    return c;
-}
-
 void main(){
-    vec2 uv=gl_FragCoord.xy/R;
-    float ar=R.x/R.y;
-    // Keep both margins in the pill and crop the vertical field.
-    uv.y=.5+(uv.y-.5)*min(1.,1.50/ar);
-    vec3 rgb=paint(uv);
-    float grain=hash(gl_FragCoord.xy);
-    gl_FragColor=vec4(clamp(rgb+.02*(grain-.5),0.,1.),1.);
+  vec2 uv = gl_FragCoord.xy / R;
+  float asp = R.x / R.y;
+  vec2 p = vec2((uv.x - .5) * asp + M.x*.02, uv.y);
+
+  // Golden-hour sky: lilac overhead, rose in the middle, peach at the horizon.
+  vec3 col = mix(vec3(1.,.87,.76), vec3(1.,.77,.86), smoothstep(.05,.45,uv.y));
+  col = mix(col, vec3(.80,.74,1.), smoothstep(.45,1.,uv.y));
+
+  // The low sun, peeking over the back clouds.
+  vec2 sun = vec2(-.20*asp + M.x*.04, .27 + M.y*.02);
+  float sd = length(p - sun);
+  col += vec3(1.,.92,.78) * (exp(-sd*9.)*.7 + exp(-sd*2.)*.2);
+
+  // A few early stars in the lilac.
+  vec2 sg = floor(p*90.);
+  col += step(.997, hash(sg)) * smoothstep(.62, 1., uv.y) * (.5 + .5*sin(T*2. + hash(sg+3.)*30.)) * .4;
+
+  // Banks rising from the bottom, back to front: paler and hazier far away.
+  vec2 q = p + vec2(M.x*.01, 0.);
+  col = bank(col, q,               .20, .07, 2.2, .010, 1., vec3(1.,.93,.88), vec3(1.,.84,.90), vec3(.86,.76,.95), .45, 0.);
+  col = bank(col, q + vec2(3.1,0), .12, .09, 1.7, .016, 4., vec3(1.,.90,.84), vec3(1.,.78,.88), vec3(.80,.68,.93), .18, 0.);
+  col = bank(col, q + vec2(7.7,0), .03, .10, 1.3, .024, 9., vec3(1.,.94,.90), vec3(1.,.80,.88), vec3(.74,.62,.90), .0, 0.);
+  // And a bank hanging from the top, lit on its underside.
+  col = bank(col, q + vec2(5.3,0), -.01, .08, 1.5, -.012, 13., vec3(1.,.88,.92), vec3(.93,.80,.96), vec3(.78,.72,.98), .15, 1.);
+
+  gl_FragColor = vec4(col, 1.);
 }
 `,
-  // Frutiger Aero: Fresh air and a bead of dew on a translucent lime leaf.
-  aero: `// Quiet Type / Frutiger Aero / Living studies
-precision highp float;
-uniform vec2 R;
-uniform float T;
-uniform vec2 M;
 
-float sq(float x){return x*x;}
-float bell(float x){return exp2(-x*x);}
-float hash(vec2 p){
-    vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
-    q+=dot(q,q.yzx+33.33);
-    return fract((q.x+q.y)*q.z);
+  lagoon: SCENE_COMMON + `
+// Nets of light on the sand: the bright edges between moving Voronoi cells.
+float caustic(vec2 p, float t){
+  vec2 i = floor(p), f = fract(p);
+  float f1 = 9., f2 = 9.;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 h = hash2(i + g);
+    vec2 o = g + .5 + .38*sin(t*.7 + 6.2831*h) - f;
+    float d = dot(o, o);
+    if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) { f2 = d; }
+  }
+  return exp(-(sqrt(f2) - sqrt(f1)) * 9.);
 }
-float noise2(vec2 p){
-    vec2 i=floor(p), f=fract(p);
-    f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
-               mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
-}
-float wash(vec2 p){
-    mat2 a=mat2(1.64,1.23,-1.23,1.64);
-    float v=.54*noise2(p);
-    p=a*p+7.1; v+=.27*noise2(p);
-    p=a*p+3.4; v+=.13*noise2(p);
-    return v+.06*noise2(a*p);
-}
-
-vec3 dew(vec3 c,vec2 p){
-    if(dot(p,p)>4.)return c;
-    float r=length(p*vec2(1.+.075*p.y,1.-.045*p.x));
-    vec3 b=c*(.79+.29*p.y)+vec3(.02,.09,.065);
-    b+=vec3(.65,.71,.68)*bell(length((p-vec2(-.32,.46))*vec2(3.4,5.)));
-    b+=vec3(.35,.42,.27)*bell((r-.82)*8.)*max(0.,-p.y);
-    b+=.37*bell((r-.97)*15.);
-    c*=1.-.22*bell(length(p-vec2(.13,-.28))*.95);
-    return mix(c,b,1.-smoothstep(.89,1.08,r));
-}
-
-vec3 paint(vec2 u){
-    vec2 q=u+.006*M;
-    vec3 c=mix(vec3(.79,.96,.89),vec3(.026,.43,.73),smoothstep(.28,1.03,q.y+.09*q.x));
-    float veil=wash(q*vec2(3.9,7.)+vec2(-.052*T,1.));
-    c=mix(c,vec3(.87,.984,.95),.76*smoothstep(.44,.71,veil)*bell((q.y-.75)/.22));
-    c+=vec3(.24,.145,.071)*bell((q.x-.23-.16*sin(.29*T))/.25)*bell((q.y-.82)/.31);
-    float back=q.y-.06-.62*sq(q.x+.05)-.045*sin(.36*T+3.*q.x);
-    c=mix(c,mix(vec3(.012,.51,.47),vec3(.58,.93,.53),bell((back+.09)/.17)),1.-smoothstep(-.026,.026,back));
-    c+=.17*bell(back/.013);
-    float blade=q.y-.19+.16*cos(3.4*q.x)-.04*sin(.45*T+q.x*4.);
-    c=mix(c,vec3(.015,.58,.51)+vec3(.21,.3,.16)*bell(blade/.11),1.-smoothstep(-.012,.012,blade));
-    c+=.27*bell(blade/.009);
-    q=u+.024*M;
-    q.y-=(.27+q.x)*.066*sin(.49*T+q.x*3.);
-    q.x+=.018*sin(.32*T+q.y*3.);
-    float x=q.x,h=.776-1.06*x+.13*sin(5.*x)-q.y;
-    float v=h-(.28-.27*x+.055*cos(6.*x));
-    float vein=sin(52.*(x+.49*v+.53*v*v)+2.*sin(8.*x));
-    float sheen=bell((v+.15+.1*sin(.47*T+6.*x))/.069);
-    vec3 leaf=mix(vec3(.01,.405,.28),vec3(.665,.916,.147),clamp(.48+v+.27*sin(5.*x+1.)+.23*bell(h/.12),0.,1.));
-    leaf+=vec3(.15,.13,.069)*(bell(v/.012)+.57*bell((v+.03)/.07)+.32*sq(.5+.5*vein));
-    leaf+=vec3(.25,.19,.14)*bell(h/.026)+vec3(.22,.18,.13)*sheen;
-    vec2 r=q-vec2(.173+.009*sin(.4*T),.506+.009*cos(.4*T));
-    leaf=dew(leaf,r*vec2(15.8,11.3));
-    leaf=dew(leaf,(q-vec2(.263,.417))*vec2(41.,30.));
-    leaf=dew(leaf,(q-vec2(.078,.57))*vec2(62.,46.));
-    c=mix(c,leaf,smoothstep(-.004,.005,h));
-    return c+.084*bell((h+.022)/.045);
-}
-
 void main(){
-    vec2 uv=gl_FragCoord.xy/R;
-    float ar=R.x/R.y;
-    // Keep both margins in the pill and crop the vertical field.
-    uv.y=.5+(uv.y-.5)*min(1.,1.50/ar);
-    vec3 rgb=paint(uv);
-    float grain=hash(gl_FragCoord.xy);
-    gl_FragColor=vec4(clamp(rgb+.02*(grain-.5),0.,1.),1.);
+  vec2 uv = gl_FragCoord.xy / R;
+  float asp = R.x / R.y;
+  vec2 p = vec2(uv.x * asp, uv.y);
+
+  // Depth: a sand bar shallows the lower left; it deepens to the upper right.
+  // A curving sand bar along the lower left, dropping off into the deep water.
+  float bar = (1. - uv.x)*.55 + (1. - uv.y)*.75 + (fbm(p*1.4 + 3.) - .5)*.45;
+  float depth = smoothstep(.62, .98, 1.38 - bar) * .85 + smoothstep(.2, 1.4, 1.38 - bar) * .15;
+
+  // Sand with long ripples.
+  float rip = sin((p.x*.55 + p.y)*70. + fbm(p*4.)*9.) * .5 + .5;
+  vec3 sand = vec3(.97,.90,.74) * (.90 + .10*rip) + (noise(p*300.) - .5)*.04;
+
+  // Clear water over it: light lost to depth, the colour of the water taking over.
+  vec3 absorb = exp(-depth * vec3(2.6, .85, .55) * 1.6);
+  vec3 water = mix(vec3(.30,.90,.86), vec3(.0,.40,.68), smoothstep(.15, 1., depth));
+  vec3 col = mix(water, sand * absorb * vec3(.92,1.,.98) + water * .15, pow(1. - depth, 1.4) * .92);
+  // The lip of the drop-off, a pale line where the sand ends.
+  col += vec3(.75,1.,.95) * exp(-pow((depth - .12) * 14., 2.)) * .12;
+
+  // Sunlight focused into nets on the sand, stronger where it is shallow.
+  vec2 w = p * 5. + vec2(fbm(p*2. + T*.05), fbm(p*2. - T*.04)) * 1.2 + M * .25;
+  float c = caustic(w, T) * .6 + caustic(w*1.4 + 4.1, T*1.15) * .4;
+  col += vec3(.85,1.,.95) * pow(c, 2.2) * pow(1. - depth, 1.5) * .42;
+
+  // Slow cloud shadows drifting over the water.
+  float cs = smoothstep(.45, .75, fbm(p*.7 + vec2(T*.015, T*.008)));
+  col *= 1. - cs * .16;
+
+  // Tiny glints where the surface catches the sun, each lasting a moment.
+  vec2 gc = floor(p * 140.);
+  float gh = hash(gc);
+  float blink = pow(max(0., sin(T * (1.5 + 2.*gh) + gh * 60.)), 24.);
+  col += vec3(1.) * step(.985, gh) * blink * .55;
+
+  col *= 1. - .12 * pow(length(uv - .5) * 1.2, 2.);
+  gl_FragColor = vec4(col, 1.);
 }
 `,
 };
 
-/** The recording pill's glow, six colours per scene, from the same studies. */
+/** Six colours per scene, for the drop on the Talk page and the scene's fallback. */
 const SCENE_GLOWS = {
   candy: [
-    [255, 150, 181],
-    [255, 179, 152],
-    [255, 212, 155],
-    [245, 177, 199],
-    [203, 146, 186],
-    [166, 204, 208],
+    [255, 176, 205],
+    [255, 214, 186],
+    [206, 190, 255],
+    [255, 198, 222],
+    [190, 170, 240],
+    [255, 232, 214],
   ],
   lagoon: [
-    [23, 175, 195],
-    [64, 218, 198],
-    [141, 238, 208],
-    [87, 204, 224],
-    [38, 143, 175],
-    [71, 181, 167],
+    [64, 214, 204],
+    [140, 236, 222],
+    [18, 132, 170],
+    [96, 200, 226],
+    [240, 226, 188],
+    [42, 170, 190],
   ],
   aero: [
-    [82, 215, 255],
-    [152, 246, 234],
-    [178, 234, 91],
-    [91, 203, 132],
-    [41, 184, 207],
-    [211, 247, 145],
+    [90, 190, 255],
+    [190, 236, 255],
+    [120, 205, 60],
+    [60, 150, 230],
+    [210, 246, 140],
+    [255, 255, 255],
   ],
 };

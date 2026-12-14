@@ -223,12 +223,40 @@ html[data-qt-scene="prism"] { --text: #eceef3; --bg: #0a0b0e; color-scheme: dark
 [data-qt-scene] .qt-rail, [data-qt-scene] .qt-statusbar { background: transparent; backdrop-filter: none; }
 [data-qt-scene] .qt-statusbar { border-top-color: transparent; }
 [data-qt-scene] .qt-scroll { mask-image: none; }
-[data-qt-scene] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 58%, transparent); }
-[data-qt-scene="aero"] .qt-scene-veil, [data-qt-scene="candy"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 64%, transparent); }
+[data-qt-scene] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 40%, transparent); }
+[data-qt-scene="candy"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 34%, transparent); }
+@media (prefers-color-scheme: dark) { html:not([data-qt-scene="prism"]) .qt-scene-veil { background: color-mix(in srgb, var(--bg) 74%, transparent) !important; } }
+#scene { filter: none; }
+
+/* Each theme's own finish. Frutiger Aero: glossy glass, deep sky-blue ink. */
+@media (prefers-color-scheme: light) {
+  html[data-qt-scene="aero"] { --text: #0b2e55; }
+  html[data-qt-scene="candy"] { --text: #47284f; }
+  html[data-qt-scene="lagoon"] { --text: #06343f; }
+}
+[data-qt-scene="aero"] .qt-page-head h1 { text-shadow: 0 1px 0 rgba(255,255,255,.75), 0 0 24px rgba(255,255,255,.6); }
+[data-qt-scene="aero"] kbd, [data-qt-scene="aero"] .button.ghost {
+  background: linear-gradient(#ffffff, #eef8ff 48%, #d3ecff 52%, #e9f6ff); color: #0b3a6b;
+  box-shadow: inset 0 0 0 1px rgba(40,120,210,.38), inset 0 1px 0 #fff, 0 1px 3px rgba(20,80,160,.18); border-radius: 9px; }
+[data-qt-scene="aero"] .button.ghost:hover { box-shadow: inset 0 0 0 1px rgba(30,130,240,.8), inset 0 1px 0 #fff, 0 0 10px rgba(60,170,255,.45); }
+[data-qt-scene="aero"] .button:not(.ghost), [data-qt-scene="aero"] .switch:checked {
+  background: linear-gradient(#7fd0ff, #2b97f0 50%, #1b7fe0 51%, #46b4ff); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), inset 0 0 0 1px rgba(10,80,170,.45); }
+/* Cotton Candy: pearl and spun sugar, plum ink. */
+[data-qt-scene="candy"] kbd, [data-qt-scene="candy"] .button.ghost {
+  background: linear-gradient(135deg, #fffafd, #ffe3f0 38%, #ece4ff 68%, #fff6f2); color: #5a2f63;
+  box-shadow: inset 0 0 0 1px rgba(214,140,190,.45), 0 2px 8px rgba(230,150,200,.25); border-radius: 999px; }
+[data-qt-scene="candy"] .button:not(.ghost), [data-qt-scene="candy"] .switch:checked {
+  background: linear-gradient(135deg, #ff8fbf, #c49bff); box-shadow: 0 2px 10px rgba(255,140,190,.45); }
+[data-qt-scene="candy"] .button { border-radius: 999px; }
+/* Blue Lagoon: wet glass over the water, deep-water ink, coral for what matters. */
+[data-qt-scene="lagoon"] kbd, [data-qt-scene="lagoon"] .button.ghost {
+  background: rgba(255,255,255,.38); color: #06343f; backdrop-filter: blur(6px);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.75), inset 0 -1px 0 rgba(0,90,110,.12), 0 2px 8px rgba(0,80,100,.12); }
+[data-qt-scene="lagoon"] .button:not(.ghost), [data-qt-scene="lagoon"] .switch:checked {
+  background: linear-gradient(#ff8a7a, #ff6f61); box-shadow: 0 2px 10px rgba(255,111,97,.35); }
 [data-qt-scene] .row .d, [data-qt-scene] .muted, [data-qt-scene] .qt-group-title, [data-qt-scene] .list .meta { color: var(--ink-2); }
 /* The Original theme's backdrop is the pill's own living rainbow glow, rising from the
    bottom of the window. */
-#scene { filter: brightness(.9) saturate(.88); }
 #aurora { opacity: .85; }
 [data-qt-scene="prism"] #scene, html:not([data-qt-scene="prism"]) #aurora { display: none; }
 [data-qt-scene="prism"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 42%, transparent); }
@@ -684,12 +712,12 @@ const WORLDS = {
       }
     },
   },
-  // Cotton Candy: sugar sprinkles tumble down, soft candy-floss puffs drift past, and
-  // sugar crystals glint.
+  // Cotton Candy: soft candy-floss puffs drift past and sugar crystals glint; a click
+  // throws a handful of sprinkles.
   candy: {
-    count: 70,
+    count: 34,
     spawn(w, h, p, burst) {
-      const kind = burst ? "sprinkle" : p.i < 44 ? "sprinkle" : p.i < 54 ? "puff" : "glint";
+      const kind = burst ? "sprinkle" : p.i < 8 ? "puff" : "glint";
       const cols = SCENE_GLOWS.candy.concat([WHITE, [255, 214, 232]]);
       Object.assign(p, { kind, c: pick(cols), ph: rand(0, 7), sp: rand(0.6, 1.8), life: Infinity, rot: rand(0, 6.3), vr: rand(-0.04, 0.04) });
       if (kind === "sprinkle") Object.assign(p, { x: rand(0, w), y: burst ? 0 : rand(-h, h), r: rand(2.2, 3.6), bvx: rand(-0.12, 0.12), bvy: rand(0.35, 0.9) });
@@ -714,38 +742,36 @@ const WORLDS = {
       }
     },
   },
-  // Blue Lagoon: bubbles rise and wobble up through the water, and slow shafts of
-  // sunlight sway down from the surface.
+  // Blue Lagoon, seen from above: little fish shadows glide and turn over the sand (and
+  // dart away from the pointer), and the surface glints; a click sends up a spray of light.
   lagoon: {
-    count: 60,
+    count: 30,
     spawn(w, h, p, burst) {
-      Object.assign(p, { kind: "bubble", x: rand(0, w), y: burst ? 0 : rand(0, h + 40), r: Math.random() < 0.8 ? rand(1.5, 4.5) : rand(5, 10),
-        bvx: 0, bvy: 0, ph: rand(0, 7), sp: rand(1, 2.4), life: Infinity });
-      p.bvy = -0.25 - p.r * 0.09;
+      const kind = burst ? "glint" : p.i < 7 ? "fish" : "glint";
+      Object.assign(p, { kind, ph: rand(0, 7), life: Infinity });
+      if (kind === "fish") {
+        const a = rand(0, Math.PI * 2), sp = rand(0.35, 0.7);
+        Object.assign(p, { x: rand(0, w), y: rand(0, h), a, sp, len: rand(14, 24), bvx: Math.cos(a) * sp, bvy: Math.sin(a) * sp });
+      } else Object.assign(p, { x: rand(0, w), y: rand(0, h), r: rand(1, 2), bvx: 0, bvy: 0, sp: rand(0.8, 2) });
     },
     draw(g, p, t, k) {
-      const x = p.x + Math.sin(t * p.sp + p.ph) * (2 + p.r * 0.6);
-      g.strokeStyle = rgba([220, 250, 255], 0.55 * k); g.lineWidth = Math.max(0.8, p.r * 0.16);
-      g.fillStyle = rgba([180, 240, 255], 0.08 * k);
-      g.beginPath(); g.arc(x, p.y, p.r, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.fillStyle = rgba(WHITE, 0.8 * k);
-      g.beginPath(); g.arc(x - p.r * 0.35, p.y - p.r * 0.35, Math.max(0.6, p.r * 0.22), 0, Math.PI * 2); g.fill();
-    },
-    behind(g, w, h, t) {
-      // Sun shafts from the surface.
-      g.save(); g.globalCompositeOperation = "lighter";
-      for (let i = 0; i < 6; i++) {
-        const cx = w * (0.08 + i * 0.17) + Math.sin(t * 0.25 + i * 1.7) * w * 0.05, spread = w * (0.05 + 0.02 * Math.sin(t * 0.4 + i));
-        const a = 0.035 + 0.025 * Math.sin(t * 0.6 + i * 2.1);
-        const grad = g.createLinearGradient(0, 0, 0, h * 0.9);
-        grad.addColorStop(0, "rgba(190,255,250," + a + ")"); grad.addColorStop(1, "rgba(190,255,250,0)");
-        g.fillStyle = grad; g.beginPath();
-        g.moveTo(cx - spread * 0.35, 0); g.lineTo(cx + spread * 0.35, 0); g.lineTo(cx + spread * 1.6 + w * 0.08, h * 0.9); g.lineTo(cx - spread * 0.4 + w * 0.08, h * 0.9);
-        g.closePath(); g.fill();
+      if (p.kind === "fish") {
+        // Wander: the heading drifts slowly, so each fish curves about.
+        const a = p.a + 0.9 * Math.sin(t * 0.22 + p.ph);
+        p.bvx = Math.cos(a) * p.sp; p.bvy = Math.sin(a) * p.sp;
+        const dir = Math.atan2(p.vy, p.vx), L = p.len, wig = Math.sin(t * 9 + p.ph) * 0.35;
+        g.save(); g.translate(p.x, p.y); g.rotate(dir);
+        g.fillStyle = "rgba(4,46,64," + 0.2 * k + ")";
+        g.beginPath(); g.ellipse(0, 0, L * 0.5, L * 0.16, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(-L * 0.42, 0);
+        g.lineTo(-L * 0.78, -L * 0.17 + wig * L * 0.2); g.lineTo(-L * 0.78, L * 0.17 + wig * L * 0.2); g.closePath(); g.fill();
+        g.restore();
+      } else {
+        const tw = p.burst ? 1 : Math.pow(Math.abs(Math.sin(t * p.sp + p.ph)), 8);
+        if (tw > 0.05) sparkle(g, p.x, p.y, p.r || 1.4, [235, 255, 250], tw * k);
       }
-      g.restore();
     },
-    recycle(p, w, h) { return p.y < -p.r - 10; },
+    recycle(p, w, h) { return p.x < -60 || p.x > w + 60 || p.y < -60 || p.y > h + 60; },
   },
   // Frutiger Aero: glossy glass orbs float up with a rainbow sheen, and lens-flare glints
   // shine in the sunlight.

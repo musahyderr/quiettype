@@ -174,7 +174,7 @@ mod tests {
         assert!(!p.contains("FONT_"), "every font placeholder is filled");
         assert!(!p.contains("SCENES_JS") && p.contains("SCENE_GLOWS"), "the scenes are built in");
         for t in THEMES.iter().skip(1) {
-            assert!(SCENES.contains(&format!("{t}: `")), "the {t} scene exists");
+            assert!(SCENES.contains(&format!("{t}: SCENE_COMMON + `")), "the {t} scene exists");
         }
         assert_eq!(p.matches("data:font/woff2;base64,").count(), 3);
         assert!(p.contains("app.receive") || p.contains("receive("), "the page can be answered");
