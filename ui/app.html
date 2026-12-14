@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mello</title>
+<style>
+/* The Quiet Type settings window's look (the owner's own design, from quiet-type's
+   qt.css and theme.css): a quiet left column with numbered sections, a thin page heading
+   with one italic serif word in the page's accent, small mono group titles over a
+   hairline, and rows set apart by space instead of boxes. Fonts are filled in by Rust. */
+@font-face { font-family: "Manrope"; src: FONT_MANROPE; font-weight: 200 800; }
+@font-face { font-family: "Instrument Serif"; src: FONT_SERIF; }
+@font-face { font-family: "Instrument Serif"; src: FONT_SERIF_ITALIC; font-style: italic; }
+:root {
+  --text: #13151b; --bg: #f4f2ec; --mid: #808080;
+  --ink-2: color-mix(in srgb, var(--text) 60%, transparent); --ink-3: var(--mid);
+  --line: color-mix(in srgb, var(--mid) 20%, transparent); --wash: color-mix(in srgb, var(--mid) 10%, transparent);
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace; --serif: "Instrument Serif", Georgia, serif;
+  --accent: #ec8070;
+}
+/* One accent per page (Quiet Type's "prism" colours). */
+body[data-page="talk"] { --accent: #ec8070; }
+body[data-page="history"] { --accent: #5cc4b0; }
+body[data-page="words"] { --accent: #d668a8; }
+body[data-page="model"] { --accent: #8e68de; }
+body[data-page="about"] { --accent: #4e70e2; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; overflow: hidden; background: var(--bg); color: var(--text);
+  font: 400 14px/1.55 "Manrope", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* ---- The left column ---- */
+nav { flex: none; width: 196px; display: flex; flex-direction: column; padding: 20px 0 16px 20px;
+  background: color-mix(in srgb, var(--text) 3%, var(--bg)); }
+.logo { display: flex; align-items: center; gap: 8px; margin: 2px 0 30px; font: italic 400 30px/1 var(--serif); letter-spacing: -.01em; }
+.logo i { width: 13px; height: 13px; border-radius: 50%; margin-top: 4px;
+  background: radial-gradient(circle at 35% 30%, #fff 0 12%, #c9ccd6 30%, #6d7280 70%, #3b3f4a);
+  box-shadow: 0 0 0 0 var(--accent); transition: box-shadow .4s; }
+body[data-status="listening"] .logo i { box-shadow: 0 0 0 4px color-mix(in srgb, #e5484d 30%, transparent); }
+body[data-status="working"] .logo i { box-shadow: 0 0 0 4px color-mix(in srgb, #f0a22e 35%, transparent); }
+nav ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.item { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 12px; padding: 7px 0;
+  font-size: 14px; color: var(--ink-2); cursor: pointer; transition: color .2s; }
+.item:hover { color: var(--text); }
+.item .num { width: 18px; font: 10.5px var(--mono); opacity: .55; }
+.item small { font: 10.5px var(--mono); color: var(--ink-3); }
+.item[aria-current="page"] { color: var(--text); }
+.item[aria-current="page"] .num { color: var(--accent); opacity: 1; }
+.item[aria-current="page"]::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--accent), transparent); }
+nav .foot { margin-top: auto; font: 10.5px var(--mono); color: var(--ink-3); }
+
+/* ---- The page ---- */
+main { flex: 1; overflow-y: auto; height: 100vh; }
+section { display: none; width: 100%; max-width: 760px; margin: 0 auto; padding: 30px 40px 48px; }
+section.on { display: block; animation: rise .32s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+h1 { margin: 0 0 18px; font-weight: 300; font-size: 34px; line-height: 1.1; letter-spacing: -.025em; }
+h1 em { font: italic 400 1em var(--serif); letter-spacing: 0; color: var(--accent); }
+.group { display: flex; align-items: center; gap: 12px; margin: 26px 0 4px; font: 400 11px var(--mono);
+  letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+.group::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 0; }
+.row .t { font-weight: 500; }
+.row .d { font-size: 12px; color: var(--ink-3); }
+.muted { color: var(--ink-3); }
+kbd { white-space: nowrap; font: 600 11.5px var(--mono); padding: 3px 8px; border-radius: 6px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--line); }
+.button { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 999px; padding: 8px 16px;
+  background: var(--text); color: var(--bg); font-weight: 600; font-size: 13px; transition: transform .12s, opacity .2s; }
+.button:active { transform: scale(.97); }
+.button.ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.button.ghost:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.button:disabled { opacity: .35; cursor: default; }
+.switch { appearance: none; flex: none; width: 34px; height: 20px; border-radius: 99px; background: color-mix(in srgb, var(--mid) 35%, transparent);
+  position: relative; margin: 0; cursor: pointer; transition: background .2s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px #0003; transition: transform .22s cubic-bezier(.3,1.4,.5,1); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(14px); }
+
+/* The Talk page's stage: the mercury drop alone, lit from below in the accent. */
+.hero { position: relative; display: grid; place-items: center; height: 150px; margin-bottom: 6px; border-radius: 14px; overflow: hidden;
+  background: radial-gradient(60% 90% at 50% 120%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    color-mix(in srgb, var(--text) 3%, transparent); }
+.drop { position: relative; width: 62px; height: 62px; border-radius: 50%; animation: bob 5.6s ease-in-out infinite;
+  background: radial-gradient(circle at 34% 28%, #fff 0 7%, #e9ebf1 16%, #a9aebb 42%, #5b606d 74%, #2f323b 100%);
+  box-shadow: inset -6px -8px 14px #0005, inset 5px 6px 10px #fff8, 0 14px 22px -10px #13151b66; }
+.drop::before { content: ""; position: absolute; inset: 0; border-radius: 50%; mix-blend-mode: overlay; opacity: .55;
+  background: conic-gradient(from 0deg, #ec8070, #8e68de, #5cc4b0, #ecba68, #ec8070); animation: turn 9s linear infinite; }
+.drop::after { content: ""; position: absolute; left: 50%; bottom: -26px; width: 50px; height: 8px; margin-left: -25px; border-radius: 50%;
+  background: #13151b; filter: blur(5px); opacity: .18; animation: shade 5.6s ease-in-out infinite; }
+body[data-status="listening"] .drop { animation: bob 5.6s ease-in-out infinite, pulse 1.1s ease-in-out infinite; }
+body[data-status="working"] .drop::before { animation-duration: 1.6s; opacity: .8; }
+@keyframes bob { 50% { transform: translateY(-5px); } }
+@keyframes shade { 50% { transform: scale(.85); opacity: .12; } }
+@keyframes turn { to { rotate: 360deg; } }
+@keyframes pulse { 50% { scale: 1.07; } }
+.state { position: absolute; left: 16px; bottom: 12px; font: 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.state i { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #2f9e6b; vertical-align: 0; }
+body[data-status="listening"] .state i { background: #e5484d; }
+body[data-status="working"] .state i { background: #f0a22e; }
+body[data-status="paused"] .state i { background: var(--mid); }
+
+/* History */
+.toolbar h1 { white-space: nowrap; }
+.toolbar { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.search { border: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 6px 2px; width: 220px; outline: none; }
+.search:focus { border-color: var(--accent); }
+.history { list-style: none; margin: 8px 0 0; padding: 0; }
+.history li { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.history li.new { animation: arrive 1.2s ease both; }
+@keyframes arrive { from { background: color-mix(in srgb, var(--accent) 14%, transparent); } }
+.history .text { font-size: 15px; overflow-wrap: anywhere; }
+.history .meta { grid-column: 1; font: 10.5px var(--mono); color: var(--ink-3); letter-spacing: .02em; }
+.copy { grid-row: 1 / span 2; grid-column: 2; align-self: center; border: 0; background: none; color: var(--ink-2); font-size: 12px; font-weight: 600;
+  padding: 5px 12px; border-radius: 999px; opacity: 0; transition: opacity .15s, box-shadow .15s; }
+.history li:hover .copy, .copy:focus-visible, .copy.done { opacity: 1; }
+.copy:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
+.copy.done { color: var(--accent); }
+.empty { padding: 40px 0; text-align: center; color: var(--ink-3); border: 0 !important; display: block !important; }
+.empty b { display: block; font: italic 400 24px var(--serif); color: var(--text); margin-bottom: 4px; }
+
+/* Words */
+.note { padding: 12px 16px; border-radius: 10px; background: var(--wash); color: var(--ink-2); font-size: 13px; margin: 0 0 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; align-items: center; }
+.chips .w { display: inline-flex; align-items: center; gap: 4px; padding: 4px 5px 4px 12px; border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; animation: rise .2s ease both; }
+.chips .w button, .fix button.x { border: 0; background: none; color: var(--ink-3); width: 22px; height: 22px; border-radius: 50%; line-height: 1; font-size: 15px; }
+.chips .w button:hover, .fix button.x:hover { color: var(--accent); background: var(--wash); }
+.chips input, .fix input { border: 0; border-bottom: 1px solid var(--line); background: transparent; outline: none; padding: 6px 2px; }
+.chips input { min-width: 200px; flex: 1; }
+.chips input:focus, .fix input:focus { border-color: var(--accent); }
+.fix, .fixhead { display: grid; grid-template-columns: 1fr 24px 1fr 28px; gap: 12px; align-items: center; }
+.fix { padding: 6px 0; }
+.fix input { min-width: 0; }
+.fix .arrow { text-align: center; color: var(--accent); }
+.fixhead { padding: 8px 0 0; font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--ink-3); }
+.add { margin-top: 12px; }
+.savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 14px; padding: 22px 0 6px; background: linear-gradient(transparent, var(--bg) 35%); }
+.savebar span { font-size: 13px; color: var(--ink-3); }
+
+/* Model and About */
+.model-name { font: italic 400 30px/1.15 var(--serif); margin: 10px 0 4px; }
+dl { display: grid; grid-template-columns: 130px 1fr; gap: 10px 20px; margin: 14px 0 0; }
+dt { font: 10.5px/22px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--ink-3); }
+dd { margin: 0; }
+.link { color: var(--text); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
+.link:hover { text-decoration-color: var(--accent); }
+.tag { font: 10.5px var(--mono); padding: 2px 8px; border-radius: 99px; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.privacy { font: 400 22px/1.4 var(--serif); margin: 4px 0 22px; max-width: 30em; }
+.privacy em { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style>
+</head>
+<body data-page="talk" data-status="ready">
+<nav aria-label="Sections">
+  <div class="logo"><i></i>mello</div>
+  <ol>
+    <li><button class="item" data-page="talk" aria-current="page"><span class="num">01</span>Talk</button></li>
+    <li><button class="item" data-page="history"><span class="num">02</span>History</button></li>
+    <li><button class="item" data-page="words"><span class="num">03</span>Words <small id="wordcount"></small></button></li>
+    <li><button class="item" data-page="model"><span class="num">04</span>Voice</button></li>
+    <li><button class="item" data-page="about"><span class="num">05</span>About</button></li>
+  </ol>
+  <div class="foot" id="version"></div>
+</nav>
+
+<main>
+  <section id="talk" class="on">
+    <h1>Hold the key, <em>speak.</em></h1>
+    <div class="hero"><div class="drop"></div><span class="state"><i></i><span id="chiptext">Ready</span></span></div>
+    <div class="group">How to</div>
+    <div class="row"><div><div class="t">Talk</div><div class="d">Hold the key, speak, let go. Your words are typed where your cursor is.</div></div><kbd id="hotkey1">Right Ctrl</kbd></div>
+    <div class="row"><div><div class="t">Cancel</div><div class="d">While speaking or writing it down. Nothing is typed.</div></div><kbd>Esc</kbd></div>
+    <div class="group">Listening</div>
+    <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when mello starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
+    <div class="row"><div><div class="t">Pause</div><div class="d">mello ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
+    <div class="group">So far</div>
+    <div class="row"><div class="t" id="count">Nothing dictated yet</div><button class="button ghost" data-go="history">See history</button></div>
+  </section>
+
+  <section id="history">
+    <div class="toolbar"><h1>What you <em>said.</em></h1>
+      <input class="search" id="search" type="search" placeholder="Search" aria-label="Search your dictations"></div>
+    <ul class="history" id="history-list"></ul>
+  </section>
+
+  <section id="words">
+    <h1>Your <em>words.</em></h1>
+    <p class="note" id="wordsoff" hidden>The word list is switched off for now while it's being improved. What you save here is kept and used once it's back on.</p>
+    <div class="group">Words</div>
+    <p class="muted" style="margin:6px 0 0">Names and words spelled the way you want them. Type one and press Enter.</p>
+    <div class="chips" id="chips"><input id="newword" placeholder="Add a word or name" aria-label="Add a word"></div>
+    <div class="group">Fixes</div>
+    <p class="muted" style="margin:6px 0 0">When mello keeps writing something one way and you want it another.</p>
+    <div class="fixhead"><span>mello writes</span><span></span><span>you want</span><span></span></div>
+    <div id="fixlist"></div>
+    <button class="button ghost add" id="addfix">+ Add a fix</button>
+    <div class="savebar"><button class="button" id="save" disabled>Save</button><span id="savemsg"></span></div>
+  </section>
+
+  <section id="model">
+    <h1>How it <em>listens.</em></h1>
+    <div class="group">In use</div>
+    <div class="model-name" id="mname"></div>
+    <div class="muted" id="mblurb"></div>
+    <dl>
+      <dt>Language</dt><dd id="mlang"></dd>
+      <dt>Runs on</dt><dd id="mdevice"></dd>
+      <dt>Made by</dt><dd id="mcredit"></dd>
+      <dt>Licence</dt><dd id="mlicence"></dd>
+      <dt>Source</dt><dd><button class="link" id="msource"></button></dd>
+    </dl>
+    <div class="group">Downloaded for this language</div>
+    <ul class="history" id="installed"></ul>
+    <p class="muted" style="margin-top:18px">Switching language or voice from this window comes next.</p>
+  </section>
+
+  <section id="about">
+    <h1>mello, <em>kept on this laptop.</em></h1>
+    <p class="privacy">Your voice, your words and your history <em>never leave this laptop.</em> mello only goes online to download a voice you choose.</p>
+    <div class="row"><div><div class="t">Version</div><div class="d" id="aboutversion"></div></div><button class="button ghost" id="folder">Open data folder</button></div>
+    <div class="group">Credits</div>
+    <ul class="history" id="credits"></ul>
+  </section>
+</main>
+
+<script>
+"use strict";
+// Talking to Rust: requests go out as JSON; answers come back through app.receive().
+const ask = (msg) => window.ipc && window.ipc.postMessage(JSON.stringify(msg));
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+const S = { history: [], words: [], fixes: [], saved: "", first: true };
+
+// ---- Pages ----
+function go(page) {
+  document.querySelectorAll(".item").forEach((x) => x.removeAttribute("aria-current"));
+  document.querySelector('.item[data-page="' + page + '"]').setAttribute("aria-current", "page");
+  document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === page));
+  document.body.dataset.page = page;
+  document.querySelector("main").scrollTop = 0;
+}
+document.querySelectorAll(".item").forEach((b) => b.addEventListener("click", () => go(b.dataset.page)));
+document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+
+// ---- Home ----
+const STATUS = { ready: "Ready", listening: "Listening…", working: "Writing it down…", paused: "Paused" };
+function showStatus(s) {
+  document.body.dataset.status = s;
+  $("chiptext").textContent = STATUS[s] || s;
+  $("paused").checked = s === "paused";
+}
+function when(iso) {
+  const t = new Date(iso), now = new Date(), mins = Math.round((now - t) / 60000);
+  if (isNaN(t)) return "";
+  if (mins < 1) return "just now";
+  if (mins < 60) return mins + " min ago";
+  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const days = Math.floor((new Date(now.toDateString()) - new Date(t.toDateString())) / 864e5);
+  if (days === 0) return "today " + time;
+  if (days === 1) return "yesterday " + time;
+  return t.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + time;
+}
+function showHistory(freshId) {
+  const q = $("search").value.trim().toLowerCase();
+  const list = $("history-list");
+  list.replaceChildren();
+  const rows = S.history.filter((h) => !q || h.text.toLowerCase().includes(q));
+  if (!rows.length) {
+    const li = el("li", "empty");
+    li.append(el("b", null, q ? "Nothing matches" : "Nothing yet"), q ? "Try another word." : "Hold Right Ctrl and say something. It will show up here.");
+    list.append(li);
+    return;
+  }
+  for (const h of rows) {
+    const li = el("li", h.id === freshId ? "new" : "");
+    const bits = [when(h.at)];
+    if (h.app) bits.push(h.app);
+    if (h.secs) bits.push(h.secs.toFixed(1) + " s spoken");
+    const copy = el("button", "copy", "Copy");
+    copy.addEventListener("click", () => {
+      ask({ do: "copy", text: h.text });
+      copy.textContent = "Copied"; copy.classList.add("done");
+      setTimeout(() => { copy.textContent = "Copy"; copy.classList.remove("done"); }, 1400);
+    });
+    li.append(el("div", "text", h.text), copy, el("div", "meta", bits.join("  ·  ")));
+    list.append(li);
+  }
+}
+$("search").addEventListener("input", () => showHistory());
+$("sounds").addEventListener("change", (e) => ask({ do: "sounds", on: e.target.checked }));
+$("paused").addEventListener("change", (e) => ask({ do: "pause", on: e.target.checked }));
+// Keep "5 min ago" honest while the window stays open.
+setInterval(() => { if (!$("search").value) showHistory(); }, 60000);
+
+// ---- Words ----
+const current = () => JSON.stringify([S.words, S.fixes.filter(([a, b]) => a.trim() && b.trim())]);
+function markDirty() {
+  const dirty = current() !== S.saved;
+  $("save").disabled = !dirty;
+  $("savemsg").textContent = dirty ? "Not saved yet" : "";
+  $("wordcount").textContent = S.words.length + S.fixes.length || "";
+}
+function showWords() {
+  const chips = $("chips"), input = $("newword");
+  chips.querySelectorAll(".w").forEach((w) => w.remove());
+  S.words.forEach((w, i) => {
+    const chip = el("span", "w", w);
+    const x = el("button", null, "×");
+    x.setAttribute("aria-label", "Remove " + w);
+    x.addEventListener("click", () => { S.words.splice(i, 1); showWords(); markDirty(); });
+    chip.append(x);
+    chips.insertBefore(chip, input);
+  });
+  const list = $("fixlist");
+  list.replaceChildren();
+  S.fixes.forEach((pair, i) => {
+    const row = el("div", "fix");
+    const a = el("input"), b = el("input");
+    a.value = pair[0]; b.value = pair[1];
+    a.placeholder = "e.g. Aisha"; b.placeholder = "e.g. Ayesha";
+    a.addEventListener("input", () => { pair[0] = a.value; markDirty(); });
+    b.addEventListener("input", () => { pair[1] = b.value; markDirty(); });
+    const x = el("button", "x", "×");
+    x.setAttribute("aria-label", "Remove this fix");
+    x.addEventListener("click", () => { S.fixes.splice(i, 1); showWords(); markDirty(); });
+    row.append(a, el("span", "arrow", "→"), b, x);
+    list.append(row);
+  });
+}
+$("newword").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const w = e.target.value.trim().replace(/\s+/g, " ");
+  if (w && !S.words.some((x) => x.toLowerCase() === w.toLowerCase())) { S.words.push(w); showWords(); markDirty(); }
+  e.target.value = "";
+});
+$("chips").addEventListener("click", (e) => { if (e.target.id === "chips") $("newword").focus(); });
+$("addfix").addEventListener("click", () => { S.fixes.push(["", ""]); showWords(); $("fixlist").lastChild.querySelector("input").focus(); });
+$("save").addEventListener("click", () => {
+  const fixes = S.fixes.filter(([a, b]) => a.trim() && b.trim());
+  ask({ do: "save_words", words: S.words, fixes });
+});
+
+// ---- Model and About ----
+function showModel(m, lang, installed) {
+  $("mname").textContent = m.name;
+  $("mblurb").textContent = m.blurb;
+  $("mlang").textContent = lang.english + (lang.native !== lang.english ? "  ·  " + lang.native : "");
+  $("mdevice").textContent = m.device;
+  $("mcredit").textContent = m.credit;
+  $("mlicence").textContent = m.licence;
+  $("msource").textContent = m.source.replace(/^https:\/\//, "");
+  $("msource").onclick = () => ask({ do: "open_link", url: m.source });
+  const list = $("installed");
+  list.replaceChildren();
+  for (const i of installed) {
+    const li = el("li");
+    li.style.display = "flex"; li.style.justifyContent = "space-between";
+    li.append(el("span", null, i.name));
+    if (i.id === m.id) li.append(el("span", "tag", "in use"));
+    list.append(li);
+  }
+}
+function showCredits(credits) {
+  const list = $("credits");
+  list.replaceChildren();
+  for (const c of credits) {
+    const li = el("li");
+    const name = el("button", "link", c.name);
+    name.onclick = () => ask({ do: "open_link", url: c.url });
+    li.append(name, el("span", "meta", c.what));
+    list.append(li);
+  }
+}
+$("folder").addEventListener("click", () => ask({ do: "open_folder" }));
+
+// ---- Answers from Rust ----
+window.app = {
+  receive(msg) {
+    if (msg.version) { $("version").textContent = "version " + msg.version; $("aboutversion").textContent = msg.version + "  ·  offline voice typing for Windows"; }
+    if (msg.hotkey) $("hotkey1").textContent = msg.hotkey;
+    if (msg.status) showStatus(msg.status);
+    if (msg.sounds != null) $("sounds").checked = msg.sounds;
+    if (msg.count != null) $("count").textContent = msg.count ? msg.count + (msg.count === 1 ? " dictation saved" : " dictations saved") : "Nothing dictated yet";
+    if (msg.history) { const fresh = !S.first && msg.history[0] && (!S.history[0] || msg.history[0].id !== S.history[0].id) ? msg.history[0].id : null; S.history = msg.history; showHistory(fresh); }
+    if (msg.words) {
+      S.words = msg.words.plain.slice(); S.fixes = msg.words.fixes.map((f) => f.slice());
+      S.saved = current(); $("wordsoff").hidden = msg.words.on; showWords(); markDirty();
+    }
+    if (msg.saved) { S.saved = current(); markDirty(); $("savemsg").textContent = "Saved"; }
+    if (msg.error) { $("savemsg").textContent = msg.error; }
+    if (msg.model) showModel(msg.model, msg.language, msg.installed || []);
+    if (msg.credits) showCredits(msg.credits);
+    S.first = false;
+  },
+};
+showHistory();
+ask({ do: "ready" });
+</script>
+</body>
+</html>

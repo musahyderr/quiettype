@@ -79,6 +79,12 @@ pub fn recent_transcripts(conn: &Connection, limit: u32) -> anyhow::Result<Vec<T
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// How many dictations your history holds.
+pub fn transcript_count(conn: &Connection) -> anyhow::Result<u64> {
+    let n: i64 = conn.query_row("SELECT COUNT(*) FROM transcripts", [], |r| r.get(0))?;
+    Ok(n as u64)
+}
+
 /// Writes one line to the privacy receipt: every time mello itself uses the internet.
 pub fn record_privacy(conn: &Connection, host: &str, purpose: &str, detail: &str) -> anyhow::Result<()> {
     conn.execute(

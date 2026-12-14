@@ -16,6 +16,7 @@ const QUIT: &str = "quit";
 pub struct Tray {
     icon: TrayIcon,
     pause_item: MenuItem,
+    sounds_item: CheckMenuItem,
 }
 
 impl Tray {
@@ -26,15 +27,20 @@ impl Tray {
         let open = MenuItem::with_id(OPEN, "Open mello", true, None);
         let pause_item = MenuItem::with_id(PAUSE, "Pause", true, None);
         // A tick box: muda flips the tick itself when clicked.
-        let sounds = CheckMenuItem::with_id(SOUNDS, "Sounds", true, sounds_on, None);
+        let sounds_item = CheckMenuItem::with_id(SOUNDS, "Sounds", true, sounds_on, None);
         let quit = MenuItem::with_id(QUIT, "Quit mello", true, None);
-        menu.append_items(&[&open, &pause_item, &sounds, &PredefinedMenuItem::separator(), &quit])?;
+        menu.append_items(&[&open, &pause_item, &sounds_item, &PredefinedMenuItem::separator(), &quit])?;
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip(Status::Idle.describe())
             .with_icon(icon_for(Status::Idle))
             .build()?;
-        Ok(Self { icon, pause_item })
+        Ok(Self { icon, pause_item, sounds_item })
+    }
+
+    /// Ticks or unticks Sounds (when they were switched in the app window).
+    pub fn show_sounds(&self, on: bool) {
+        self.sounds_item.set_checked(on);
     }
 
     /// Shows a new status: the dot's colour, the tooltip and the Pause/Resume wording.
@@ -82,7 +88,7 @@ fn icon_for(status: Status) -> Icon {
 }
 
 /// The dot's pixels: a filled circle with a soft edge, inside a pale ring.
-fn dot_pixels([r, g, b]: [u8; 3]) -> (Vec<u8>, u32) {
+pub(crate) fn dot_pixels([r, g, b]: [u8; 3]) -> (Vec<u8>, u32) {
     const SIZE: u32 = 32;
     let centre = SIZE as f32 / 2.0;
     let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);

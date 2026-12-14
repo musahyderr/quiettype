@@ -132,6 +132,32 @@ pub fn apply(text: &str, list: &WordList) -> String {
     out
 }
 
+/// The list as the app window edits it: the plain words and the fixes, each in the order
+/// they are in the file (a fix's wanted spelling isn't repeated as a plain word).
+pub fn for_editing(text: &str) -> (Vec<String>, Vec<(String, String)>) {
+    let list = parse(text);
+    let plain = list.words.into_iter().filter(|w| !list.fixes.iter().any(|(_, wanted)| same_text(w, wanted))).collect();
+    (plain, list.fixes)
+}
+
+/// Writes the list back as a file: the usual notes at the top, then one word per line, then
+/// one fix per line. Empty and too-long entries are left out, as `parse` would.
+pub fn to_text(words: &[String], fixes: &[(String, String)]) -> String {
+    let ok = |t: &str| !t.is_empty() && t.chars().count() <= MAX_LEN && !t.contains("->");
+    let mut out = String::from(STARTER);
+    out.push('\n');
+    for w in words.iter().map(|w| tidy(w)).filter(|w| ok(w)) {
+        out.push_str(&w);
+        out.push('\n');
+    }
+    for (heard, wanted) in fixes.iter().map(|(h, w)| (tidy(h), tidy(w))) {
+        if ok(&heard) && ok(&wanted) {
+            out.push_str(&format!("{heard} -> {wanted}\n"));
+        }
+    }
+    out
+}
+
 /// The same text, ignoring capitals.
 fn same_text(a: &str, b: &str) -> bool {
     a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
@@ -185,6 +211,17 @@ mod tests {
         let list = parse("# a note\n\n  Priya   Raman \nNEET\nAisha -> Ayesha\nneet\n");
         assert_eq!(list.words, vec!["Priya Raman", "NEET", "Ayesha"], "no duplicates, any capitals");
         assert_eq!(list.fixes, vec![("Aisha".to_string(), "Ayesha".to_string())]);
+    }
+
+    #[test]
+    fn the_window_round_trips_the_list() {
+        let words = vec!["Priya Raman".to_string(), " NEET ".to_string(), String::new(), "a -> b".to_string()];
+        let fixes = vec![("Aisha".to_string(), "Ayesha".to_string()), ("half".to_string(), String::new())];
+        let text = to_text(&words, &fixes);
+        let (plain, fixes_back) = for_editing(&text);
+        assert_eq!(plain, vec!["Priya Raman", "NEET"], "blank and arrow lines are dropped");
+        assert_eq!(fixes_back, vec![("Aisha".to_string(), "Ayesha".to_string())]);
+        assert_eq!(parse(&text).words, vec!["Priya Raman", "NEET", "Ayesha"]);
     }
 
     #[test]

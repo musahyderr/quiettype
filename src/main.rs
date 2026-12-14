@@ -14,7 +14,10 @@ use anyhow::Context;
 use mello::app::pill::Pill;
 use mello::app::sound::{self, Cue};
 use mello::app::tray::Tray;
+use mello::app::window::{AppWindow, Request};
 use mello::app::{AppEvent, MenuChoice, Notify, Status};
+use mello::catalog::ModelInfo;
+use serde_json::json;
 use mello::control::Control;
 use mello::hotkey;
 use mello::pipeline::{self, Job, Outcome};
@@ -61,6 +64,8 @@ fn main() -> anyhow::Result<()> {
     let (engine, device) =
         setup::load_with_repair(|| setup::load_fastest(info, &dir, &language, &conn), || setup::fetch(info, &conn))?;
     let on = if device == mello::stt::Device::Gpu { "graphics card" } else { "processor" };
+    // What the app window's Model page shows.
+    let about = About { language: language.clone(), model: info, device: on };
     println!("{} loaded on the {on} in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
 
     // 4. The window event loop. It must be made on the main thread, before anything that
@@ -125,8 +130,9 @@ fn main() -> anyhow::Result<()> {
                     latency_ms,
                     app_name,
                 };
-                if let Err(e) = repo::insert_transcript(&history, &row) {
-                    println!("  (couldn't save it to history: {e:#})");
+                match repo::insert_transcript(&history, &row) {
+                    Ok(_) => worker_notify(AppEvent::Saved),
+                    Err(e) => println!("  (couldn't save it to history: {e:#})"),
                 }
             }
             Outcome::Skipped(why) => {
@@ -154,7 +160,7 @@ fn main() -> anyhow::Result<()> {
     let (key_tx, key_rx) = mpsc::channel();
     let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, key_tx)
         .context("Couldn't listen for Right Ctrl")?;
-    let control = Control { keys: key_rx, jobs: job_tx, words_file, paused: paused.clone(), cancelled: cancelled.clone(), finishing, notify: notify.clone() };
+    let control = Control { keys: key_rx, jobs: job_tx, words_file: words_file.clone(), paused: paused.clone(), cancelled: cancelled.clone(), finishing, notify: notify.clone() };
     std::thread::Builder::new().name("control".into()).spawn(move || control.run())?;
     println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Quit from the tray icon by the clock.)");
 
@@ -166,6 +172,8 @@ fn main() -> anyhow::Result<()> {
     //    pill and the app window, and reacts to events from the other threads.
     let mut tray = None;
     let mut pill = None;
+    let mut app_window: Option<AppWindow> = None;
+    let mut status_now = Status::Idle;
     // WebView2 keeps its own files (cache, settings) here, inside mello's data folder.
     let mut web_context = WebContext::new(Some(paths::data_dir().join("webview")));
     event_loop.run(move |event, target, control_flow| {
@@ -176,6 +184,10 @@ fn main() -> anyhow::Result<()> {
                     Ok(t) => tray = Some(t),
                     Err(e) => println!("Couldn't show the tray icon: {e:#}"),
                 }
+                // `mello --open` opens the app window straight away.
+                if std::env::args().any(|a| a == "--open") {
+                    notify(AppEvent::Menu(MenuChoice::Open));
+                }
                 let cancel_notify = notify.clone();
                 match Pill::new(target, &mut web_context, move || cancel_notify(AppEvent::Cancel)) {
                     Ok(p) => pill = Some(p),
@@ -183,8 +195,12 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Status(status)) => {
+                status_now = status;
                 if let Some(t) = &tray {
                     t.show(status);
+                }
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "status": status_name(status) }));
                 }
                 if let Some(p) = &pill {
                     p.show_status(status);
@@ -225,24 +241,72 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Menu(MenuChoice::PauseOrResume)) => {
-                let now_paused = !paused.fetch_xor(true, Ordering::Relaxed);
-                println!("{}", if now_paused { "Paused." } else { "Resumed." });
-                if let Some(t) = &tray {
-                    t.show(if now_paused { Status::Paused } else { Status::Idle });
-                }
+                let on = !paused.load(Ordering::Relaxed);
+                status_now = set_paused(on, &paused, tray.as_ref(), app_window.as_ref());
+            }
+            Event::UserEvent(AppEvent::Window(Request::Pause { on })) => {
+                status_now = set_paused(on, &paused, tray.as_ref(), app_window.as_ref());
             }
             Event::UserEvent(AppEvent::Menu(MenuChoice::Sounds)) => {
-                let on = !sound::is_on();
-                sound::set_on(on);
-                let _ = repo::set_setting(&settings, sound::SETTING, &serde_json::Value::Bool(on));
-                println!("Sounds {}.", if on { "on" } else { "off" });
+                // The tray ticks its own box; the window is told.
+                set_sounds(!sound::is_on(), &settings, None, app_window.as_ref());
+            }
+            Event::UserEvent(AppEvent::Window(Request::Sounds { on })) => {
+                set_sounds(on, &settings, tray.as_ref(), None);
+            }
+            Event::UserEvent(AppEvent::Window(Request::Ready)) => {
+                if let Some(w) = &app_window {
+                    w.send(&everything(&settings, &about, &words_file, status_now));
+                }
+            }
+            Event::UserEvent(AppEvent::Saved) => {
+                if let Some(w) = &app_window {
+                    w.send(&recent_history(&settings));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::Copy { text })) => {
+                if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
+                    println!("Couldn't copy it: {e}");
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::SaveWords { words, fixes })) => {
+                let reply = match std::fs::write(&words_file, mello::words::to_text(&words, &fixes)) {
+                    Ok(()) => json!({ "saved": true }),
+                    Err(e) => json!({ "error": format!("Couldn't save it: {e}") }),
+                };
+                if let Some(w) = &app_window {
+                    w.send(&reply);
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::OpenFolder)) => {
+                let _ = std::process::Command::new("explorer.exe").arg(paths::data_dir()).spawn();
+            }
+            Event::UserEvent(AppEvent::Window(Request::OpenLink { url })) => {
+                if mello::app::window::safe_link(&url) {
+                    let _ = std::process::Command::new("explorer.exe").arg(&url).spawn();
+                }
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. }
+                if app_window.as_ref().is_some_and(|w| w.id() == window_id) =>
+            {
+                app_window = None; // closed for good; made again next time, so mello stays light
             }
             Event::UserEvent(AppEvent::Menu(MenuChoice::Quit)) => {
                 tray = None; // removes the icon from the tray before leaving
                 pill = None;
+                app_window = None;
                 *control_flow = ControlFlow::Exit;
             }
-            Event::UserEvent(AppEvent::Menu(MenuChoice::Open)) => println!("(The app window comes in the next step.)"),
+            Event::UserEvent(AppEvent::Menu(MenuChoice::Open)) => match &app_window {
+                Some(w) => w.focus(),
+                None => {
+                    let n = notify.clone();
+                    match AppWindow::new(target, &mut web_context, move |r| n(AppEvent::Window(r))) {
+                        Ok(w) => app_window = Some(w),
+                        Err(e) => println!("Couldn't open the window: {e:#}"),
+                    }
+                }
+            },
             _ => {}
         }
         // While the pill's card shows, look at the mouse 25 times a second so its × can be
@@ -255,6 +319,97 @@ fn main() -> anyhow::Result<()> {
             *control_flow = ControlFlow::WaitUntil(std::time::Instant::now() + std::time::Duration::from_millis(40));
         }
     })
+}
+
+/// What the app window's Model page describes.
+struct About {
+    language: String,
+    model: &'static ModelInfo,
+    device: &'static str,
+}
+
+fn status_name(status: Status) -> &'static str {
+    match status {
+        Status::Idle => "ready",
+        Status::Listening => "listening",
+        Status::Working => "working",
+        Status::Paused => "paused",
+    }
+}
+
+fn set_paused(on: bool, paused: &AtomicBool, tray: Option<&Tray>, window: Option<&AppWindow>) -> Status {
+    paused.store(on, Ordering::Relaxed);
+    println!("{}", if on { "Paused." } else { "Resumed." });
+    let status = if on { Status::Paused } else { Status::Idle };
+    if let Some(t) = tray {
+        t.show(status);
+    }
+    if let Some(w) = window {
+        w.send(&json!({ "status": status_name(status) }));
+    }
+    status
+}
+
+fn set_sounds(on: bool, settings: &db::Connection, tray: Option<&Tray>, window: Option<&AppWindow>) {
+    sound::set_on(on);
+    let _ = repo::set_setting(settings, sound::SETTING, &serde_json::Value::Bool(on));
+    println!("Sounds {}.", if on { "on" } else { "off" });
+    if let Some(t) = tray {
+        t.show_sounds(on);
+    }
+    if let Some(w) = window {
+        w.send(&json!({ "sounds": on }));
+    }
+}
+
+/// Your recent dictations (newest first) and how many there are in all.
+fn recent_history(conn: &db::Connection) -> serde_json::Value {
+    let rows = repo::recent_transcripts(conn, 200).unwrap_or_default();
+    let rows: Vec<_> = rows
+        .into_iter()
+        .map(|t| json!({ "id": t.id, "at": t.created_at, "text": t.text, "app": t.app_name, "secs": t.duration_ms as f64 / 1000.0 }))
+        .collect();
+    json!({ "history": rows, "count": repo::transcript_count(conn).unwrap_or(0) })
+}
+
+/// Everything the app window shows, sent when its page has loaded.
+fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path, status: Status) -> serde_json::Value {
+    let mut all = recent_history(conn);
+    let text = std::fs::read_to_string(words_file).unwrap_or_default();
+    let (plain, fixes) = mello::words::for_editing(&text);
+    let lang = mello::languages::find(&about.language);
+    let m = about.model;
+    let installed: Vec<_> = repo::installed_models(conn, &about.language)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| json!({ "id": r.id, "name": r.display_name }))
+        .collect();
+    let extra = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "hotkey": "Right Ctrl",
+        "status": status_name(status),
+        "sounds": sound::is_on(),
+        "words": { "plain": plain, "fixes": fixes, "on": mello::control::WORD_LIST_ON },
+        "language": {
+            "code": about.language,
+            "english": lang.map_or(about.language.as_str(), |l| l.english),
+            "native": lang.map_or(about.language.as_str(), |l| l.native),
+        },
+        "model": { "id": m.id, "name": m.display_name, "blurb": m.blurb, "credit": m.credit, "licence": m.licence,
+                   "source": m.source_url, "device": format!("This laptop's {}", about.device) },
+        "installed": installed,
+        "credits": [
+            { "name": m.display_name, "what": format!("{} ({})", m.credit, m.licence), "url": m.source_url },
+            { "name": "sherpa-onnx", "what": "runs the model (Apache-2.0)", "url": "https://github.com/k2-fsa/sherpa-onnx" },
+            { "name": "Manrope", "what": "typeface by Mikhail Sharanda (SIL OFL 1.1)", "url": "https://github.com/sharanda/manrope" },
+            { "name": "Instrument Serif", "what": "typeface by Instrument (SIL OFL 1.1)", "url": "https://github.com/Instrument/instrument-serif" },
+            { "name": "tao, wry and tray-icon", "what": "windows, pages and the tray (MIT / Apache-2.0)", "url": "https://github.com/tauri-apps/wry" },
+        ],
+    });
+    if let (Some(all), Some(extra)) = (all.as_object_mut(), extra.as_object()) {
+        all.extend(extra.clone());
+    }
+    all
 }
 
 /// What the pill says when a recording gave nothing to type.

@@ -5,6 +5,7 @@
 pub mod pill;
 pub mod sound;
 pub mod tray;
+pub mod window;
 
 use std::sync::Arc;
 
@@ -50,6 +51,10 @@ pub enum AppEvent {
     Problem(String),
     /// A tray menu item was clicked.
     Menu(MenuChoice),
+    /// The app window asked for something.
+    Window(window::Request),
+    /// A dictation was saved to your history (the app window shows it).
+    Saved,
 }
 
 /// The tray menu's items.
