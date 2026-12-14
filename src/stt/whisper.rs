@@ -28,14 +28,17 @@ pub struct WhisperEngine {
 
 impl WhisperEngine {
     /// Loads the model file into memory (takes a second or two; done once at start-up).
-    pub fn load(model_id: &str, path: &Path, language: &str) -> anyhow::Result<Self> {
+    /// `gpu`: run on the graphics card (only has an effect in builds with the `gpu` feature).
+    pub fn load(model_id: &str, path: &Path, language: &str, gpu: bool) -> anyhow::Result<Self> {
         if !path.exists() {
             anyhow::bail!("Model file not found: {}", path.display());
         }
         // Route whisper.cpp's own chatter into Rust's (silent) logging instead of the console.
         whisper_rs::install_logging_hooks();
         let path_str = path.to_str().context("model path is not valid text")?;
-        let ctx = WhisperContext::new_with_params(path_str, WhisperContextParameters::default())
+        let mut ctx_params = WhisperContextParameters::default();
+        ctx_params.use_gpu(gpu);
+        let ctx = WhisperContext::new_with_params(path_str, ctx_params)
             .with_context(|| format!("Couldn't load the Whisper model at {}", path.display()))?;
         Ok(Self { model_id: model_id.to_string(), ctx, threads: super::thread_count(), language: language.to_string() })
     }
@@ -91,14 +94,14 @@ mod tests {
 
     #[test]
     fn missing_model_file_is_a_clear_error() {
-        let err = WhisperEngine::load("x", Path::new("nope.bin"), "en").err().unwrap();
+        let err = WhisperEngine::load("x", Path::new("nope.bin"), "en", false).err().unwrap();
         assert!(err.to_string().contains("Model file not found"));
     }
 
     #[test]
     #[ignore = "needs models/whisper-base-en/ggml-base.en.bin"]
     fn silence_gives_no_words() {
-        let mut e = WhisperEngine::load("whisper-base-en", &base_en(), "en").unwrap();
+        let mut e = WhisperEngine::load("whisper-base-en", &base_en(), "en", false).unwrap();
         let text = e.transcribe(&vec![0.0; 16_000]).unwrap();
         assert_eq!(crate::typing::clean_text(&text), "", "got {text:?}");
         assert_eq!(e.model_id(), "whisper-base-en");

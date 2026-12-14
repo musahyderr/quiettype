@@ -103,8 +103,12 @@ A model is offered only for the languages it has passed.
 - **High precision vs compressed.** On this laptop, the high-precision turbo was both faster
   and as accurate as the compressed one. Strong laptops get high precision. Medium laptops
   get the compressed one, which is smaller in memory.
-- **Still slow.** Whisper turbo takes about as long as you spoke. The likely next big gain is
-  running it on the graphics card.
+- **Still slow.** Whisper turbo takes about as long as you spoke on the processor.
+- **Graphics card (Vulkan build, `scripts\build-gpu.cmd`).** On the owner's laptop, the built-in
+  Intel UHD chip took 15.5 s per Hindi clip, against 11.0 s on the processor, with the same
+  accuracy (29.5% against 29.3%). mello times both once per model and keeps the faster one, so
+  this laptop stays on the processor. The NVIDIA Quadro P620 is switched off by Windows (error
+  43), so a real card's speed hasn't been measured yet.
 
 ## Test your own voice
 

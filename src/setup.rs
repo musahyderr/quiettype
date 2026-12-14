@@ -75,6 +75,89 @@ pub fn fetch(info: &ModelInfo, conn: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The settings key remembering which device suits a model on this laptop.
+pub fn device_key(model_id: &str) -> String {
+    format!("device:{model_id}")
+}
+
+/// A real spoken sentence (8.8 s, from FLEURS, CC BY 4.0: see `assets/CREDITS.md`), for timing.
+/// Real speech matters: a synthetic tone makes Whisper invent long text, and the timing then
+/// says more about that than about the device.
+pub fn timing_clip() -> Vec<f32> {
+    const PCM: &[u8] = include_bytes!("../assets/timing-speech.pcm");
+    PCM.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect()
+}
+
+/// Milliseconds for one transcription, after one warm-up run (the graphics card prepares its
+/// programs on first use, which would make it look slower than it is).
+fn time_it(engine: &mut dyn crate::stt::Transcriber, clip: &[f32]) -> anyhow::Result<u128> {
+    engine.transcribe(clip)?;
+    let t = std::time::Instant::now();
+    engine.transcribe(clip)?;
+    Ok(t.elapsed().as_millis())
+}
+
+/// Loads the model on whichever is faster on this laptop: graphics card or processor.
+/// The first time, both are timed and the answer is saved (per model); afterwards it's just
+/// loaded. `MELLO_DEVICE=cpu|gpu` overrides. Parakeet and builds without `gpu` use the CPU.
+pub fn load_fastest(
+    info: &'static ModelInfo,
+    dir: &std::path::Path,
+    language: &str,
+    conn: &Connection,
+) -> anyhow::Result<(Box<dyn crate::stt::Transcriber>, crate::stt::Device)> {
+    load_fastest_timed(info, dir, language, conn, &timing_clip())
+}
+
+/// `load_fastest`, timing with a given 16 kHz clip.
+pub fn load_fastest_timed(
+    info: &'static ModelInfo,
+    dir: &std::path::Path,
+    language: &str,
+    conn: &Connection,
+    clip: &[f32],
+) -> anyhow::Result<(Box<dyn crate::stt::Transcriber>, crate::stt::Device)> {
+    use crate::stt::{Device, can_use_gpu, device_override, faster, load_engine_on};
+    if let Some(device) = device_override() {
+        return Ok((load_engine_on(info, dir, language, device)?, device));
+    }
+    if !can_use_gpu(info) {
+        return Ok((load_engine_on(info, dir, language, Device::Cpu)?, Device::Cpu));
+    }
+    let key = device_key(info.id);
+    if let Some(device) = repo::get_setting(conn, &key)?.and_then(|v| v.as_str().and_then(Device::parse)) {
+        return Ok((load_engine_on(info, dir, language, device)?, device));
+    }
+
+    println!("Checking once whether the graphics card is faster than the processor for this model...");
+    let cpu_ms = {
+        let mut cpu = load_engine_on(info, dir, language, Device::Cpu)?;
+        time_it(cpu.as_mut(), clip)?
+    }; // the CPU copy is freed here, before the graphics-card copy loads
+    let gpu = load_engine_on(info, dir, language, Device::Gpu).and_then(|mut e| {
+        let ms = time_it(e.as_mut(), clip)?;
+        Ok((e, ms))
+    });
+    let (engine, device) = match gpu {
+        Ok((engine, gpu_ms)) => {
+            let device = faster(gpu_ms, cpu_ms);
+            println!("  graphics card {gpu_ms} ms, processor {cpu_ms} ms: using the {}.", if device == Device::Gpu { "graphics card" } else { "processor" });
+            if device == Device::Gpu {
+                (engine, device)
+            } else {
+                drop(engine);
+                (load_engine_on(info, dir, language, Device::Cpu)?, device)
+            }
+        }
+        Err(e) => {
+            println!("  The graphics card couldn't run it ({e:#}); using the processor.");
+            (load_engine_on(info, dir, language, Device::Cpu)?, Device::Cpu)
+        }
+    };
+    repo::set_setting(conn, &key, &json!(device.as_str()))?;
+    Ok((engine, device))
+}
+
 /// Loads a model; if that fails (a file missing or damaged on disk), repairs it once and
 /// tries again. Without this, a damaged file would stop mello on every start.
 pub fn load_with_repair<T>(
@@ -248,6 +331,19 @@ mod tests {
         assert_eq!(saved_language_if_offered(Some("sv")), None, "Swedish failed the check: ask again");
         assert_eq!(saved_language_if_offered(Some("xx")), None);
         assert_eq!(saved_language_if_offered(None), None);
+    }
+
+    #[test]
+    fn device_choice_is_remembered_per_model() {
+        assert_eq!(device_key("whisper-large-v3-turbo-q8"), "device:whisper-large-v3-turbo-q8");
+        assert_ne!(device_key("a"), device_key("b"));
+    }
+
+    #[test]
+    fn timing_clip_is_real_speech_of_several_seconds() {
+        let clip = timing_clip();
+        assert_eq!(clip.len(), 140_160, "8.76 s at 16 kHz");
+        assert!(clip.iter().any(|s| s.abs() > 0.2), "loud enough not to be trimmed as silence");
     }
 
     #[test]

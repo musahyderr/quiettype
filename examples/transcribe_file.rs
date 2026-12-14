@@ -30,7 +30,7 @@ fn main() -> anyhow::Result<()> {
     let model = mello::paths::models_dir().join("whisper-base-en").join("ggml-base.en.bin");
 
     let t = Instant::now();
-    let mut engine = WhisperEngine::load("whisper-base-en", &model, "en")?;
+    let mut engine = WhisperEngine::load("whisper-base-en", &model, "en", false)?;
     println!("Model loaded in {} ms", t.elapsed().as_millis());
 
     let rec = read_wav(&wav)?;

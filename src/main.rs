@@ -13,7 +13,6 @@ use mello::audio::capture::{Recorder, needs_reopen};
 use mello::audio::mute::default_mic_muted;
 use mello::hotkey::{self, KeyEvent};
 use mello::pipeline::{self, Job, Outcome};
-use mello::stt::load_engine;
 use mello::db::{self, repo};
 use mello::foreground::foreground_app;
 use mello::{instance, paths, setup, typing};
@@ -44,8 +43,10 @@ fn main() -> anyhow::Result<()> {
     let (language, info) = setup::choose(&conn)?;
     let started = Instant::now();
     let dir = paths::models_dir().join(info.id);
-    let engine = setup::load_with_repair(|| load_engine(info, &dir, &language), || setup::fetch(info, &conn))?;
-    println!("{} loaded in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
+    let (engine, device) =
+        setup::load_with_repair(|| setup::load_fastest(info, &dir, &language, &conn), || setup::fetch(info, &conn))?;
+    let on = if device == mello::stt::Device::Gpu { "graphics card" } else { "processor" };
+    println!("{} loaded on the {on} in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
 
     // 4. The worker: turns each recording into text, pastes it, and saves it.
     //    It gets its own database connection, since it runs on its own thread.

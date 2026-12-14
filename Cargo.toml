@@ -3,6 +3,11 @@ name = "mello"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+# Run Whisper on the graphics card through Vulkan (NVIDIA, AMD, Intel). Needs the Vulkan SDK
+# to build (VULKAN_SDK set). Without a usable card, mello falls back to the CPU.
+gpu = ["whisper-rs/vulkan"]
+
 [dependencies]
 anyhow = "=1.0.105"
 arboard = "=3.7.0"

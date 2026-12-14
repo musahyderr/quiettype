@@ -62,3 +62,33 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Clipboard history leak.** Pasting via the clipboard put every dictation into Win+V history
   and cloud clipboard sync. **Rule:** clipboard text that's only a vehicle must be marked
   "exclude from monitoring".
+
+## 2026-12-14: The Vulkan build hit Windows' 260-character path limit
+- **What happened:** `cargo build --features gpu` failed inside whisper.cpp's Vulkan part with
+  MSBuild errors MSB3491/MSB4018 ("exceeds the OS max path limit"). A shorter build folder alone
+  wasn't enough.
+- **Root cause:** whisper.cpp builds a helper program (`vulkan-shaders-gen`) as a nested CMake
+  project. MSBuild's tracking files under it reach 263+ characters under `C:\Users\<name>\<repo>\target`.
+- **Fix:** `scripts/build-gpu.cmd` builds with Ninja (`CMAKE_GENERATOR=Ninja`, after `vcvars64.bat`)
+  into `%USERPROFILE%\mt`. After switching generator, delete `<target>\release\build\whisper-rs-sys`
+  (CMake remembers the old generator).
+- **Rule:** on Windows, native builds with nested CMake projects need a short build folder and
+  Ninja; check path lengths before blaming the toolchain.
+
+## 2026-12-14: A synthetic test sound picked the wrong device
+- **What happened:** timing Whisper on a gliding tone said the Intel graphics chip was 3x faster
+  than the processor; real speech showed it was 40% slower.
+- **Root cause:** Whisper invents long text for non-speech, so the timing measured its
+  word-by-word decoding (which suits processors), not the real workload.
+- **Fix:** time with one real spoken sentence (`assets/timing-speech.pcm`, FLEURS, CC BY 4.0).
+- **Rule:** benchmark with input shaped like the real thing; cross-check a quick timing against
+  the full measurement before trusting it.
+
+## 2026-12-14: The disk filled up twice during testing
+- **What happened:** the NVIDIA installer couldn't unpack, and later a build failed with "No space
+  left on device".
+- **Root cause:** test build caches (`target\debug` 9.8 GB), test models (3.6 GB), the Vulkan SDK and
+  a second build folder, on a 119 GB disk that was already nearly full.
+- **Fix:** removed the test build cache and the test models not needed any more.
+- **Rule:** check free space (`df -h /c`) before big downloads or builds; prefer one build
+  folder; delete test models that aren't needed for the current measurement.

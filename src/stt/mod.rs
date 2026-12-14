@@ -24,6 +24,53 @@ pub fn thread_count() -> i32 {
     cores.saturating_sub(1).clamp(1, 8) as i32
 }
 
+/// Where a model runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Device {
+    /// The graphics card, through Vulkan (only in builds with the `gpu` feature).
+    Gpu,
+    /// The processor. Always available, and the path every language was tested on.
+    Cpu,
+}
+
+impl Device {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Device::Gpu => "gpu",
+            Device::Cpu => "cpu",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Device> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "gpu" => Some(Device::Gpu),
+            "cpu" => Some(Device::Cpu),
+            _ => None,
+        }
+    }
+}
+
+/// The faster of the two timings. The graphics card must be at least 10% faster to win:
+/// a near-tie goes to the CPU, the path every language was tested on.
+pub fn faster(gpu_ms: u128, cpu_ms: u128) -> Device {
+    if gpu_ms * 10 <= cpu_ms * 9 { Device::Gpu } else { Device::Cpu }
+}
+
+/// `MELLO_DEVICE=cpu` or `=gpu` forces a device (for testing and for anyone whose card misbehaves).
+pub fn parse_override(value: Option<&str>) -> Option<Device> {
+    value.and_then(Device::parse)
+}
+
+/// The forced device from the environment, if any.
+pub fn device_override() -> Option<Device> {
+    parse_override(std::env::var("MELLO_DEVICE").ok().as_deref())
+}
+
+/// Can this model run on the graphics card in this build? Whisper only; Parakeet stays on the CPU.
+pub fn can_use_gpu(info: &ModelInfo) -> bool {
+    cfg!(feature = "gpu") && info.family == "whisper"
+}
+
 /// Whether this version of mello has an engine for a model family.
 pub fn can_run(family: &str) -> bool {
     matches!(family, "whisper" | "parakeet")
@@ -31,7 +78,16 @@ pub fn can_run(family: &str) -> bool {
 
 /// Loads the right engine for a catalog model from `dir` (its folder under `models\`).
 /// Every file's fingerprint is checked first: a damaged or changed file is never loaded.
+/// Loads on the graphics card when this build and model allow it (unless `MELLO_DEVICE` says
+/// otherwise). If no usable card is found, whisper.cpp quietly uses the CPU.
 pub fn load_engine(info: &ModelInfo, dir: &Path, language: &str) -> anyhow::Result<Box<dyn Transcriber>> {
+    let device = device_override().unwrap_or(if can_use_gpu(info) { Device::Gpu } else { Device::Cpu });
+    load_engine_on(info, dir, language, device)
+}
+
+/// Loads a model on a chosen device (`Gpu` is ignored where `can_use_gpu` is false).
+pub fn load_engine_on(info: &ModelInfo, dir: &Path, language: &str, device: Device) -> anyhow::Result<Box<dyn Transcriber>> {
+    let gpu = device == Device::Gpu && can_use_gpu(info);
     // Checked first: an English-only model given Hindi would quietly type English instead.
     anyhow::ensure!(
         info.serves(language),
@@ -44,7 +100,7 @@ pub fn load_engine(info: &ModelInfo, dir: &Path, language: &str) -> anyhow::Resu
     match info.family {
         "whisper" => {
             let file = info.files[0].name;
-            Ok(Box::new(whisper::WhisperEngine::load(info.id, &dir.join(file), language)?))
+            Ok(Box::new(whisper::WhisperEngine::load(info.id, &dir.join(file), language, gpu)?))
         }
         "parakeet" => Ok(Box::new(parakeet::ParakeetEngine::load(info.id, dir)?)),
         other => anyhow::bail!("mello can't run {other} models yet"),
@@ -69,6 +125,37 @@ mod tests {
             let engine = load_engine(info, &crate::paths::models_dir().join(id), "en").unwrap();
             assert_eq!(engine.model_id(), id);
         }
+    }
+
+    #[test]
+    fn graphics_card_must_win_clearly() {
+        assert_eq!(faster(500, 1000), Device::Gpu);
+        assert_eq!(faster(900, 1000), Device::Gpu, "10% faster is enough");
+        assert_eq!(faster(950, 1000), Device::Cpu, "5% isn't: the CPU path is the tested one");
+        assert_eq!(faster(2000, 1000), Device::Cpu);
+    }
+
+    #[test]
+    fn device_override_reads_cpu_or_gpu() {
+        assert_eq!(parse_override(Some("cpu")), Some(Device::Cpu));
+        assert_eq!(parse_override(Some(" GPU ")), Some(Device::Gpu));
+        assert_eq!(parse_override(Some("fast")), None);
+        assert_eq!(parse_override(None), None);
+    }
+
+    #[test]
+    fn device_names_round_trip() {
+        for d in [Device::Cpu, Device::Gpu] {
+            assert_eq!(Device::parse(d.as_str()), Some(d));
+        }
+    }
+
+    #[test]
+    fn parakeet_and_plain_builds_use_the_cpu() {
+        let parakeet = crate::catalog::find("parakeet-tdt-0.6b-v2-en").unwrap();
+        assert!(!can_use_gpu(parakeet));
+        let whisper = crate::catalog::find("whisper-large-v3-turbo-q8").unwrap();
+        assert_eq!(can_use_gpu(whisper), cfg!(feature = "gpu"));
     }
 
     #[test]
