@@ -1,88 +1,223 @@
 <!doctype html>
 <!--
-  mello's pill: the small glass capsule at the bottom of the screen while you dictate.
-  Its look (glass, rainbow glow, mercury bead) comes from the Quiet Type site's demo
-  (quiet-type-site/shared/demo.js and base.css), the owner's own design.
+  mello's pill: the glass card at the bottom of the screen while you dictate.
+  Its look and motion follow Quiet Type's own pill (the owner's Orbit design:
+  OrbitOrb.tsx, OrbitPill.css and OrbitLiveWords.tsx, "caret" design):
+    - at the start, a free mercury drop with a rainbow swirling inside it;
+    - as words come, it opens into soft grey glass and the rainbow pours out into
+      a living glow along the bottom (colour lobes, bloom and TV-static grain);
+    - each word types itself in with a soft sweep, grey while guessed and white once
+      confirmed; the bead rides the letters, rippling and flaring colour per word.
 
   Rust drives it by calling these (see src/app/pill.rs):
-    pill.listen()       a mercury drop that moves with your voice
-    pill.level(0..1)    how loud you are right now
+    pill.listen()       the mercury drop, moving with your voice
+    pill.level(v)       how loud you are right now, 0..1
+    pill.partial(t)     what you've said so far, while you speak
     pill.work()         "Writing it down…" while the model runs
-    pill.partial(text)  what you've said so far, while you speak
-    pill.typed(text)    shows what was typed, then fades away
-    pill.problem(text)  shows a short problem, then fades away
+    pill.typed(t)       what was typed, then fades away
+    pill.problem(t)     a short problem, then fades away
     pill.idle()         fades away
 -->
 <html>
 <head>
 <meta charset="utf-8">
 <style>
-  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
-  .wrap { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
-    display: flex; flex-direction: column; align-items: center; gap: 8px;
-    transition: opacity .35s, transform .45s cubic-bezier(.32,.72,0,1); }
-  .wrap[data-mode="hidden"] { opacity: 0; transform: translateX(-50%) translateY(10px) scale(.7); }
-  .wrap[data-mode="out"] { opacity: 0; transform: translateX(-50%) scale(.8); }
-  .pill { position: relative; width: 40px; height: 40px; border-radius: 20px; color: #ececee;
-    font: 400 13.5px/19px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    transition: width 560ms cubic-bezier(.32,.72,0,1), height 420ms cubic-bezier(.32,.72,0,1); }
-  .pill::before { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity .3s;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.06'/%3E%3C/svg%3E"),
-      linear-gradient(180deg, rgba(66,68,76,.95), rgba(44,45,51,.95) 55%, rgba(34,35,40,.96));
-    box-shadow: 0 10px 24px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.08); }
-  .pill[data-mode="open"]::before, .pill[data-mode="working"]::before { opacity: 1; }
-  .pill[data-mode="open"] { width: 300px; height: auto; min-height: 40px; }
-  .pill[data-mode="working"] { width: 180px; }
-  canvas { position: absolute; left: -30px; top: -30px; pointer-events: none; z-index: 1; }
-  .words { position: relative; z-index: 2; display: none; padding: 10px 16px 11px; max-height: 78px; overflow: hidden;
-    -webkit-mask-image: linear-gradient(transparent, #000 14px); }
-  .pill[data-mode="open"] .words { display: flex; flex-direction: column; justify-content: flex-end; }
-  .words p { margin: 0; }
-  .word { color: #a7aab2; opacity: 0; transition: opacity .25s, color .5s; }
-  .word.in { opacity: 1; color: #ececee; }
-  .words.problem .word { color: #f3b4a6; }
-  .anchor { display: inline-block; width: 16px; height: 1em; }
-  .status { position: absolute; inset: 0; z-index: 2; display: none; align-items: center; padding-left: 40px; }
-  .pill[data-mode="working"] .status { display: flex; }
-  .status span { background: linear-gradient(90deg, #8d9099 0%, #f4f4f6 45%, #8d9099 60%) 0 0 / 220% 100%;
+  :root {
+    --word-dim: #a7aab2;   /* guessed words */
+    --word: #ececee;       /* confirmed words */
+    --notice: #ffcf70;     /* problems */
+    --ui: "Segoe UI Variable Text", "Segoe UI", "Nirmala UI", system-ui, sans-serif;
+    --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; cursor: default; }
+
+  .stage { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+    transition: opacity 300ms ease, transform 450ms var(--ease); }
+  .stage[data-mode="hidden"] { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.7); }
+  .stage[data-mode="out"] { opacity: 0; transition: opacity 350ms ease 120ms; }
+
+  /* It starts as a round 40 x 40 drop and morphs into the card as words come. */
+  .card { position: relative; isolation: isolate; width: 40px; height: 40px; border-radius: 999px; box-shadow: none;
+    transition: width 560ms var(--ease), height 420ms var(--ease), border-radius 560ms var(--ease), box-shadow 360ms ease 80ms; }
+  .card.open { width: 300px; border-radius: 20px; }
+  .card.working { width: 180px; }
+  .card.glass { box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32); }
+
+  /* Glass: a cool, layered grey with depth at the bottom, under a fine still frost. */
+  .card::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; opacity: 0;
+    background:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.06 0'/></filter><rect width='100%' height='100%' filter='url(%23f)'/></svg>"),
+      linear-gradient(180deg, rgba(66, 68, 76, 0.95) 0%, rgba(44, 45, 51, 0.95) 55%, rgba(34, 35, 40, 0.96) 100%);
+    background-size: 120px 120px, auto;
+    box-shadow: inset 0 -10px 18px rgba(0, 0, 0, 0.18);
+    transition: opacity 360ms ease 80ms; }
+  .card.glass::before { opacity: 1; }
+
+  /* The living layer: reaches 30px past the card so the drop is never cut off. */
+  canvas { position: absolute; left: -30px; top: -30px; width: calc(100% + 60px); height: calc(100% + 60px);
+    z-index: 0; pointer-events: none; }
+
+  /* Glass sheen over the colours: soft light across the top and a faint diagonal. */
+  .gloss { position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: inherit; opacity: 0;
+    background:
+      linear-gradient(180deg, rgba(255,255,255,0.11) 0%, rgba(255,255,255,0.03) 38%, rgba(255,255,255,0) 56%),
+      linear-gradient(112deg, rgba(255,255,255,0) 30%, rgba(255,255,255,0.05) 42%, rgba(255,255,255,0) 54%);
+    transition: opacity 320ms ease 120ms; }
+  .card.glass .gloss { opacity: 1; }
+
+  /* Words: clean sans, top-left; the newest line stays in view. */
+  .cap { position: relative; z-index: 2; margin: 12px 18px 0; max-height: 60px; overflow: hidden; opacity: 0;
+    font: 400 14px/1.42 var(--ui); letter-spacing: -0.005em; color: var(--word);
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); transition: opacity 220ms ease 160ms; }
+  .card.open .cap { opacity: 1; }
+  .cap.over { -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); }
+  .cap p { margin: 0; }
+
+  /* Each word types itself in: a soft-edged reveal sweeping left to right. */
+  .ow { display: inline-block; white-space: pre; transition: color 380ms ease;
+    -webkit-mask-image: linear-gradient(90deg, #000 40%, transparent 60%); mask-image: linear-gradient(90deg, #000 40%, transparent 60%);
+    -webkit-mask-size: 260% 100%; mask-size: 260% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+    -webkit-mask-position: 0 0; mask-position: 0 0;
+    animation: type var(--type-dur, 200ms) linear var(--type-delay, 0ms) both; }
+  .ow.tentative { color: var(--word-dim); }
+  .ow.committed { color: var(--word); }
+  .card.problem .ow { color: var(--notice); }
+  @keyframes type {
+    from { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+    to { -webkit-mask-position: 0 0; mask-position: 0 0; }
+  }
+
+  .label { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; padding-left: 40px;
+    font: 400 12px var(--ui); opacity: 0; transition: opacity 220ms ease 160ms; }
+  .card.working .label { opacity: 1; }
+  .label span { background: linear-gradient(90deg, #8d9099 0%, #f4f4f6 45%, #8d9099 60%) 0 0 / 220% 100%;
     -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.4s linear infinite; }
   @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -100% 0; } }
-  .timer { display: flex; align-items: center; gap: 6px; font: 500 11px ui-monospace, "Cascadia Mono", Consolas, monospace;
-    color: #f5f3ee; text-shadow: 0 1px 3px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .3s; height: 14px; }
-  .timer i { width: 6px; height: 6px; border-radius: 50%; background: #e5484d; animation: pulse 1s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .25; } }
-  .wrap[data-mode="drop"] .timer, .wrap.live .timer { opacity: 1; }
+
+  @media (prefers-reduced-motion: reduce) { .ow { animation: none; } }
 </style>
 </head>
 <body>
-<div class="wrap" data-mode="hidden">
-  <div class="timer"><i></i><span>0:00</span></div>
-  <div class="pill" data-mode="hidden">
+<div class="stage" data-mode="hidden">
+  <div class="card">
     <canvas></canvas>
-    <div class="words"><p><span class="text"></span><span class="anchor"></span></p></div>
-    <div class="status"><span>Writing it down…</span></div>
+    <span class="gloss"></span>
+    <div class="cap"><p class="text"></p></div>
+    <div class="label"><span>Writing it down…</span></div>
   </div>
 </div>
 <script>
 (() => {
-  const PALETTE = [[78,112,226],[142,104,222],[214,104,168],[236,128,112],[236,186,104],[92,196,176]];
+  // ---- Shared helpers and colours ----
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
+  const out = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const split = (s) => String(s).split(/\s+/).filter(Boolean);
+
+  // Rainbow colours, rich but soft: blue, violet, rose, coral, amber, teal.
+  const PALETTE = [[78,112,226],[142,104,222],[214,104,168],[236,128,112],[236,186,104],[92,196,176]];
   function paletteAt(f) {
     const n = PALETTE.length, x = ((f % n) + n) % n, i = Math.floor(x), k = x - i;
     const a = PALETTE[i], b = PALETTE[(i + 1) % n];
     return [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
   }
+  // Seven overlapping lobes: horizontal offset, colour slot, drift speed, phase.
   const LOBES = [[-0.36,0,0.31,0],[-0.22,1,0.43,1.7],[-0.08,2,0.37,3.1],[0.06,3,0.29,4.4],[0.2,4,0.47,2.2],[0.34,5,0.35,5.3],[0,1.5,0.52,0.9]];
 
-  // The mercury bead: a silver drop whose edge ripples with your voice.
-  function drawBead(g, x, y, r, lv, t, hop = 0, prism = 0) {
+  const ROW_H = 40, BLEED = 30, FLARE_MS = 900, LAYER_SCALE = 0.5;
+
+  // TV-static grain: light and dark specks, made once and shifted every frame.
+  function makeGrain(size = 160) {
+    const c = document.createElement("canvas"); c.width = c.height = size;
+    const x = c.getContext("2d"), img = x.createImageData(size, size);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = Math.random() < 0.5 ? 255 : 0;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = Math.random() < 0.55 ? Math.round(90 + Math.random() * 110) : 0;
+    }
+    x.putImageData(img, 0, 0);
+    return c;
+  }
+
+  // ---- The glow along the bottom of the glass ----
+  function drawAurora(g, layer, grain, w, h, dpr, cx, maxRise, lv, bands, boom, t, flares, now) {
+    const s = dpr * LAYER_SCALE;
+    const resized = layer.width !== Math.round(w * s) || layer.height !== Math.round(h * s);
+    if (resized) { layer.width = Math.round(w * s); layer.height = Math.round(h * s); }
+    const L = layer.getContext("2d");
+    // The blurred light changes slowly: repaint every other frame, reuse in between.
+    layer.flip = !layer.flip;
+    if (resized || flares.length > 0 || layer.flip) {
+      L.setTransform(s, 0, 0, s, 0, 0);
+      L.clearRect(0, 0, w, h);
+      // 1. A continuous rainbow band along the bottom, hues sliding slowly sideways.
+      const bandH = maxRise * (0.42 + lv * 0.35 + boom * 0.15);
+      const hz = L.createLinearGradient(0, 0, w, 0), shift = t * 0.05;
+      for (let i = 0; i <= 6; i++) { const [r, gg, b] = paletteAt(i + shift); hz.addColorStop(i / 6, `rgb(${r},${gg},${b})`); }
+      L.fillStyle = hz; L.fillRect(0, h - bandH, w, bandH);
+      L.save();
+      L.globalCompositeOperation = "destination-in";
+      const fadeUp = L.createLinearGradient(0, h - bandH, 0, h);
+      fadeUp.addColorStop(0, "rgba(0,0,0,0)"); fadeUp.addColorStop(1, "rgba(0,0,0,0.9)");
+      L.fillStyle = fadeUp; L.fillRect(0, 0, w, h);
+      L.restore();
+      // 2. Overlapping patches, each following its own part of the voice.
+      L.save();
+      L.filter = `blur(${Math.max(1, Math.round((8 + lv * 4) * s))}px) saturate(1.4)`;
+      const lobe = (x, rise, hw, [r, gg, b], alpha) => {
+        const grad = L.createRadialGradient(x, h, 0, x, h, Math.max(hw, rise));
+        grad.addColorStop(0, `rgba(${r},${gg},${b},0.95)`);
+        grad.addColorStop(0.6, `rgba(${r},${gg},${b},0.5)`);
+        grad.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+        L.fillStyle = grad; L.globalAlpha = alpha;
+        L.beginPath(); L.ellipse(x, h + rise * 0.1, hw, rise, 0, Math.PI, 0); L.fill();
+      };
+      LOBES.forEach(([off, slot, sp, ph], i) => {
+        const band = bands[i % bands.length] || 0;
+        const x = cx + w * (off + 0.06 * Math.sin(t * sp * 2 + ph));
+        const breathe = 0.78 + 0.22 * Math.sin(t * sp * 3 + ph * 1.3);
+        const rise = maxRise * Math.min(1.05, (0.42 + lv * 0.25 + band * 0.55 + boom * 0.2) * breathe);
+        const hw = w * (0.2 + 0.04 * Math.sin(t * sp + ph) + band * 0.04);
+        lobe(x, rise, hw, paletteAt(slot + shift), 0.75 + band * 0.25);
+      });
+      // Word bursts: each new word blooms a patch of colour up from where it landed.
+      for (const f of flares) {
+        const k = (now - f.at) / FLARE_MS;
+        if (k < 0 || k > 1) continue;
+        const grow = out(k / 0.35), fadeOut = 1 - clamp((k - 0.35) / 0.65, 0, 1);
+        lobe(f.x, maxRise * (0.45 + 0.6 * grow), w * (0.08 + 0.13 * grow), paletteAt(f.slot), 0.95 * fadeOut);
+      }
+      L.restore();
+    }
+    // 3. Onto the card: the light, plus a soft brighter copy for the bloom.
+    g.save();
+    g.imageSmoothingQuality = "high";
+    g.drawImage(layer, 0, 0, w, h);
+    g.globalCompositeOperation = "screen";
+    g.globalAlpha = 0.22 + lv * 0.25 + boom * 0.2;
+    g.drawImage(layer, -w * 0.04, -h * 0.06, w * 1.08, h * 1.06);
+    g.restore();
+    // 4. Static: specks over the light only, flickering about twelve times a second.
+    g.save();
+    g.globalCompositeOperation = "source-atop";
+    g.globalAlpha = 0.24 + lv * 0.1;
+    const step = Math.floor(t * 12), ox = -((step * 53) % grain.width), oy = -((step * 29) % grain.height);
+    for (let y = oy; y < h; y += grain.height) for (let x = ox; x < w; x += grain.width) g.drawImage(grain, x, y);
+    g.restore();
+  }
+
+  // ---- The mercury bead: silver, its lower half reflecting the rainbow ----
+  function drawBead(g, x, y, r, lv, t, hop = 0, stretch = 0, prism = 0) {
     const amp = 0.35 + lv * r * 0.26;
     g.save();
-    g.translate(x, y); g.scale(1 + hop * 0.32, 1 - hop * 0.22); g.translate(-x, -y);
+    g.translate(x, y);
+    const st = Math.abs(stretch);
+    g.scale(1 + hop * 0.32 + st * 0.35, 1 - hop * 0.22 - st * 0.18);
+    g.translate(-x, -y);
     g.beginPath();
     for (let i = 0; i <= 56; i++) {
       const a = (i / 56) * Math.PI * 2;
+      // As a free drop the outline bulges slowly, with a heavier, flatter underside.
       const d = amp * (Math.sin(a * 5 + t * 6.5) * 0.6 + Math.sin(a * 3 - t * 4) * 0.4)
         + prism * r * (0.07 * Math.sin(a * 2 + t * 1.1) + 0.05 * Math.sin(a * 3 - t * 1.7));
       const below = Math.sin(a) > 0 ? 1 - 0.14 * prism : 1;
@@ -92,9 +227,11 @@
     g.closePath(); g.clip();
     const m = r * 0.3 + amp + 4, cover = () => g.fillRect(x - r - m, y - r - m, (r + m) * 2, (r + m) * 2);
     const base = g.createRadialGradient(x - r * 0.35, y - r * 0.45, r * 0.05, x, y, r + amp);
-    [["#ffffff",0],["#e6e7ec",0.28],["#a4a7b2",0.6],["#5d606b",0.86],["#33353c",1]].forEach(([c, o]) => base.addColorStop(o, c));
+    base.addColorStop(0, "#ffffff"); base.addColorStop(0.28, "#e6e7ec"); base.addColorStop(0.6, "#a4a7b2");
+    base.addColorStop(0.86, "#5d606b"); base.addColorStop(1, "#33353c");
     g.fillStyle = base; cover();
     if (prism > 0.01) {
+      // Two rainbow swirls turning opposite ways inside the silver.
       for (const [dir, alpha] of [[1, 0.55], [-0.6, 0.35]]) {
         const cg = g.createConicGradient(t * 0.9 * dir, x, y);
         PALETTE.forEach(([a, b, c], i) => cg.addColorStop(i / PALETTE.length, `rgb(${a},${b},${c})`));
@@ -112,6 +249,7 @@
     hz.addColorStop(0, "rgba(40,42,50,0)"); hz.addColorStop(0.25, "rgba(40,42,50,0.35)");
     hz.addColorStop(0.62, `rgba(${cr},${cg2},${cb},0.4)`); hz.addColorStop(1, `rgba(${ar},${ag},${ab},0.5)`);
     g.fillStyle = hz; g.fillRect(x - r - m, top, (r + m) * 2, y + r + m - top);
+    // The shine drifts around the top as the bead rolls.
     const sa = -2.3 + 0.45 * Math.sin(t * 1.3) + hop * 0.6;
     const sx = x + Math.cos(sa) * r * 0.55, sy = y + Math.sin(sa) * r * 0.55;
     const sp = g.createRadialGradient(sx, sy, 0, sx, sy, r * 0.38);
@@ -120,136 +258,217 @@
     g.restore();
   }
 
-  // The rainbow light along the bottom of the glass, breathing with the voice.
-  function drawGlow(g, w, h, lv, t) {
-    const bandH = h * (0.42 + lv * 0.35), shift = t * 0.05;
-    const hz = g.createLinearGradient(0, 0, w, 0);
-    for (let i = 0; i <= 6; i++) { const [r, gg, b] = paletteAt(i + shift); hz.addColorStop(i / 6, `rgb(${r},${gg},${b})`); }
-    g.save();
-    const fade = g.createLinearGradient(0, h - bandH, 0, h);
-    g.fillStyle = hz; g.globalAlpha = 0.55; g.fillRect(0, h - bandH, w, bandH);
-    g.globalCompositeOperation = "destination-out";
-    fade.addColorStop(0, "rgba(0,0,0,1)"); fade.addColorStop(1, "rgba(0,0,0,0)");
-    g.globalAlpha = 1; g.fillStyle = fade; g.fillRect(0, h - bandH, w, bandH);
-    g.restore();
-    g.save();
-    g.filter = `blur(${Math.round(10 + lv * 4)}px) saturate(1.3)`;
-    const lobe = (x, rise, hw, [r, gg, b], alpha) => {
-      const grad = g.createRadialGradient(x, h, 0, x, h, Math.max(hw, rise));
-      grad.addColorStop(0, `rgba(${r},${gg},${b},0.9)`); grad.addColorStop(0.6, `rgba(${r},${gg},${b},0.45)`);
-      grad.addColorStop(1, `rgba(${r},${gg},${b},0)`);
-      g.fillStyle = grad; g.globalAlpha = alpha;
-      g.beginPath(); g.ellipse(x, h + rise * 0.1, hw, rise, 0, Math.PI, 0); g.fill();
-    };
-    const maxRise = Math.min(h, 46);
-    LOBES.forEach(([off, slot, sp, ph]) => {
-      const x = w / 2 + w * (off + 0.06 * Math.sin(t * sp * 2 + ph));
-      const breathe = 0.78 + 0.22 * Math.sin(t * sp * 3 + ph * 1.3);
-      const rise = maxRise * Math.min(1.05, (0.42 + lv * 0.45) * breathe);
-      lobe(x, rise, w * (0.2 + 0.04 * Math.sin(t * sp + ph)), paletteAt(slot + shift), 0.7);
-    });
-    g.restore();
-  }
-
-  function roundRect(g, x, y, w, h, r) {
-    r = Math.min(r, h / 2, w / 2);
-    g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
-    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
-  }
-
+  // ---- Page state ----
   const $ = (s) => document.querySelector(s);
-  const wrap = $(".wrap"), pill = $(".pill"), cv = $("canvas"), words = $(".words"), text = $(".text"),
-    anchor = $(".anchor"), timer = $(".timer span");
-  const S = { mode: "hidden", lv: 0, voice: 0, hopAt: -1e9, bx: 0, by: 0, vx: 0, since: 0, live: false };
-  let hideTimer = 0, wordTimer = 0;
+  const stage = $(".stage"), card = $(".card"), cv = $("canvas"), cap = $(".cap"), text = $(".text");
+  const S = { mode: "hidden", voice: 0, calm: false, live: false, leaving: false, lastPreview: [] };
+  let hideTimer = 0;
 
-  function setMode(m) { S.mode = m; pill.dataset.mode = m; wrap.dataset.mode = m; }
-  function setLive(on) { S.live = on; wrap.classList.toggle("live", on); }
-  // Live words: keep the words already shown that still match, swap in the rest.
-  // (Each preview hears only the last few seconds, so the start can shift a little.)
-  function renderLive(t) {
-    const parts = t.split(/(\s+)/).filter(Boolean);
-    const spans = [...text.children];
-    let keep = 0;
-    while (keep < spans.length && keep < parts.length && spans[keep].textContent === parts[keep]) keep++;
-    spans.slice(keep).forEach((s) => s.remove());
-    parts.slice(keep).forEach((p, i) => {
-      const s = document.createElement("span"); s.className = "word"; s.textContent = p; text.appendChild(s);
-      setTimeout(() => { s.classList.add("in"); S.hopAt = performance.now(); }, 40 * i);
+  function setMode(m) {
+    S.mode = m;
+    stage.dataset.mode = m;
+    card.classList.toggle("open", m === "open");
+    card.classList.toggle("working", m === "working");
+    card.classList.toggle("glass", m === "open" || m === "working");
+    if (m !== "open") card.style.height = "";
+  }
+  function leave() {
+    clearTimeout(hideTimer);
+    S.leaving = true;
+    setMode("out");
+    hideTimer = setTimeout(() => setMode("hidden"), 450);
+  }
+
+  // ---- Words that type themselves in (timed per word, longer words a little longer) ----
+  const CHAR_MS = 34, MIN_MS = 140, MAX_MS = 480, MAX_LAG_MS = 650;
+  let queueEnd = 0;
+  // `list` is [word, "committed" | "tentative"]. Words are kept by position: a guessed
+  // word that changes is swapped in place; only new words type in.
+  function setWords(list) {
+    const spans = [...text.children], now = performance.now();
+    for (let i = list.length; i < spans.length; i++) spans[i].remove();
+    if (!list.length) queueEnd = 0;
+    list.forEach(([w, kind], i) => {
+      let s = spans[i];
+      if (!s) {
+        const start = Math.min(Math.max(now, queueEnd), now + MAX_LAG_MS);
+        const dur = Math.min(MAX_MS, Math.max(MIN_MS, w.length * CHAR_MS));
+        queueEnd = start + dur;
+        s = document.createElement("span");
+        s.dataset.start = start; s.dataset.dur = dur;
+        s.style.setProperty("--type-delay", `${Math.max(0, start - now)}ms`);
+        s.style.setProperty("--type-dur", `${dur}ms`);
+        text.appendChild(s);
+      }
+      if (s.textContent !== w + " ") s.textContent = w + " ";
+      s.className = "ow " + kind;
     });
+    // Grow the card to the words (up to three lines), newest line in view.
+    const textH = Math.min(60, Math.max(20, text.offsetHeight));
+    card.style.height = textH + 12 + 22 + "px";
+    cap.classList.toggle("over", text.offsetHeight > 60);
+    cap.scrollTop = cap.scrollHeight;
   }
-  function stopTimers() { clearTimeout(hideTimer); clearInterval(wordTimer); }
-  function fadeAway(after) {
-    hideTimer = setTimeout(() => { setMode("out"); hideTimer = setTimeout(() => setMode("hidden"), 400); }, after);
-  }
-  // Shows text one word at a time, the bead hopping along behind it, then fades away.
-  function showWords(t, isProblem) {
-    stopTimers();
-    words.classList.toggle("problem", isProblem);
-    text.textContent = "";
-    const parts = t.split(/(\s+)/).filter(Boolean);
-    const spans = parts.map((p) => { const s = document.createElement("span"); s.className = "word"; s.textContent = p; text.appendChild(s); return s; });
+
+  function finish(t, isProblem) {
+    clearTimeout(hideTimer);
+    S.live = false; S.calm = false; S.leaving = false;
+    card.classList.toggle("problem", isProblem);
+    if (isProblem) { text.textContent = ""; queueEnd = 0; }
     setMode("open");
-    let i = 0;
-    wordTimer = setInterval(() => {
-      if (i >= spans.length) { clearInterval(wordTimer); fadeAway(isProblem ? 3500 : 1600); return; }
-      spans[i++].classList.add("in"); S.hopAt = performance.now();
-    }, Math.max(18, Math.min(70, 900 / spans.length)));
+    setWords(split(t).map((w) => [w, "committed"]));
+    const typing = Math.max(0, queueEnd - performance.now());
+    hideTimer = setTimeout(leave, typing + (isProblem ? 3500 : 1600));
   }
 
   window.pill = {
-    listen() { stopTimers(); setLive(false); text.textContent = ""; S.since = performance.now(); S.voice = 0; setMode("drop"); },
+    listen() {
+      clearTimeout(hideTimer);
+      Object.assign(S, { calm: false, live: false, leaving: false, voice: 0, lastPreview: [] });
+      card.classList.remove("problem");
+      text.textContent = ""; queueEnd = 0;
+      setMode("rest");
+    },
+    level(v) {
+      // Same curve as Quiet Type: quiet voices still move the light.
+      S.voice = Math.min(1, Math.pow(clamp(Number(v) || 0, 0, 1), 0.6) * 2);
+    },
     partial(t) {
       // Only while you're still speaking; a late preview never reopens the pill.
-      if (S.mode !== "drop" && !(S.mode === "open" && S.live)) return;
-      stopTimers(); words.classList.remove("problem"); setLive(true); renderLive(String(t)); setMode("open");
+      if (S.calm || !(S.mode === "rest" || (S.mode === "open" && S.live))) return;
+      const ws = split(t);
+      if (!ws.length) return;
+      // A word the last preview also heard in the same place counts as confirmed.
+      const prev = S.lastPreview;
+      S.lastPreview = ws; S.live = true;
+      setMode("open");
+      setWords(ws.map((w, i) => [w, prev[i] === w ? "committed" : "tentative"]));
     },
-    level(v) { S.voice = clamp(Number(v) || 0, 0, 1); },
-    work() { stopTimers(); setLive(false); setMode("working"); },
-    typed(t) { setLive(false); showWords(String(t), false); },
-    problem(t) { setLive(false); showWords(String(t), true); },
-    idle() { if (S.mode !== "open" && S.mode !== "hidden") { stopTimers(); setMode("out"); hideTimer = setTimeout(() => setMode("hidden"), 400); } },
+    work() {
+      clearTimeout(hideTimer);
+      S.calm = true; S.voice = 0;
+      // With words showing, the card stays open and calms down; otherwise a small
+      // capsule says what's happening.
+      if (!(S.mode === "open" && S.live)) setMode("working");
+    },
+    typed(t) { finish(t, false); },
+    problem(t) { finish(t, true); },
+    idle() { if (S.mode !== "open" && S.mode !== "hidden" && S.mode !== "out") leave(); },
   };
 
-  // Drawing: the bead and the glow, about 30 times a second, only while the pill shows.
-  const g = cv.getContext("2d"); const BLEED = 30; let last = 0;
+  // ---- Drawing, about 30 frames a second while the pill shows ----
+  const g = cv.getContext("2d"), layer = document.createElement("canvas"), grain = makeGrain();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let shown = 0, boom = 0, bx = -1, by = -1, vx = 0, vy = 0, openK = 0, nextGlint = 0, glintAt = -1e9;
+  let glowX = -1, wordCount = 0, leaveAt = 0, hop = 0, kick = 0, lastFrame = 0;
+  let drops = [], flares = [], bandShown = [];
+
   function frame(now) {
     requestAnimationFrame(frame);
-    if (S.mode === "hidden" || now - last < 30) return;
-    last = now;
-    const t = now / 1000;
-    if (S.mode === "drop" || S.live) {
-      const sec = Math.floor((now - S.since) / 1000);
-      timer.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    if (S.mode === "hidden") { bx = -1; glowX = -1; openK = 0; shown = 0; leaveAt = 0; return; }
+    if (now - lastFrame < 31) return;
+    lastFrame = now;
+    const w = cv.clientWidth - 2 * BLEED, h = cv.clientHeight - 2 * BLEED;
+    const dpr = window.devicePixelRatio || 1;
+    if (!w || !h) return;
+    const cw = Math.round((w + 2 * BLEED) * dpr), ch = Math.round((h + 2 * BLEED) * dpr);
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+    g.setTransform(dpr, 0, 0, dpr, BLEED * dpr, BLEED * dpr);
+    g.clearRect(-BLEED, -BLEED, w + 2 * BLEED, h + 2 * BLEED);
+    const t = reduce ? 0 : now / 1000;
+    const isOpen = S.mode === "open";
+    const radius = Math.min(h / 2, w / 2, isOpen ? 20 : h / 2);
+    g.save();
+    g.beginPath(); g.roundRect(0, 0, w, h, radius); g.clip();
+
+    // The voice: one level, spread into seven "pitches" that dance separately.
+    const target = S.calm || S.mode === "out" ? 0 : S.voice;
+    const bands = LOBES.map((_, i) => target * (0.55 + 0.45 * Math.sin(t * (1.3 + i * 0.37) + i * 1.9)));
+    bandShown = bands.map((v, i) => { const p = bandShown[i] || 0; return p + (v - p) * (v > p ? 0.55 : 0.19); });
+    if (target - shown > 0.18) boom = Math.min(1, boom + (target - shown) * 1.6);
+    boom *= 0.81;
+    shown += (target - shown) * (target > shown ? 0.48 : 0.13);
+    if (S.leaving && !leaveAt) leaveAt = now;
+    if (!S.leaving) leaveAt = 0;
+    const fade = leaveAt ? 1 - out((now - leaveAt) / 280) : 1;
+    hop *= 0.74; kick *= 0.85;
+    flares = flares.filter((f) => now - f.at < FLARE_MS);
+    const rowCy = h - Math.min(h, ROW_H) / 2;
+    const glowRise = isOpen ? Math.min(h * 0.4, 46) : h * 0.62;
+
+    // Where the writing is: the word typing right now and how far through it is.
+    let endX = -1, endY = -1;
+    const words = text.children;
+    let active = -1, progress = 1;
+    for (let i = words.length - 1; i >= 0; i--) {
+      const start = Number(words[i].dataset.start || 0);
+      if (start <= now) { active = i; progress = clamp((now - start) / Math.max(1, Number(words[i].dataset.dur || 1)), 0, 1); break; }
     }
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    const w = pill.offsetWidth, h = pill.offsetHeight;
-    const W = w + BLEED * 2, H = h + BLEED * 2;
-    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
-      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-      cv.style.width = W + "px"; cv.style.height = H + "px";
+    if (isOpen && active >= 0) {
+      const el = words[active].getBoundingClientRect(), box = cv.getBoundingClientRect();
+      if (el.width > 0) {
+        endX = el.left - box.left - BLEED + (el.width - 4) * progress;  // ride the letters, not the space
+        endY = el.top + el.height / 2 - box.top - BLEED;
+      }
     }
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const target = S.mode === "drop" || S.live ? 0.15 + 0.85 * S.voice : S.mode === "open" ? 0.3 : S.mode === "working" ? 0.12 : 0;
-    S.lv = lerp(S.lv, target, 0.25);
-    if (S.mode === "open" || S.mode === "working") {
-      g.save(); g.translate(BLEED, BLEED);
-      roundRect(g, 0, 0, w, h, parseFloat(getComputedStyle(pill).borderTopLeftRadius) || 20); g.clip();
-      drawGlow(g, w, h, S.lv, t);
+    if (active > wordCount - 1 && endX >= 0 && !reduce) {
+      // A word starts typing: a ripple, a burst of colour and a hop.
+      drops.push({ x: endX + 11, y: endY, at: now });
+      flares.push({ x: endX + 11, at: now, slot: (active + 1) * 1.37 });
+      hop = 1; kick = 1;
+    }
+    wordCount = active + 1;
+
+    // 0 = the round starting drop, 1 = the full card.
+    openK = lerp(openK, isOpen || S.calm ? 1 : 0, 0.22);
+    const tx = endX >= 0 ? endX + 11 : S.mode === "working" ? 21 : w / 2;
+    const ty = endX >= 0 ? endY : rowCy - (isOpen || S.calm ? 0 : 2);
+    if (bx < 0) { bx = tx; by = ty; }
+    // A spring: a little bouncy, snapping forward so it never covers the newest word.
+    vx = (vx + (tx - bx) * (tx > bx ? 0.42 : 0.24)) * 0.6;
+    vy = (vy + (ty - by) * 0.32) * 0.58;
+    bx += vx; by += vy;
+    glowX = glowX < 0 ? bx : lerp(glowX, bx, 0.11);
+    // At the start the rainbow lives inside the drop; as the card opens it pours out.
+    if (openK > 0.03) drawAurora(g, layer, grain, w, h, dpr, glowX, glowRise * openK, shown, bandShown, boom, t, flares, now);
+    drops = drops.filter((d) => now - d.at < 700);
+    for (const d of drops) {
+      const k = (now - d.at) / 700;
+      g.strokeStyle = `rgba(236,236,238,${(1 - k) * 0.55})`; g.lineWidth = 1;
+      g.beginPath(); g.arc(d.x, d.y, 4 + out(k) * 15, 0, Math.PI * 2); g.stroke();
+    }
+    // The mercury is free: lift the card clip so it can swell past the edge.
+    g.restore();
+
+    const breath = reduce ? 1 : 1 + 0.045 * Math.sin(t * 2.2) + (S.calm ? 0.08 * Math.sin(t * 5) : 0);
+    const startR = Math.min(h, ROW_H) * 0.5;
+    const r = (lerp(startR, isOpen ? 6.5 : 8, openK) + shown * 2.6 + kick * 1.2) * breath;
+    const prism = 1 - openK, stretch = clamp(vx / 9, -1, 1);
+    if (Math.abs(vx) > 1.2 && r * fade > 0.5) {
+      // A faint liquid tail when it moves quickly.
+      for (let i = 1; i <= 3; i++) {
+        g.globalAlpha = 0.22 / i;
+        drawBead(g, bx - vx * i * 0.9, by - vy * i * 0.9, r * fade * (1 - i * 0.18), 0, t);
+      }
+      g.globalAlpha = 1;
+    }
+    if (prism > 0.05 && r * fade > 0.5) {
+      // A soft shadow under the free drop so it floats on the screen.
+      const sh = g.createRadialGradient(bx, by + r * 0.95, 0, bx, by + r * 0.95, r * 1.1);
+      sh.addColorStop(0, `rgba(0,0,0,${0.45 * prism * fade})`); sh.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = sh; g.beginPath(); g.ellipse(bx, by + r * 0.95, r * 1.1, r * 0.35, 0, 0, Math.PI * 2); g.fill();
+    }
+    if (r * fade > 0.5) drawBead(g, bx, by, r * fade, shown, t, hop, stretch, prism);
+    // Now and then light catches it: a small four-point sparkle on the shine.
+    if (!reduce && now > nextGlint) { glintAt = now; nextGlint = now + 2200 + Math.random() * 2600; }
+    const gk = (now - glintAt) / 520;
+    if (gk >= 0 && gk <= 1 && r * fade > 2) {
+      const a = Math.sin(gk * Math.PI), gx = bx - r * 0.42, gy = by - r * 0.46, len = r * (0.5 + a * 0.6);
+      g.save();
+      g.globalAlpha = a * 0.95; g.strokeStyle = "#ffffff"; g.lineWidth = 0.9; g.lineCap = "round";
+      g.beginPath(); g.moveTo(gx - len, gy); g.lineTo(gx + len, gy); g.moveTo(gx, gy - len); g.lineTo(gx, gy + len); g.stroke();
       g.restore();
     }
-    // Where the bead goes: free in the middle as a drop, at the end of the words, or
-    // beside "Writing it down…".
-    let tx = BLEED + w / 2, ty = BLEED + h / 2, r = 13, prism = 1;
-    if (S.mode === "open") {
-      const a = anchor.getBoundingClientRect(), p = pill.getBoundingClientRect();
-      const k = p.width / w || 1;
-      tx = BLEED + (a.left - p.left) / k + 7; ty = BLEED + (a.top - p.top) / k + a.height / k / 2; r = 7; prism = 0.25;
-    } else if (S.mode === "working") { tx = BLEED + 22; r = 7; prism = 0.4; }
-    S.vx = (S.vx + (tx - S.bx) * 0.22) * 0.62; S.bx += S.vx; S.by = lerp(S.by, ty, 0.3);
-    const hop = Math.max(0, 1 - (now - S.hopAt) / 260) * (S.mode === "open" ? 1 : 0);
-    const breathe = S.mode === "working" ? 1 + 0.12 * Math.sin(t * 5) : 1;
-    drawBead(g, S.bx, S.by, r * breathe, S.lv, t, hop * 0.6, prism);
   }
   requestAnimationFrame(frame);
 })();
