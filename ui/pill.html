@@ -385,7 +385,9 @@
 
   // ---- Words that type themselves in (timed per word, longer words a little longer) ----
   // Calmer than Quiet Type's pace, which felt rushed in mello.
-  const CHAR_MS = 58, MIN_MS = 230, MAX_MS = 700, MAX_LAG_MS = 1200;
+  // Quick enough to keep up with speech: new words never queue more than a third of a
+  // second behind (it was 1.2 s, which made the pill trail your voice).
+  const CHAR_MS = 20, MIN_MS = 80, MAX_MS = 240, MAX_LAG_MS = 320;
   let queueEnd = 0;
   // `list` is [word, "committed" | "tentative"]. Words are kept by position: a guessed
   // word that changes is swapped in place; only new words type in.

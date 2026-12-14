@@ -58,6 +58,27 @@ pub fn find_cut(mono: &[f32], rate: u32) -> Option<usize> {
     None
 }
 
+/// Like `find_cut`, but never lets more than about `keep_secs` (plus a second) wait without
+/// a cut: with no pause, it cuts at the quietest slice (usually the gap between two words)
+/// in the stretch that would leave at most `keep_secs` behind. The pill's preview covers
+/// everything not yet in a piece, so this keeps the preview short and quick.
+pub fn find_cut_within(mono: &[f32], rate: u32, keep_secs: f32) -> Option<usize> {
+    if let Some(cut) = find_cut(mono, rate) {
+        return Some(cut);
+    }
+    if (mono.len() as f32) < (MIN_PIECE_SECS + keep_secs) * rate as f32 {
+        return None;
+    }
+    let frame = ((rate as f32 * FRAME_SECS) as usize).max(1);
+    let levels: Vec<f32> = mono.chunks(frame).map(rms).collect();
+    let per_sec = (1.0 / FRAME_SECS) as usize;
+    let min_piece = (MIN_PIECE_SECS / FRAME_SECS) as usize;
+    let from = levels.len().saturating_sub(((keep_secs + 1.0) / FRAME_SECS) as usize).max(min_piece);
+    let to = levels.len().saturating_sub(per_sec).max(from + 1).min(levels.len());
+    let quietest = (from..to).min_by(|&a, &b| levels[a].total_cmp(&levels[b]))?;
+    Some((quietest * frame + frame / 2).min(mono.len()))
+}
+
 fn rms(chunk: &[f32]) -> f32 {
     (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32).sqrt()
 }
@@ -70,6 +91,26 @@ pub fn join(parts: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn with_no_pause_a_cut_comes_before_too_much_is_waiting() {
+        // 8 s of unbroken speech: find_cut waits (no pause, under 20 s), find_cut_within
+        // cuts so at most about 4 s (+1) is left behind, and never in the first 3 s.
+        let mono = speech(&[(8.0, true)]);
+        assert_eq!(find_cut(&mono, RATE), None);
+        let cut = find_cut_within(&mono, RATE, 4.0).expect("a cut");
+        let left = (mono.len() - cut) as f32 / RATE as f32;
+        assert!((1.0..=5.1).contains(&left), "left {left} s");
+        assert!(cut as f32 / RATE as f32 >= MIN_PIECE_SECS);
+        // Short speech is left alone.
+        assert_eq!(find_cut_within(&speech(&[(5.0, true)]), RATE, 4.0), None);
+    }
+
+    #[test]
+    fn a_real_pause_still_wins() {
+        let mono = speech(&[(4.0, true), (0.5, false), (4.0, true)]);
+        assert_eq!(find_cut_within(&mono, RATE, 4.0), find_cut(&mono, RATE));
+    }
 
     const RATE: u32 = 16_000;
 

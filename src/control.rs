@@ -49,14 +49,17 @@ pub fn on_release(held: Duration, chord: bool) -> Release {
 }
 
 /// How often the pill's preview is refreshed while you speak.
-const PREVIEW_EVERY: Duration = Duration::from_millis(1000);
+const PREVIEW_EVERY: Duration = Duration::from_millis(600);
 /// Once this much speech is waiting, look for a pause to cut a finished piece off at
 /// (see `audio::pieces`). Pieces are transcribed while you speak, so letting go leaves only
 /// the last few seconds to do: a 45-second dictation took 5.4 s to finish without them.
-const PIECE_AFTER_SECS: f32 = 5.0;
-/// A preview transcribes what isn't in a piece yet, but at most this much of its end, so a
-/// preview stays quick (a preview still running when you let go delays your text).
-const PREVIEW_MAX_SECS: f32 = 4.0;
+pub const PIECE_AFTER_SECS: f32 = 5.0;
+/// A preview transcribes everything that isn't in a piece yet. So that stays quick (a
+/// preview still running when you let go delays your text), a piece is cut, at a pause or
+/// else between two words, before more than about this much (plus a second) is waiting.
+/// Previews once covered only the last 4 s, which started mid-word and left out what came
+/// before, so the pill showed words you never said.
+pub const PREVIEW_MAX_SECS: f32 = 4.0;
 
 /// What the control thread needs.
 pub struct Control {
@@ -116,14 +119,13 @@ impl Control {
                                 if len - done_upto >= (PIECE_AFTER_SECS * per_sec as f32) as usize {
                                     let waiting = rec.copy_range(done_upto, len);
                                     let mono = to_mono(&waiting.samples, waiting.channels);
-                                    if let Some(cut) = pieces::find_cut(&mono, waiting.sample_rate) {
+                                    if let Some(cut) = pieces::find_cut_within(&mono, waiting.sample_rate, PREVIEW_MAX_SECS) {
                                         let end = done_upto + cut * waiting.channels as usize;
                                         self.send(rec.copy_range(done_upto, end), JobKind::Piece, session);
                                         done_upto = end;
                                     }
                                 }
-                                let from = done_upto.max(len.saturating_sub((PREVIEW_MAX_SECS * per_sec as f32) as usize));
-                                self.send(rec.copy_range(from, len), JobKind::Preview, session);
+                                self.send(rec.copy_range(done_upto, len), JobKind::Preview, session);
                             }
                         }
                         continue;

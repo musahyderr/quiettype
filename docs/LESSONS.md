@@ -134,3 +134,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
   wait reads as work; the effects drawn once, invisibly, when the pill loads.
 - **Rule:** measure before changing anything that "feels slow". `MELLO_PILL_STATS=1` prints
   frames a second, stalls (frames over 50 ms late) and how late each preview arrives.
+
+## The pill showed words you never said (2026-12-15)
+- **What happened:** while speaking, the pill's live words jumped about and showed phrases that didn't match, though the typed text was right.
+- **Root cause:** each preview transcribed only the last 4 s of what wasn't in a finished piece yet. That window started mid-word and left out the speech between the last piece and it, so whole stretches vanished from the pill and the cut-off start was misheard. Separately, the pill's word-by-word reveal could queue 1.2 s behind, on top of a once-a-second preview.
+- **Fix:** previews cover everything not yet in a piece; to keep that short, a piece is cut between two words (the quietest slice) once about 7 s is waiting with no pause (`pieces::find_cut_within`). Previews every 0.6 s; the reveal never queues more than 0.32 s.
+- **Rule:** a live preview must be built from the same audio the final uses, never a clipped window of it. Replay a real recording (`examples/preview_check`) and compare every preview with the final text.

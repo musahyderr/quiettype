@@ -268,6 +268,8 @@ body.welcoming .app { visibility: hidden; }
 .w-top { align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 18px 24px; }
 .w-mark { width: 22px; height: 22px; }
 .w-name { font: italic 400 26px/1 var(--serif); }
+.w-skip { margin-left: auto; border: 0; background: transparent; color: var(--ink-2); font: 500 14.5px "Manrope", sans-serif; padding: 8px 12px; border-radius: 999px; cursor: pointer; }
+.w-skip:hover { color: var(--text); background: var(--wash); }
 .w-stage { flex: 1; width: min(560px, calc(100% - 48px)); display: grid; align-items: center; overflow: auto; }
 .w-step { display: none; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 10px 0 20px; }
 .w-step.on { display: flex; animation: w-in .45s cubic-bezier(.2,.8,.2,1); }
@@ -338,7 +340,7 @@ body.welcoming .app { visibility: hidden; }
 <canvas class="qt-scene" id="life" aria-hidden="true"></canvas>
 <!-- First start: a short welcome that sets mello up, one step at a time. -->
 <div class="welcome" id="welcome" hidden>
-  <div class="w-top"><canvas class="w-mark" id="wmark" width="44" height="44" aria-hidden="true"></canvas><span class="w-name">mello</span></div>
+  <div class="w-top"><canvas class="w-mark" id="wmark" width="44" height="44" aria-hidden="true"></canvas><span class="w-name">mello</span><button class="w-skip" id="wskip">Skip</button></div>
   <div class="w-stage">
     <section class="w-step" data-step="hello">
       <canvas class="w-drop" id="wdrop" aria-hidden="true"></canvas>
@@ -1367,6 +1369,7 @@ function showStep() {
   document.querySelectorAll(".w-step").forEach((s) => s.classList.toggle("on", s.dataset.step === name));
   [...$("wdots").children].forEach((d, i) => { d.className = i === W.at ? "on" : i < W.at ? "done" : ""; });
   if (name === "download") runDownload();
+  $("wskip").hidden = name === "download" || name === "done";
   if (name === "language") setTimeout(() => $("wsearch").focus(), 50);
   if (name === "try") setTimeout(() => $("wpad").focus(), 50);
 }
@@ -1453,6 +1456,14 @@ document.querySelectorAll("#welcome [data-next]").forEach((b) => (b.onclick = ()
 document.querySelectorAll("#welcome [data-back]").forEach((b) => (b.onclick = () => { W.at = Math.max(0, W.at - 1); showStep(); }));
 $("wsearch").addEventListener("input", (e) => showLangs(e.target.value));
 $("wdemo").onclick = demoTry;
+$("wskip").onclick = () => {
+  const name = W.steps[W.at];
+  // Before a voice is downloaded, mello can't type anything, so Skip takes the
+  // recommended voice for the language and goes straight to the download.
+  if (["hello", "language", "voice"].includes(name)) { W.voice = W.data.voices[0] && W.data.voices[0].id; W.at = W.steps.indexOf("download"); showStep(); return; }
+  if (name === "download") return; // the download has to finish first
+  $("wfinish").onclick();
+};
 $("wfinish").onclick = () => {
   $("welcome").hidden = true; document.body.classList.remove("welcoming");
   if (!W.preview) ask({ do: "welcome_done", language: W.lang, voice: W.voice });
