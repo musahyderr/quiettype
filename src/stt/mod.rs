@@ -2,6 +2,8 @@
 //! `Transcriber` shape, so the rest of mello never needs to know which one is running.
 
 pub mod parakeet;
+#[cfg(all(windows, feature = "gpu"))]
+pub mod vulkan;
 pub mod whisper;
 
 /// Anything that can turn 16 kHz mono audio into text.
@@ -66,9 +68,18 @@ pub fn device_override() -> Option<Device> {
     parse_override(std::env::var("MELLO_DEVICE").ok().as_deref())
 }
 
-/// Can this model run on the graphics card in this build? Whisper only; Parakeet stays on the CPU.
+/// Can this model run on the graphics card here? Needs the `gpu` build and Vulkan on this PC
+/// (and not `MELLO_DEVICE=cpu`). Whisper only; Parakeet stays on the CPU.
 pub fn can_use_gpu(info: &ModelInfo) -> bool {
-    cfg!(feature = "gpu") && info.family == "whisper"
+    info.family == "whisper" && vulkan_ready()
+}
+
+/// Is Vulkan usable here? Always false in builds without the `gpu` feature.
+fn vulkan_ready() -> bool {
+    #[cfg(all(windows, feature = "gpu"))]
+    return vulkan::ready();
+    #[cfg(not(all(windows, feature = "gpu")))]
+    return false;
 }
 
 /// Whether this version of mello has an engine for a model family.
@@ -155,7 +166,10 @@ mod tests {
         let parakeet = crate::catalog::find("parakeet-tdt-0.6b-v2-en").unwrap();
         assert!(!can_use_gpu(parakeet));
         let whisper = crate::catalog::find("whisper-large-v3-turbo-q8").unwrap();
-        assert_eq!(can_use_gpu(whisper), cfg!(feature = "gpu"));
+        assert_eq!(can_use_gpu(whisper), vulkan_ready());
+        if !cfg!(feature = "gpu") {
+            assert!(!can_use_gpu(whisper));
+        }
     }
 
     #[test]

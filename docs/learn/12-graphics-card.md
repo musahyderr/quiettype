@@ -80,11 +80,31 @@ on your laptop, matching the full test.
 - `cargo run --release --features gpu --example device_check -- whisper-large-v3-turbo-q8 hi`
   forgets the saved answer and runs the check again.
 
+## Starting on PCs without Vulkan
+
+The card build needs one function from `vulkan-1.dll`, a file that comes with graphics drivers.
+Almost every PC has it, but an old PC or a virtual machine might not. Normally Windows loads
+every needed DLL *before* a program starts, and a missing one means the program won't open.
+
+So `build.rs` marks `vulkan-1.dll` as **delay-loaded** (the same trick used for Parakeet's DLL):
+Windows loads it the first time it's needed, and asks mello first. Windows lets a program
+answer through a hook with a fixed name, `__pfnDliNotifyHook2`; mello's is in
+`src/stt/vulkan.rs`. It:
+
+1. loads the real file only from Windows' own `System32` folder, never a stray copy;
+2. if the file isn't there, or `MELLO_DEVICE=cpu` is set, hands whisper.cpp a **stand-in**
+   that answers "Vulkan couldn't start". whisper.cpp already handles that answer: it skips the
+   card and runs on the processor.
+
+One subtle point: whisper.cpp asks for Vulkan while it starts up even when mello wants the
+processor. Without the stand-in, a missing DLL would crash mello even on the CPU path.
+
+How it was checked: `dumpbin /imports` lists `vulkan-1.dll` under "delay load imports". A
+normal run loads it from `C:\Windows\System32`; a run with `MELLO_DEVICE=cpu` loads no
+Vulkan file at all. That's the same path a PC without Vulkan takes. So `MELLO_DEVICE=cpu`
+now also protects anyone whose graphics driver crashes: mello never touches the card.
+
 ## Not done yet
 
-- **Starting on PCs without Vulkan.** The graphics-card build loads `vulkan-1.dll` at start-up.
-  Any PC with an up-to-date graphics driver has it, but an old PC or a virtual machine might
-  not, and mello wouldn't open there. Before giving this build to other people, Vulkan must be
-  loaded only when it's present.
 - **A real card's numbers.** Once the Quadro works (or someone with an NVIDIA or AMD card runs
   `language_check` on a graphics-card build), add the timings to `docs/languages.md`.

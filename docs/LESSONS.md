@@ -92,3 +92,14 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Fix:** removed the test build cache and the test models not needed any more.
 - **Rule:** check free space (`df -h /c`) before big downloads or builds; prefer one build
   folder; delete test models that aren't needed for the current measurement.
+
+## 2026-12-14: The graphics-card build could not start without Vulkan
+- **What happened:** `dumpbin` showed the `gpu` build loading `vulkan-1.dll` at start-up, so on a
+  PC without it mello would not open, not even to use the processor.
+- **Root cause:** whisper.cpp links Vulkan normally, and asks for it while starting up even
+  when the card isn't wanted.
+- **Fix:** delay-load `vulkan-1.dll`. A delay-load hook loads it only from System32, and when it
+  is missing (or `MELLO_DEVICE=cpu` is set) hands over a stand-in that says "Vulkan couldn't
+  start", which whisper.cpp already handles.
+- **Rule:** an optional hardware library must never be a start-up dependency. Check with
+  `dumpbin /imports`, and test the "missing" path by watching which DLLs the process loads.

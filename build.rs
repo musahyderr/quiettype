@@ -12,6 +12,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-arg=/DELAYLOAD:sherpa-onnx-c-api.dll");
         println!("cargo:rustc-link-lib=delayimp");
+        // The graphics-card build needs vulkan-1.dll, which some PCs lack. Delay-loading it lets
+        // mello start anyway and use the processor (see src/stt/vulkan.rs).
+        if std::env::var_os("CARGO_FEATURE_GPU").is_some() {
+            println!("cargo:rustc-link-arg=/DELAYLOAD:vulkan-1.dll");
+        }
         // Programs that never call Parakeet (some examples) have nothing to delay; that is fine.
         println!("cargo:rustc-link-arg=/IGNORE:4199");
     }
