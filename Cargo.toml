@@ -2,6 +2,8 @@
 name = "mello"
 version = "1.0.0"
 edition = "2024"
+description = "Quiet Type: offline voice typing for Windows"
+license = "GPL-3.0-or-later"
 
 [features]
 # Run Whisper on the graphics card through Vulkan (NVIDIA, AMD, Intel). Needs the Vulkan SDK

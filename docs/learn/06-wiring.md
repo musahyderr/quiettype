@@ -91,7 +91,7 @@ with a count, instead of hundreds of lines.
 2. Run:
 
    ```powershell
-   cd C:\Users\Dell\mello; cargo run --release
+   cd mello; cargo run --release
    ```
 
 3. Click into Notepad. Hold Right Ctrl, say a sentence, let go. Watch it appear.

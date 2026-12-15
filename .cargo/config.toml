@@ -7,3 +7,12 @@ CMAKE_C_FLAGS_RELEASE = "-nologo -MD -O2 -Ob2 -DNDEBUG"
 CMAKE_CXX_FLAGS_RELEASE = "/utf-8 -nologo -MD -O2 -Ob2 -DNDEBUG -EHsc"
 CMAKE_C_FLAGS_RELWITHDEBINFO = "-nologo -MD -O2 -Ob1 -DNDEBUG"
 CMAKE_CXX_FLAGS_RELWITHDEBINFO = "/utf-8 -nologo -MD -O2 -Ob1 -DNDEBUG -EHsc"
+
+# whisper.cpp's processor features for the shipped build. MSVC's "native" detection misses them, so
+# they are set by hand: AVX2, FMA and F16C (Intel since 2013, AMD since 2015). Whisper voices need them;
+# Parakeet, SenseVoice, Dolphin and Omnilingual voices (through sherpa-onnx) do not.
+GGML_NATIVE = "OFF"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"

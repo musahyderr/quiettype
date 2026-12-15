@@ -102,7 +102,7 @@ The `sha256` is checked again every time a model loads, never trusted from the t
 
 ## Where things live
 
-- Code: `C:\Users\Dell\mello` → private GitHub repo `musahyderr/mello`. Push after every session.
+- Code: `mello` (this folder) → private GitHub repo `musahyderr/mello`. Push after every session.
 - Lessons: `docs/learn/01-hotkey.md`, `02-microphone.md`, and so on.
 - Data: `%LOCALAPPDATA%\mello\` (`mello.db`, `models\`).
 

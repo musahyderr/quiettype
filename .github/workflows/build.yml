@@ -1,0 +1,100 @@
+# Builds Quiet Type's Windows installer from this repository, so every release can be traced to
+# its source. Runs on every pull request, by hand (Actions > Build installer > Run workflow), and
+# for every tag like v1.0.1.
+# Every tool it downloads is pinned to a version and checked against its SHA-256 before use.
+# For a tag, it also prepares a draft release with the installer; a person publishes it by hand.
+name: Build installer
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      RUST_VERSION: "1.100.1"
+      INNO_VERSION: "6.7.4"
+      INNO_SHA256: "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c"
+      SHERPA_ARCHIVE: "sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-lib.tar.bz2"
+      SHERPA_SHA256: "895a0160132486804490370626028fc97eac9c2fa3fcf6284b838ebbe4d15050"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal
+          rustup default $env:RUST_VERSION
+          rustc --version
+
+      - name: Download and check build tools
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = "$env:RUNNER_TEMP\tools"
+          New-Item -ItemType Directory -Force "$tools\sherpa" | Out-Null
+          function Get-Checked($url, $file, $sha) {
+            Invoke-WebRequest $url -OutFile $file
+            $got = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $sha) { throw "$file has SHA-256 $got, expected $sha" }
+          }
+          Get-Checked "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/$env:SHERPA_ARCHIVE" "$tools\sherpa\$env:SHERPA_ARCHIVE" $env:SHERPA_SHA256
+          Get-Checked "https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-$env:INNO_VERSION.exe" "$tools\innosetup.exe" $env:INNO_SHA256
+          Start-Process "$tools\innosetup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER' -Wait
+          # Where this machine's build tools are, for cargo (the same role as a developer's ~/.cargo/config.toml).
+          $llvm = 'C:\Program Files\LLVM\bin'
+          if (-not (Test-Path "$llvm\libclang.dll")) { throw 'libclang not found' }
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.cargo" | Out-Null
+          @(
+            '[env]'
+            "LIBCLANG_PATH = '$llvm'"
+            "SHERPA_ONNX_ARCHIVE_DIR = '$tools\sherpa'"
+          ) | Set-Content -Encoding utf8 "$env:USERPROFILE\.cargo\config.toml"
+
+      - name: Fetch libraries (pinned by Cargo.lock)
+        run: cargo fetch --locked
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Build the installer
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-installer.ps1
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quiet-type-installer
+          path: |
+            target/installer/QuietType-*-x64-setup.exe
+            target/installer/SHA256SUMS.txt
+          if-no-files-found: error
+
+  # A tag like v1.0.1 gets a draft release with the installer and its fingerprint. Nothing goes public
+  # until someone opens the draft on GitHub and clicks Publish.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: quiet-type-installer
+          path: dist
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" QuietType-*-x64-setup.exe SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Quiet Type ${TAG#v}" --generate-notes

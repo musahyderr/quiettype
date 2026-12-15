@@ -95,6 +95,8 @@ Source: "{#Release}\sherpa-onnx-cxx-api.dll"; DestDir: "{app}"; Flags: ignorever
 ; Microsoft's C++ runtime, beside the program, for PCs that don't have it yet.
 Source: "{#Crt}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\installer\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+; Quiet Type's own licence (GPL-3.0).
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--open"
