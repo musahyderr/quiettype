@@ -2,6 +2,7 @@
 # its source. Runs on every pull request, by hand (Actions > Build installer > Run workflow), and
 # for every tag like v1.0.1.
 # Every tool it downloads is pinned to a version and checked against its SHA-256 before use.
+# For a tag, it also prepares a draft release with the installer; a person publishes it by hand.
 name: Build installer
 
 on:
@@ -73,3 +74,27 @@ jobs:
             target/installer/QuietType-*-x64-setup.exe
             target/installer/SHA256SUMS.txt
           if-no-files-found: error
+
+  # A tag like v1.0.1 gets a draft release with the installer and its fingerprint. Nothing goes public
+  # until someone opens the draft on GitHub and clicks Publish.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: quiet-type-installer
+          path: dist
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" QuietType-*-x64-setup.exe SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Quiet Type ${TAG#v}" --generate-notes
