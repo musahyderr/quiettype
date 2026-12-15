@@ -89,12 +89,24 @@ pub fn data_url(id: i64) -> anyhow::Result<String> {
     Ok(format!("data:audio/wav;base64,{}", crate::app::window::base64(&bytes)))
 }
 
+/// Your Downloads folder, where Windows keeps it: people move it (to OneDrive, another drive),
+/// so it is asked for, not assumed to be in your user folder.
+fn downloads_folder() -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
+    // SAFETY: SHGetKnownFolderPath returns a string Windows allocated; it is read once and
+    // freed with CoTaskMemFree, as its documentation asks.
+    unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DONT_VERIFY, None).ok()?;
+        let text = path.to_string().ok();
+        CoTaskMemFree(Some(path.0 as *const _));
+        text.map(PathBuf::from)
+    }
+}
+
 /// Copies the sound of dictation `id` to your Downloads folder and returns where it went.
 pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<PathBuf> {
-    let folder = std::env::var_os("USERPROFILE")
-        .map(|home| PathBuf::from(home).join("Downloads"))
-        .filter(|p| p.is_dir())
-        .unwrap_or_else(crate::paths::data_dir);
+    let folder = downloads_folder().filter(|p| p.is_dir()).unwrap_or_else(crate::paths::data_dir);
     // "2026-12-15T16:50:02Z" becomes "Quiet Type 2026-12-15 16-50-02.wav".
     let stamp: String = created_at.trim_end_matches('Z').replace('T', " ").replace(':', "-");
     let mut to = folder.join(format!("Quiet Type {stamp}.wav"));
@@ -109,6 +121,16 @@ pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn saves_go_to_the_downloads_folder_windows_knows() {
+        // Where Windows says it is (this laptop keeps it on D:), not assumed under the user folder.
+        let folder = super::downloads_folder().expect("Windows names a Downloads folder");
+        assert!(folder.is_absolute(), "{folder:?}");
+        assert!(folder.ends_with("Downloads"), "{folder:?}");
+    }
+
     use super::*;
 
     #[test]
