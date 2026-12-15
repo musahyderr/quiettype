@@ -508,6 +508,18 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => println!("Welcome finished."),
+            Event::UserEvent(AppEvent::Window(Request::WindowDrag)) => {
+                if let Some(w) = &app_window { w.drag(); }
+            }
+            Event::UserEvent(AppEvent::Window(Request::WindowMinimize)) => {
+                if let Some(w) = &app_window { w.minimize(); }
+            }
+            Event::UserEvent(AppEvent::Window(Request::WindowMaximize)) => {
+                if let Some(w) = &app_window { w.toggle_maximize(); }
+            }
+            Event::UserEvent(AppEvent::Window(Request::WindowClose)) => {
+                app_window = None; // the same as Windows' close button: made again next time
+            }
             Event::UserEvent(AppEvent::Window(Request::PickKey)) => {
                 // A dictation still listening waits for the old key to stop it; once the key
                 // changes nothing could, and the pill would stay. Cancel it first, like the ×.

@@ -394,9 +394,26 @@ body.welcoming .app { visibility: hidden; }
 @media (max-width: 640px) { .w-h { font-size: 36px; } .w-langs { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .w-step.on, .w-pill span, .w-tray-mello::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .qt-wordmark-q { transition: none; } }
+
+/* The window's own title bar: see-through, so the scene shows behind it. Hold to move the
+   window, double-click to maximise. Windows' white bar is turned off (window.rs). */
+:root { --bar: 34px; }
+.qt-titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--bar); z-index: 20; display: flex; justify-content: flex-end; -webkit-user-select: none; user-select: none; }
+.qt-titlebar button { width: 46px; height: var(--bar); border: 0; padding: 0; background: transparent; color: var(--ink-2); display: grid; place-items: center; cursor: default; transition: background .15s, color .15s; }
+.qt-titlebar button:hover { background: var(--wash); color: var(--text); }
+.qt-titlebar button.x:hover { background: #c42b1c; color: #fff; }
+.qt-titlebar button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.qt-titlebar svg { width: 10px; height: 10px; }
+.app { box-sizing: border-box; padding-top: var(--bar); }
+.welcome { top: var(--bar); }
 </style>
 </head>
 <body data-status="ready">
+<div class="qt-titlebar" id="titlebar">
+  <button id="tbmin" aria-label="Minimise"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10" stroke="currentColor"/></svg></button>
+  <button id="tbmax" aria-label="Maximise"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></button>
+  <button id="tbclose" class="x" aria-label="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button>
+</div>
 <canvas class="qt-scene" id="scene" aria-hidden="true"></canvas>
 <canvas class="qt-scene" id="aurora" aria-hidden="true"></canvas>
 <div class="qt-scene-veil" aria-hidden="true"></div>
@@ -635,6 +652,16 @@ SCENES_JS
 "use strict";
 // Talking to Rust: requests go out as JSON; answers come back through app.receive().
 const ask = (msg) => window.ipc && window.ipc.postMessage(JSON.stringify(msg));
+
+// The title bar: hold to move the window, double-click to maximise, and its three buttons.
+(() => {
+  const bar = document.getElementById("titlebar");
+  bar.addEventListener("mousedown", (e) => { if (e.button === 0 && e.target === bar && e.detail === 1) ask({ do: "window_drag" }); });
+  bar.addEventListener("dblclick", (e) => { if (e.target === bar) ask({ do: "window_maximize" }); });
+  document.getElementById("tbmin").onclick = () => ask({ do: "window_minimize" });
+  document.getElementById("tbmax").onclick = () => ask({ do: "window_maximize" });
+  document.getElementById("tbclose").onclick = () => ask({ do: "window_close" });
+})();
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
