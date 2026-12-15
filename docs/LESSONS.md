@@ -152,3 +152,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** each cut leaves the model less context around the words next to it. On 80 s of unbroken speech, typed text cut only at pauses had 3.3% words wrong; also cut between words, 4.7–5.2%.
 - **Fix:** two kinds of cut. Pieces (typed) only at real pauses; glimpses (pill only) between words. A glimpse never reaches the typed text.
 - **Rule:** a speed-up for the preview must never change the audio the final text is made from. Score the typed text against what was said (`preview_check … said.txt`) before and after.
+
+## Live words in the pill were guesses you never said (2026-12-15)
+- **What happened:** even after the glimpse fix, the pill showed words that were never spoken, and stayed up too long.
+- **Root cause:** a guess made while you are mid-word is often wrong ("No, hell no, hello" for "Hello, hello, hello"). No cutting rule fixes that; it is what guessing half a word looks like. Running the model during speech also takes the processor from the microphone, and a preview still running when you let go delays the text.
+- **Fix:** the pill no longer shows live words (`control::LIVE_WORDS = false`): it listens, says "Transcribing", then "Done", and leaves in 1.25 s instead of 2 s. Pieces are still cut at pauses for long dictations. I also tried reading anything up to 15 s in one go: it did not change the 9 s test and made the 80 s one worse (4.7% against 3.3%), so it was dropped.
+- **Rule:** show the user only what will be typed. Measure a "context helps" idea before keeping it; one example is not proof.

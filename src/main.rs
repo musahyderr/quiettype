@@ -123,7 +123,7 @@ fn main() -> anyhow::Result<()> {
             return;
         }
         if let Outcome::Preview(text) = &outcome {
-            if !text.is_empty() {
+            if mello::control::LIVE_WORDS && !text.is_empty() {
                 worker_notify(AppEvent::Partial(text.clone()));
             }
             return; // still recording: the status stays "listening"

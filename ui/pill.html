@@ -37,7 +37,7 @@
   .stage[data-mode="hidden"] { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.7); }
   /* Leaving: the whole pill lifts a little and dissolves while the drop vanishes. */
   .stage[data-mode="out"] { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(0.94);
-    transition: opacity 420ms ease 160ms, transform 620ms var(--ease); }
+    transition: opacity 300ms ease 100ms, transform 420ms var(--ease); }
 
   /* It starts as a round 40 x 40 drop and morphs into the card as words come. */
   .card { position: relative; isolation: isolate; width: 40px; height: 40px; border-radius: 999px; box-shadow: none;
@@ -380,7 +380,7 @@
     S.finishing = false;
     S.leaving = true;
     setMode("out");
-    hideTimer = setTimeout(() => setMode("hidden"), 700);
+    hideTimer = setTimeout(() => setMode("hidden"), 450);
   }
 
   // ---- Words that type themselves in (timed per word, longer words a little longer) ----
@@ -476,8 +476,8 @@
         S.calm = false; S.live = false;
         setMode("closing");
         // 3. ...and once it has folded, the drop lifts and vanishes with a glint.
-        hideTimer = setTimeout(leave, 760);
-      }, 600);
+        hideTimer = setTimeout(leave, 420);
+      }, 380);
     },
     problem(t) { finish(t, true); },
     cancel() { if (S.mode !== "hidden" && S.mode !== "out") { S.calm = false; S.live = false; leave(); } },
@@ -557,7 +557,7 @@
     if (S.leaving && !leaveAt) leaveAt = now;
     if (!S.leaving) leaveAt = 0;
     // Vanishing: the drop swells a touch, then shrinks to nothing as it lifts (0.55 s).
-    const vk = leaveAt ? clamp((now - leaveAt) / 550, 0, 1) : 0;
+    const vk = leaveAt ? clamp((now - leaveAt) / 400, 0, 1) : 0;
     const fade = !leaveAt ? 1 : vk < 0.25 ? 1 + 0.14 * out(vk / 0.25) : 1.14 * (1 - Math.pow((vk - 0.25) / 0.75, 2));
     const lift = 9 * out(vk);
     if (leaveAt && !S.vanishGlint) { S.vanishGlint = true; glintAt = now; drops.push({ x: bx, y: by, at: now }); }
