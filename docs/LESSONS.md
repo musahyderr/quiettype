@@ -177,3 +177,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** not the model. Copies of an 80 s test made to sound far away (quieter, room noise, echo) showed it: quieter alone changed nothing (3.8% words wrong); with room noise mello typed 7.6%, while the model reading the same audio in one go got 3.8%. The pause-finder only counted a moment as a pause below 15% of the speaking level. From a distance the room's noise is above that, so no pause counted, and long dictations were cut every 20 s at a forced point inside a word. It also measured "the room" from the quietest fifth of the audio, which for someone who barely pauses is soft speech.
 - **Fix:** a pause is below 35% of the speaking level, and the room is measured from the quietest twentieth. Far with noise 7.6% → 5.7%, with echo 6.6% → 5.2%, close up unchanged; far-away dictations also finish faster. A plain 35% without the new room measure made close-up worse (5.7%).
 - **Rule:** when results depend on distance or noise, make copies that sound that way and score each one, close up included. Compare against the model reading the whole recording in one go: that gap is mello's own doing.
+
+## A model newer than the engine (2026-12-15)
+- **What happened:** Cohere Transcribe 2.0 nano (955 MB) downloaded and loaded, then gave an empty result for every Korean and Arabic clip: "invalid dimensions for input: in_n_layer_self_k_cache".
+- **Root cause:** the export was made with a new script on 2026-12-12; sherpa-onnx added runtime support the same day, after its newest release (2.0.4, 2026-12-09). The pinned engine only knows the first Cohere version.
+- **Fix:** download deleted; the engine code (`stt::cohere`) stays; the catalog entry waits for a sherpa-onnx release after 2.0.4.
+- **Rule:** before downloading a model, compare the date it was exported with the date of the pinned engine release, and look for a "runtime support" change in between.

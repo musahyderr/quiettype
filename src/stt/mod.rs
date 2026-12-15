@@ -4,6 +4,7 @@
 pub mod parakeet;
 pub mod dolphin;
 pub mod omnilingual;
+pub mod cohere;
 pub mod sense_voice;
 pub mod traditional;
 #[cfg(all(windows, feature = "gpu"))]
@@ -110,7 +111,7 @@ fn vulkan_ready() -> bool {
 
 /// Whether this version of mello has an engine for a model family.
 pub fn can_run(family: &str) -> bool {
-    matches!(family, "whisper" | "parakeet" | "sense_voice" | "dolphin" | "omnilingual")
+    matches!(family, "whisper" | "parakeet" | "sense_voice" | "dolphin" | "omnilingual" | "cohere")
 }
 
 /// Loads the right engine for a catalog model from `dir` (its folder under `models\`).
@@ -142,6 +143,7 @@ pub fn load_engine_on(info: &ModelInfo, dir: &Path, language: &str, device: Devi
         "parakeet" => Ok(Box::new(parakeet::ParakeetEngine::load(info.id, dir)?)),
         "omnilingual" => Ok(Box::new(omnilingual::OmnilingualEngine::load(info.id, dir)?)),
         "dolphin" => Ok(Box::new(dolphin::DolphinEngine::load(info.id, dir)?)),
+        "cohere" => Ok(Box::new(cohere::CohereEngine::load(info.id, dir, language)?)),
         "sense_voice" => Ok(Box::new(sense_voice::SenseVoiceEngine::load(info.id, dir, language)?)),
         other => anyhow::bail!("mello can't run {other} models yet"),
     }

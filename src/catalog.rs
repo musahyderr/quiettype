@@ -171,6 +171,15 @@ macro_rules! omnilingual {
 /// Languages Omnilingual ASR is checked for (it knows 1,600; these are the ones tested).
 const OMNILINGUAL_LANGS: &[&str] = &["hi", "ur", "bn", "ta", "te", "mr", "gu", "pa", "ko", "fa", "tr", "ar"];
 
+// Cohere Transcribe 2.0 nano (Apache 2.0, 955 MB; ar, de, el, en, es, fr, it, ja, ko, nl, pl,
+// pt, vi, zh) has an engine (stt::cohere) but no catalog entry yet: sherpa-onnx added support
+// for this export on 2026-12-12, after 2.0.4, so 2.0.4 fails every clip ("invalid dimensions
+// for input: in_n_layer_self_k_cache"). Add it back and test Korean and Arabic once a newer
+// release is pinned. Files from huggingface.co/csukuangfj/sherpa-onnx-cohere-transcribe-2.0-nano-int8
+// at revision e8087fbfca7657daa7b26e19b91f4c4ce4f366ac: cohere-encoder.int8.onnx 754,558,826 bytes
+// 7625f9d0…; cohere-decoder.int8.onnx 199,935,724 bytes 2cf352c3…; tokens.txt 207,432 bytes
+// 21ab6cd6….
+
 /// Every model, in the order they're offered.
 pub static CATALOG: &[ModelInfo] = &[
     ModelInfo {
