@@ -109,6 +109,8 @@ fn main() -> anyhow::Result<()> {
     let settings = db::open(&paths::db_path())?;
     let sounds_on = repo::get_setting(&settings, sound::SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
     sound::set_on(sounds_on);
+    let words_on = repo::get_setting(&settings, mello::control::LIVE_WORDS_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
+    mello::control::set_live_words(words_on);
     let _worker = pipeline::run_worker(job_rx, swap_rx, engine, move |outcome| {
         if !matches!(outcome, Outcome::Preview(_)) {
             worker_finishing.store(false, Ordering::Relaxed);
@@ -123,7 +125,7 @@ fn main() -> anyhow::Result<()> {
             return;
         }
         if let Outcome::Preview(text) = &outcome {
-            if mello::control::LIVE_WORDS && !text.is_empty() {
+            if mello::control::live_words() && !text.is_empty() {
                 worker_notify(AppEvent::Partial(text.clone()));
             }
             return; // still recording: the status stays "listening"
@@ -272,6 +274,11 @@ fn main() -> anyhow::Result<()> {
             }
             Event::UserEvent(AppEvent::Window(Request::Sounds { on })) => {
                 set_sounds(on, &settings, tray.as_ref(), None);
+            }
+            Event::UserEvent(AppEvent::Window(Request::PillWords { on })) => {
+                mello::control::set_live_words(on);
+                let _ = repo::set_setting(&settings, mello::control::LIVE_WORDS_SETTING, &json!(on));
+                println!("Words in the pill {}.", if on { "on" } else { "off" });
             }
             Event::UserEvent(AppEvent::Window(Request::Ready)) => {
                 if let Some(w) = &app_window {
@@ -522,6 +529,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "hotkey": "Right Ctrl",
         "status": status_name(status),
         "sounds": sound::is_on(),
+        "pill_words": mello::control::live_words(),
         "theme": repo::get_setting(conn, mello::app::window::THEME_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "prism".into()),
         "words": { "plain": plain, "fixes": fixes, "on": mello::control::WORD_LIST_ON },

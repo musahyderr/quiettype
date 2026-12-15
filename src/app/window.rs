@@ -37,6 +37,8 @@ pub enum Request {
     SaveWords { words: Vec<String>, fixes: Vec<(String, String)> },
     /// Turn the start/stop sounds on or off.
     Sounds { on: bool },
+    /// Show your words in the pill while you speak, or just the drop.
+    PillWords { on: bool },
     /// Pause or resume listening.
     Pause { on: bool },
     /// Open mello's data folder in Explorer.
@@ -200,6 +202,7 @@ mod tests {
             Some(Request::UseVoice { language: "zh".into(), model: "sense-voice-small".into() })
         );
         assert_eq!(Request::read(r#"{"do":"welcome_done"}"#), Some(Request::WelcomeDone));
+        assert_eq!(Request::read(r#"{"do":"pill_words","on":false}"#), Some(Request::PillWords { on: false }));
         assert_eq!(Request::read(r#"{"do":"format_disk"}"#), None);
         assert_eq!(Request::read("not json"), None);
     }

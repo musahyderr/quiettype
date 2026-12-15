@@ -430,6 +430,8 @@ body.welcoming .app { visibility: hidden; }
           <div class="row"><div><div class="t" id="vname"></div><div class="d" id="vdesc"></div></div><button class="button ghost" data-go="models">Voices</button></div>
           <div class="qt-group-title">Sound</div>
           <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when mello starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
+          <div class="qt-group-title">The pill</div>
+          <div class="row"><div><div class="t">Show your words</div><div class="d">On: your words appear in the pill as you speak. Off: just the drop, then Done.</div></div><input type="checkbox" class="switch" id="pillwords" aria-label="Show your words in the pill"></div>
         </section>
 
         <section id="history">
@@ -1357,6 +1359,7 @@ function showStatus(s) {
   $("paused").checked = s === "paused";
 }
 $("sounds").addEventListener("change", (e) => ask({ do: "sounds", on: e.target.checked }));
+$("pillwords").addEventListener("change", (e) => ask({ do: "pill_words", on: e.target.checked }));
 $("paused").addEventListener("change", (e) => ask({ do: "pause", on: e.target.checked }));
 
 // ---- History ----
@@ -1716,6 +1719,7 @@ window.app = {
     if (msg.hotkey) $("hotkey1").textContent = msg.hotkey;
     if (msg.status) showStatus(msg.status);
     if (msg.sounds != null) $("sounds").checked = msg.sounds;
+    if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
     if (msg.count != null) $("count").textContent = msg.count ? msg.count + (msg.count === 1 ? " dictation" : " dictations") : "";
     if (msg.history) {
       const fresh = !S.first && msg.history[0] && (!S.history[0] || msg.history[0].id !== S.history[0].id) ? msg.history[0].id : null;

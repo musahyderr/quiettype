@@ -60,10 +60,20 @@ pub const PIECE_AFTER_SECS: f32 = 5.0;
 /// Previews once covered only the last 4 s, which started mid-word and left out what came
 /// before, so the pill showed words you never said.
 pub const PREVIEW_MAX_SECS: f32 = 4.0;
-/// Show guessed words in the pill while you speak? Off: guesses made mid-word were often
-/// words you never said, and running the model while you talk takes the processor from
-/// the microphone. The pill just listens, then says Done.
-pub const LIVE_WORDS: bool = false;
+/// Show your words in the pill while you speak (a switch in Settings, on unless you turn it
+/// off). Off, the pill is just the drop: it listens, then says Done, and the model isn't run
+/// on what you're saying until a pause, leaving the processor to the microphone.
+static LIVE_WORDS: AtomicBool = AtomicBool::new(true);
+/// The settings key remembering the switch.
+pub const LIVE_WORDS_SETTING: &str = "pill_words";
+
+pub fn live_words() -> bool {
+    LIVE_WORDS.load(Ordering::Relaxed)
+}
+
+pub fn set_live_words(on: bool) {
+    LIVE_WORDS.store(on, Ordering::Relaxed);
+}
 
 /// What the control thread needs.
 pub struct Control {
@@ -134,7 +144,7 @@ impl Control {
                                         glimpsed_upto = end;
                                     }
                                 }
-                                if !LIVE_WORDS {
+                                if !live_words() {
                                     continue;
                                 }
                                 // A glimpse (pill only): between words, so the preview stays short.

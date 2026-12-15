@@ -426,10 +426,13 @@
     hideTimer = setTimeout(leave, typing + (isProblem ? 3500 : 1600));
   }
 
+  // A word without case or punctuation, for comparing two guesses.
+  const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
+
   window.pill = {
     listen() {
       clearTimeout(hideTimer);
-      Object.assign(S, { calm: false, live: false, leaving: false, finishing: false, voice: 0, lastPreview: [] });
+      Object.assign(S, { calm: false, live: false, leaving: false, finishing: false, voice: 0, lastPreview: [], shownN: 0 });
       stopBusy();
       card.classList.remove("wide", "calm");
       card.classList.remove("problem");
@@ -445,11 +448,18 @@
       if (S.calm || !(S.mode === "rest" || (S.mode === "open" && S.live))) return;
       const ws = split(t);
       if (!ws.length) return;
-      // A word the last preview also heard in the same place counts as confirmed.
-      const prev = S.lastPreview;
-      S.lastPreview = ws; S.live = true;
+      // Only words two guesses in a row agree on are shown: a guess made mid-word is often
+      // a word you never said ("hell no" for "hello"), and it rarely survives the next one.
+      // Words already shown stay, so the text never shrinks back.
+      const prev = S.lastPreview, same = (a, b) => a && b && norm(a) === norm(b);
+      S.lastPreview = ws;
+      let agreed = 0;
+      while (agreed < ws.length && same(prev[agreed], ws[agreed])) agreed++;
+      const n = Math.max(agreed, Math.min(S.shownN || 0, ws.length));
+      if (!n) return;
+      S.shownN = n; S.live = true;
       setMode("open");
-      setWords(ws.map((w, i) => [w, prev[i] === w ? "committed" : "tentative"]));
+      setWords(ws.slice(0, n).map((w) => [w, "committed"]));
     },
     work() {
       clearTimeout(hideTimer);
