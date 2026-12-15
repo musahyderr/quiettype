@@ -146,14 +146,14 @@ mod tests {
         // Each dictionary must have them (some are the same word: "Pause" in French and German).
         for (code, json) in FILES {
             let d: serde_json::Map<String, serde_json::Value> = serde_json::from_str(json).unwrap();
-            for word in ["Open mello", "Pause", "Resume", "Sounds", "Quit mello"] {
+            for word in ["Open Quiet Type", "Pause", "Resume", "Sounds", "Quit Quiet Type"] {
                 assert!(d.get(word).and_then(|v| v.as_str()).is_some_and(|v| !v.trim().is_empty()), "{code}: {word} has no translation");
             }
         }
         set_current("ur");
-        assert_ne!(t("Quit mello"), "Quit mello", "t() reads the chosen language");
+        assert_ne!(t("Quit Quiet Type"), "Quit Quiet Type", "t() reads the chosen language");
         set_current("en");
-        assert_eq!(t("Quit mello"), "Quit mello");
-        assert_eq!(t("Open mello"), "Open mello");
+        assert_eq!(t("Quit Quiet Type"), "Quit Quiet Type");
+        assert_eq!(t("Open Quiet Type"), "Open Quiet Type");
     }
 }

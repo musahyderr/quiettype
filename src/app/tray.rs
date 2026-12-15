@@ -28,11 +28,11 @@ impl Tray {
     pub fn new(sounds_on: bool) -> anyhow::Result<Self> {
         let menu = Menu::new();
         use crate::i18n::t;
-        let open = MenuItem::with_id(OPEN, t("Open mello"), true, None);
+        let open = MenuItem::with_id(OPEN, t("Open Quiet Type"), true, None);
         let pause_item = MenuItem::with_id(PAUSE, t("Pause"), true, None);
         // A tick box: muda flips the tick itself when clicked.
         let sounds_item = CheckMenuItem::with_id(SOUNDS, t("Sounds"), true, sounds_on, None);
-        let quit = MenuItem::with_id(QUIT, t("Quit mello"), true, None);
+        let quit = MenuItem::with_id(QUIT, t("Quit Quiet Type"), true, None);
         menu.append_items(&[&open, &pause_item, &sounds_item, &PredefinedMenuItem::separator(), &quit])?;
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
@@ -45,9 +45,9 @@ impl Tray {
     /// Re-labels the menu and tooltip after the app language changes (`i18n::set_current`).
     pub fn relabel(&self) {
         use crate::i18n::t;
-        self.open_item.set_text(t("Open mello"));
+        self.open_item.set_text(t("Open Quiet Type"));
         self.sounds_item.set_text(t("Sounds"));
-        self.quit_item.set_text(t("Quit mello"));
+        self.quit_item.set_text(t("Quit Quiet Type"));
         self.show(self.status.get());
     }
 
@@ -95,10 +95,38 @@ fn colour(status: Status) -> [u8; 3] {
     }
 }
 
-/// A 32×32 dot with a pale ring, so it shows on both dark and light taskbars.
+/// The Quiet Type logo; while listening, writing or paused, a small dot of that status's
+/// colour sits in its bottom-right corner so you can still tell at a glance.
 fn icon_for(status: Status) -> Icon {
-    let (rgba, size) = dot_pixels(colour(status));
-    Icon::from_rgba(rgba, size, size).expect("a 32x32 RGBA image is a valid icon")
+    let rgba = logo_with_dot(status);
+    Icon::from_rgba(rgba, 32, 32).expect("a 32x32 RGBA image is a valid icon")
+}
+
+/// The logo's 32×32 pixels with the status dot (a 13 px version of the old tray dot) laid over
+/// its corner. Idle shows the logo alone.
+pub(crate) fn logo_with_dot(status: Status) -> Vec<u8> {
+    let mut rgba = super::window::LOGO_32.to_vec();
+    if status == Status::Idle {
+        return rgba;
+    }
+    let (dot, size) = dot_pixels(colour(status));
+    const SMALL: u32 = 13;
+    const AT: u32 = 32 - SMALL;
+    for y in 0..SMALL {
+        for x in 0..SMALL {
+            // Nearest pixel of the 32 px dot, shrunk to 13 px.
+            let sx = x * size / SMALL;
+            let sy = y * size / SMALL;
+            let src = ((sy * size + sx) * 4) as usize;
+            let dst = (((AT + y) * 32 + AT + x) * 4) as usize;
+            let a = dot[src + 3] as f32 / 255.0;
+            for c in 0..3 {
+                rgba[dst + c] = (dot[src + c] as f32 * a + rgba[dst + c] as f32 * (1.0 - a)) as u8;
+            }
+            rgba[dst + 3] = rgba[dst + 3].max(dot[src + 3]);
+        }
+    }
+    rgba
 }
 
 /// The dot's pixels: a filled circle with a soft edge, inside a pale ring.
@@ -123,6 +151,16 @@ pub(crate) fn dot_pixels([r, g, b]: [u8; 3]) -> (Vec<u8>, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tray_shows_the_logo_and_a_status_dot() {
+        assert_eq!(logo_with_dot(Status::Idle), super::super::window::LOGO_32, "idle: the logo alone");
+        let listening = logo_with_dot(Status::Listening);
+        assert_eq!(listening.len(), 32 * 32 * 4);
+        let corner = ((25 * 32 + 25) * 4) as usize;
+        assert_eq!(&listening[corner..corner + 3], &colour(Status::Listening), "the dot's colour, bottom right");
+        assert_eq!(&listening[..64], &super::super::window::LOGO_32[..64], "the rest is the logo");
+    }
 
     #[test]
     fn menu_ids_map_to_choices() {

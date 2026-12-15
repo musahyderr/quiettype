@@ -95,12 +95,12 @@ pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<PathBuf> {
         .map(|home| PathBuf::from(home).join("Downloads"))
         .filter(|p| p.is_dir())
         .unwrap_or_else(crate::paths::data_dir);
-    // "2026-12-15T16:50:02Z" becomes "mello 2026-12-15 16-50-02.wav".
+    // "2026-12-15T16:50:02Z" becomes "Quiet Type 2026-12-15 16-50-02.wav".
     let stamp: String = created_at.trim_end_matches('Z').replace('T', " ").replace(':', "-");
-    let mut to = folder.join(format!("mello {stamp}.wav"));
+    let mut to = folder.join(format!("Quiet Type {stamp}.wav"));
     let mut n = 2;
     while to.exists() {
-        to = folder.join(format!("mello {stamp} ({n}).wav"));
+        to = folder.join(format!("Quiet Type {stamp} ({n}).wav"));
         n += 1;
     }
     std::fs::copy(wav_path(id), &to)?;

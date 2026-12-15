@@ -105,7 +105,7 @@ impl Recorder {
             cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &recording, &failed),
             cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &recording, &failed),
             cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &recording, &failed),
-            other => anyhow::bail!("This microphone uses a sound format mello can't read yet: {other:?}"),
+            other => anyhow::bail!("This microphone uses a sound format Quiet Type can't read yet: {other:?}"),
         }?;
         stream.play().context("Couldn't start the microphone")?;
 

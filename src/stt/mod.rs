@@ -17,7 +17,7 @@ pub struct NoVoice;
 
 impl Transcriber for NoVoice {
     fn transcribe(&mut self, _audio_16k: &[f32]) -> anyhow::Result<String> {
-        anyhow::bail!("choose a voice in mello's window first")
+        anyhow::bail!("choose a voice in Quiet Type's window first")
     }
     fn model_id(&self) -> &str {
         "none"
@@ -164,7 +164,7 @@ pub fn load_checked_on(info: &ModelInfo, dir: &Path, language: &str, device: Dev
         "dolphin" => Ok(Box::new(dolphin::DolphinEngine::load(info.id, dir)?)),
         "cohere" => Ok(Box::new(cohere::CohereEngine::load(info.id, dir, language)?)),
         "sense_voice" => Ok(Box::new(sense_voice::SenseVoiceEngine::load(info.id, dir, language)?)),
-        other => anyhow::bail!("mello can't run {other} models yet"),
+        other => anyhow::bail!("Quiet Type can't run {other} models yet"),
     }
 }
 

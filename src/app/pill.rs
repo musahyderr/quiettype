@@ -60,7 +60,7 @@ impl Pill {
         on_cancel: impl Fn() + 'static,
     ) -> anyhow::Result<Self> {
         let window = WindowBuilder::new()
-            .with_title("mello pill")
+            .with_title("Quiet Type pill")
             .with_decorations(false)
             .with_transparent(true)
             .with_resizable(false)

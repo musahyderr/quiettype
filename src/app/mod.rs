@@ -26,10 +26,10 @@ impl Status {
     /// Words for the tray tooltip.
     pub fn describe(self) -> String {
         crate::i18n::t(match self {
-            Status::Idle => "mello: ready. Hold your talk key and speak",
-            Status::Listening => "mello: listening",
-            Status::Working => "mello: writing it down",
-            Status::Paused => "mello: paused",
+            Status::Idle => "Quiet Type: ready. Hold your talk key and speak",
+            Status::Listening => "Quiet Type: listening",
+            Status::Working => "Quiet Type: writing it down",
+            Status::Paused => "Quiet Type: paused",
         })
     }
 }
