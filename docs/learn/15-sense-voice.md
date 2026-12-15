@@ -40,3 +40,13 @@ converter is about 60 lines; the tables are built into mello.exe (about 1 MB).
 
 A failing score is worth reading, not just counting. Here the model was right and the writing
 system was different. Korean's failure, by contrast, was real: doubled syllables (를를).
+
+## Dolphin: tried for 12 languages, kept for 2
+
+Dolphin (DataoceanAI and Tsinghua University) knows 40 Asian languages and also runs through
+sherpa-onnx (`src/stt/dolphin.rs`). It passed Thai (15.9%, 0.7 s, against Whisper's 12.7 s)
+and Vietnamese (25.1%, a new language), so it is recommended for those. It failed Hindi, Urdu,
+Bengali, Tamil, Telugu, Marathi, Gujarati, Punjabi, Korean and Persian. Unlike SenseVoice it
+can't be told the language, and close languages got mixed up: Urdu often came back in Hindi
+script. A model that guesses the language needs testing in exactly the languages that sit
+next to each other.

@@ -40,6 +40,7 @@ fn fleurs_config(lang: &str) -> Option<&'static str> {
         "hi" => "hi_in", "ur" => "ur_pk", "ar" => "ar_eg", "zh" => "cmn_hans_cn", "ja" => "ja_jp",
         "ko" => "ko_kr", "tr" => "tr_tr", "id" => "id_id", "vi" => "vi_vn", "fa" => "fa_ir",
         "th" => "th_th", "bn" => "bn_in", "yue" => "yue_hant_hk",
+        "ta" => "ta_in", "te" => "te_in", "mr" => "mr_in", "gu" => "gu_in", "pa" => "pa_in",
         _ => return None,
     })
 }

@@ -21,7 +21,7 @@ every result, including the failures. The code's copy of the passes is `catalog:
 
 ## Results (December 2026)
 
-### Offered: 30 languages
+### Offered: 31 languages
 
 | Language | Model | Error | Time per clip |
 |---|---|---|---|
@@ -52,6 +52,8 @@ every result, including the failures. The code's copy of the passes is `catalog:
 | Cantonese | SenseVoice | 3.4% CER | 0.5 s |
 | Chinese (Mandarin) | SenseVoice | 6.4% CER | 0.5 s |
 | Japanese | SenseVoice | 10.5% CER | 0.5 s |
+| Thai | Dolphin | 15.9% CER | 0.7 s |
+| Vietnamese | Dolphin | 25.1% | 0.9 s |
 | Korean | Whisper turbo (high precision) | 18.8% | 25.4 s* |
 | Arabic | Whisper turbo (high precision) | 19.7% | 35.5 s* |
 | Indonesian | Whisper turbo (high precision) | 20.3% | 9.7 s |
@@ -63,7 +65,7 @@ every result, including the failures. The code's copy of the passes is `catalog:
 \* Measured while something else was using the laptop. Hindi's time on an idle laptop was
 about a third of its time on a busy one.
 
-### Not offered: 8 languages
+### Not offered: 12 languages
 
 | Language | Best result | Why it's hidden |
 |---|---|---|
@@ -72,11 +74,15 @@ about a third of its time on a busy one.
 | Maltese | 39.9% (Parakeet v3), 74.9% (Whisper turbo) | over 30% |
 | Swedish | 31.1% (Parakeet v3), 44.3% (Whisper turbo) | over 30% |
 | Turkish | 30.3% (Whisper turbo) | just over 30% |
-| Vietnamese | 30.1% (Whisper turbo) | just over 30% |
+| Tamil | 69.6% (Dolphin) | far over 30% |
+| Telugu | 60.2% (Dolphin) | far over 30% |
+| Marathi | 66.2% (Dolphin) | far over 30% |
+| Gujarati | 81.6% (Dolphin) | far over 30% |
+| Punjabi | 63.8% (Dolphin) | far over 30% |
 | Persian | 30.2% (Whisper turbo) | just over 30% |
 | Bengali | 87.7% (Whisper turbo) | far over 30% |
 
-Turkish, Vietnamese and Persian missed by under a point. They stay hidden, because
+Turkish and Persian missed by under a point. They stay hidden, because
 the bar is the same for every language. A test on more clips, or on a speaker's own
 recordings, could bring them in.
 
@@ -88,6 +94,8 @@ recordings, could bring them in.
 | Chinese | Whisper turbo | 20.5% CER |
 | Japanese | Whisper turbo | 27.9% CER |
 | Korean | SenseVoice | 38.9% (doubles syllables, 를를; spaces words differently) |
+| Vietnamese | Whisper turbo | 30.1% |
+| Hindi, Urdu, Bengali, Korean, Persian | Dolphin | 51.5%, 84.8%, 46.6%, 68.7%, 31.5% |
 | Urdu | Whisper small | 35.1% |
 | Danish, Greek, Hungarian, Slovenian | Parakeet v3 | 31.8%, 43.0%, 31.6%, 41.5% |
 
@@ -107,6 +115,16 @@ Cantonese first scored 35.3%, though almost every sentence was heard right: Sens
 Simplified characters (两周), and Hong Kong writes Traditional (兩週). mello now rewrites its
 Cantonese in Traditional characters with OpenCC's tables (`stt::traditional`), which brought it
 to 3.4%. Mandarin stays in Simplified.
+
+## Dolphin
+
+Dolphin (DataoceanAI and Tsinghua University, Apache 2.0) knows 40 Asian languages and writes a
+clip in under a second. It passed only Thai and Vietnamese, and is recommended for both.
+
+Its failures were real, not a writing-system mix-up: in Hindi it dropped whole stretches
+(one sentence came back as three words); in Urdu it often wrote Hindi script or nothing. The
+sherpa-onnx build uses only Dolphin's quicker half (CTC) and can't be told the language, so it
+guesses, and guesses wrong between close languages. Hindi and Urdu stay on Whisper turbo.
 
 ## Speed findings
 

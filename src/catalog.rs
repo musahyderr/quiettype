@@ -1,8 +1,8 @@
 //! Block 8a: the model catalog. Every speech model mello can offer, with exactly where each
 //! file comes from (pinned to one version) and its sha256 fingerprint.
 //!
-//! Sources are the original makers only: official whisper.cpp files, and NVIDIA's Parakeet and
-//! Alibaba's SenseVoice as exported by the sherpa-onnx project. Never Handy's copies.
+//! Sources are the original makers only: official whisper.cpp files, and NVIDIA's Parakeet,
+//! Alibaba's SenseVoice and DataoceanAI's Dolphin as exported by the sherpa-onnx project. Never Handy's copies.
 
 /// One file of a model.
 #[derive(Debug)]
@@ -40,7 +40,7 @@ impl Weight {
 pub struct ModelInfo {
     /// Our name for it; also the folder it's saved in under `models\`.
     pub id: &'static str,
-    /// Which engine runs it: "whisper", "parakeet" or "sense_voice".
+    /// Which engine runs it: "whisper", "parakeet", "sense_voice" or "dolphin".
     pub family: &'static str,
     /// Every language it can transcribe (ISO codes, e.g. "en", "hi"). One download serves them all.
     pub languages: &'static [&'static str],
@@ -98,8 +98,13 @@ pub const WHISPER_ONLY_LANGS: &[&str] = &["hi", "ur", "ar", "zh", "ja", "ko", "t
 /// where Whisper turbo takes many.
 const SENSE_VOICE_FIRST: &[&str] = &["zh", "yue", "ja"];
 
+/// Languages Dolphin is recommended for. Thai: 15.9% in 0.7 s a clip, against Whisper
+/// turbo's 12.1% in 12.7 s; a little less accurate, but quick enough to dictate with.
+/// Vietnamese: the only model that passed.
+const DOLPHIN_FIRST: &[&str] = &["th", "vi"];
+
 /// Whisper turbo is recommended for the rest of the Whisper-only languages.
-const TURBO_FIRST: &[&str] = &["hi", "ur", "ar", "ko", "tr", "id", "vi", "fa", "th", "bn"];
+const TURBO_FIRST: &[&str] = &["hi", "ur", "ar", "ko", "tr", "id", "fa", "bn"];
 
 /// Every language multilingual Whisper is offered for (the two lists above).
 const WHISPER_LANGS: &[&str] = &[
@@ -138,6 +143,18 @@ macro_rules! sense_voice {
         )
     };
 }
+
+macro_rules! dolphin {
+    ($file:literal) => {
+        concat!(
+            "https://huggingface.co/csukuangfj/sherpa-onnx-dolphin-small-ctc-multi-lang-int8-2025-04-02/resolve/c8b6689509acfcd744c04e5e169164f9ac4cae32/",
+            $file
+        )
+    };
+}
+
+/// Languages Dolphin is checked for (it knows 40; these are the ones mello has tested).
+const DOLPHIN_LANGS: &[&str] = &["hi", "ur", "bn", "ta", "te", "mr", "gu", "pa", "ko", "th", "vi", "fa"];
 
 /// Every model, in the order they're offered.
 pub static CATALOG: &[ModelInfo] = &[
@@ -280,6 +297,32 @@ pub static CATALOG: &[ModelInfo] = &[
         ],
     },
     ModelInfo {
+        id: "dolphin-small",
+        family: "dolphin",
+        languages: DOLPHIN_LANGS,
+        display_name: "Dolphin",
+        blurb: "Fast for Asian languages: about a second, where Whisper takes many.",
+        licence: "Apache 2.0",
+        credit: "Dolphin small by DataoceanAI and Tsinghua University; ONNX export by the sherpa-onnx project (k2-fsa).",
+        source_url: "https://github.com/DataoceanAI/Dolphin",
+        weight: Weight::Light,
+        recommended_for: DOLPHIN_FIRST,
+        files: &[
+            ModelFile {
+                name: "model.int8.onnx",
+                url: dolphin!("model.int8.onnx"),
+                size_bytes: 249_658_954,
+                sha256: "c1afcb9265de0ebd853eb8f570b371f399a6f9b2b9af9a3cb17c2e509171e697",
+            },
+            ModelFile {
+                name: "tokens.txt",
+                url: dolphin!("tokens.txt"),
+                size_bytes: 504_662,
+                sha256: "c3788261a51df1899ea4b210b552cd42139204de72c0ad60f6cebb199078872e",
+            },
+        ],
+    },
+    ModelInfo {
         id: "whisper-large-v3-turbo-q5",
         family: "whisper",
         languages: WHISPER_LANGS,
@@ -377,6 +420,8 @@ pub const PASSED_CHECK: &[(&str, &str)] = &[
     ("zh", "sense-voice-small"),           // 6.4% character errors, 0.5 s a clip
     ("yue", "sense-voice-small"),          // 3.4% character errors (written in Traditional)
     ("ja", "sense-voice-small"),           // 10.5% character errors
+    ("th", "dolphin-small"),               // 15.9% character errors, 0.7 s a clip
+    ("vi", "dolphin-small"),               // 25.1%
     ("hi", "whisper-large-v3-turbo-q5"),   // 28.8%
     ("ur", "whisper-large-v3-turbo-q5"),   // 23.7%
     ("da", "whisper-large-v3-turbo-q5"),   // 24.5%
@@ -422,10 +467,10 @@ mod tests {
     }
 
     #[test]
-    fn every_language_has_one_to_four_models_one_recommended() {
+    fn every_language_has_one_to_five_models_one_recommended() {
         for lang in std::iter::once(&"en").chain(PARAKEET_V3_LANGS).chain(WHISPER_ONLY_LANGS).chain(&["yue"]) {
             let models = for_language(lang);
-            assert!((1..=4).contains(&models.len()), "{lang}: {} models", models.len());
+            assert!((1..=5).contains(&models.len()), "{lang}: {} models", models.len());
             let rec = models.iter().filter(|m| m.recommended_in(lang)).count();
             assert_eq!(rec, 1, "{lang}: exactly one recommended");
             assert!(models[0].recommended_in(lang), "{lang}: recommended comes first");
@@ -448,6 +493,10 @@ mod tests {
             assert_eq!(recommended_for(lang, Power::High).unwrap().id, "sense-voice-small", "{lang}");
         }
         assert_eq!(recommended_for("ko", Power::High).unwrap().id, "whisper-large-v3-turbo-q8", "Korean failed SenseVoice");
+        for lang in ["th", "vi"] {
+            assert_eq!(recommended_for(lang, Power::Low).unwrap().id, "dolphin-small", "{lang}");
+        }
+        assert!(offered_for("hi").iter().all(|m| m.id != "dolphin-small"), "Dolphin failed Hindi");
     }
 
     #[test]

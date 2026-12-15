@@ -2,6 +2,7 @@
 //! `Transcriber` shape, so the rest of mello never needs to know which one is running.
 
 pub mod parakeet;
+pub mod dolphin;
 pub mod sense_voice;
 pub mod traditional;
 #[cfg(all(windows, feature = "gpu"))]
@@ -96,7 +97,7 @@ fn vulkan_ready() -> bool {
 
 /// Whether this version of mello has an engine for a model family.
 pub fn can_run(family: &str) -> bool {
-    matches!(family, "whisper" | "parakeet" | "sense_voice")
+    matches!(family, "whisper" | "parakeet" | "sense_voice" | "dolphin")
 }
 
 /// Loads the right engine for a catalog model from `dir` (its folder under `models\`).
@@ -126,6 +127,7 @@ pub fn load_engine_on(info: &ModelInfo, dir: &Path, language: &str, device: Devi
             Ok(Box::new(whisper::WhisperEngine::load(info.id, &dir.join(file), language, gpu)?))
         }
         "parakeet" => Ok(Box::new(parakeet::ParakeetEngine::load(info.id, dir)?)),
+        "dolphin" => Ok(Box::new(dolphin::DolphinEngine::load(info.id, dir)?)),
         "sense_voice" => Ok(Box::new(sense_voice::SenseVoiceEngine::load(info.id, dir, language)?)),
         other => anyhow::bail!("mello can't run {other} models yet"),
     }
