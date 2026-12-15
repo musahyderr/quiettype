@@ -62,29 +62,10 @@ button { cursor: pointer; }
 .list .text, .list .meta { unicode-bidi: plaintext; text-align: start; }
 .qt-wordmark { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 30px; cursor: pointer; width: max-content; }
 .qt-wordmark-q { position: relative; display: inline-block; width: 30px; height: 30px; margin-top: 3px; transform-origin: 50% 90%;
-  animation: qt-q-breathe 5.6s ease-in-out infinite; }
+  transition: transform 320ms cubic-bezier(.2,.8,.2,1), filter 320ms ease; }
 .qt-wordmark-q img { width: 30px; height: 30px; display: block; }
-.qt-wordmark-q::before { content: ""; position: absolute; inset: -45%; z-index: -1; border-radius: 50%;
-  background: conic-gradient(from 0deg, var(--qt-a-general, #ec8070), var(--qt-a-models, #8e68de), #5cc4b0, #ecba68, var(--qt-a-general, #ec8070));
-  filter: blur(10px); opacity: 0; transform: scale(.6); transition: opacity 420ms ease, transform 520ms cubic-bezier(.2,.8,.2,1); pointer-events: none; }
-.qt-wordmark:hover .qt-wordmark-q::before { opacity: .42; transform: scale(1); animation: qt-q-halo 4s linear infinite; }
-.qt-wordmark-tail { font: italic 400 32px/1 var(--serif); letter-spacing: -.01em; padding-bottom: 4px; }
-.qt-wordmark-tail > span { display: inline-block; }
-.qt-wordmark:hover .qt-wordmark-q { animation: qt-q-hop 900ms cubic-bezier(.3,.7,.3,1) both; }
-.qt-wordmark:hover .qt-wordmark-tail > span { animation: qt-letter-wave 520ms ease-out both; animation-delay: calc(140ms + var(--i) * 32ms); }
-@keyframes qt-q-breathe { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-.6px) scale(1.025); } }
-@keyframes qt-q-halo { to { rotate: 360deg; } }
-@keyframes qt-q-hop {
-  0% { transform: translateY(0) scale(1, 1) rotate(0); }
-  16% { transform: translateY(1px) scale(1.12, .86) rotate(0); }
-  38% { transform: translateY(-7px) scale(.92, 1.1) rotate(-8deg); filter: drop-shadow(0 4px 6px color-mix(in srgb, var(--qt-a-models, #8e68de) 55%, transparent)); }
-  56% { transform: translateY(0) scale(1.14, .88) rotate(4deg); }
-  70% { transform: translateY(-2px) scale(.97, 1.04) rotate(-3deg); }
-  84% { transform: translateY(0) scale(1.02, .98) rotate(1deg); }
-  100% { transform: translateY(0) scale(1, 1) rotate(0); }
-}
-@keyframes qt-letter-wave { 0%, 100% { transform: translateY(0); }
-  40% { transform: translateY(-3px); color: color-mix(in srgb, var(--qt-a-general, #ec8070) 70%, var(--text)); } }
+/* Hover: the face leans in a little, as if about to say "shh". Nothing bounces or glows. */
+.qt-wordmark:hover .qt-wordmark-q { transform: translateY(-1px) rotate(-5deg) scale(1.06); filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
 
 /* ---- The page ---- */
 .qt-scroll { flex: 1; overflow-y: auto; }
@@ -412,7 +393,7 @@ body.welcoming .app { visibility: hidden; }
 .w-dots li.done { background: var(--ink-3); }
 @media (max-width: 640px) { .w-h { font-size: 36px; } .w-langs { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .w-step.on, .w-pill span, .w-tray-mello::after { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q::before, .qt-wordmark:hover .qt-wordmark-tail > span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .qt-wordmark-q { transition: none; } }
 </style>
 </head>
 <body data-status="ready">
@@ -987,8 +968,7 @@ function sparkle(g, x, y, r, c, a) {
   g.restore();
 }
 const WORLDS = {
-  // Original: a night sky. Stars twinkle, rainbow motes rise out of the glow, and now and
-  // then a shooting star crosses the top.
+  // Original: a night sky. Stars twinkle and rainbow motes rise out of the glow.
   prism: {
     spawn(w, h, p, burst) {
       const kind = burst ? "mote" : (p.i < 55 ? "star" : "mote");
@@ -1004,22 +984,6 @@ const WORLDS = {
         if (p.r > 1.25 && tw > 0.85) sparkle(g, p.x, p.y, p.r * 0.9, p.c, 0.5 * k);
       } else {
         sparkle(g, p.x + Math.sin(t * p.sp + p.ph) * 6, p.y, p.r, p.c, 0.75 * k);
-      }
-    },
-    extra(g, w, h, t, now, st) {
-      // A shooting star every eight seconds or so.
-      if (now > st.nextShot) { st.shot = { x: rand(w * 0.1, w * 0.7), y: rand(10, h * 0.3), at: now }; st.nextShot = now + rand(5000, 11000); }
-      if (st.shot) {
-        const k = (now - st.shot.at) / 900;
-        if (k > 1) st.shot = null;
-        else {
-          const x = st.shot.x + k * w * 0.35, y = st.shot.y + k * h * 0.12, fade = Math.sin(k * Math.PI);
-          const tail = g.createLinearGradient(x, y, x - 120, y - 42);
-          tail.addColorStop(0, "rgba(255,255,255," + 0.9 * fade + ")"); tail.addColorStop(1, "rgba(255,255,255,0)");
-          g.strokeStyle = tail; g.lineWidth = 1.6; g.lineCap = "round";
-          g.beginPath(); g.moveTo(x, y); g.lineTo(x - 120, y - 42); g.stroke();
-          sparkle(g, x, y, 1.6, [220, 225, 255], fade);
-        }
       }
     },
   },
