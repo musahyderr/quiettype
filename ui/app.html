@@ -1117,14 +1117,18 @@ function drawBead(g, x, y, r, lv, t, hop = 0, stretch = 0, prism = 0) {
   g.restore();
 }
 
-// ---- The hero (Quiet Type's QtHero): it floats and bobs, ripples like liquid metal, the
-// theme's rainbow turns through it and a sheen passes over it now and then. When the
-// pointer arrives it gives one small splash and leans gently toward it. While you speak it
-// trembles with your voice; while mello writes, the rainbow spins up. ----
+// ---- The hero: a drop of liquid metal that behaves like liquid. Its edge is a ring of
+// springs, so a touch sends waves running round it that settle; it bulges toward the
+// pointer; a splash pulls droplets out of the side you touched, on a thin neck, and they
+// arc, fall back and merge with a ripple. Shaded like a mirror ball: bright sky above, a
+// dark horizon, the theme's colours bouncing up from below, one sharp highlight. While you
+// speak it trembles with your voice; while mello writes, waves chase round it. ----
 (function hero() {
   const cv = $("hero"), g = cv.getContext("2d");
-  const pointer = { x: 0, y: 0, over: false, enteredAt: -1e9 };
-  let last = 0, lx = 0, ly = 0, drops = [], splashedFor = -1e9, busy = 0, voice = 0;
+  const N = 72, disp = new Float32Array(N), vel = new Float32Array(N);
+  const pointer = { x: 0, y: 0, over: false, near: false, enteredAt: -1e9 };
+  let last = 0, prev = 0, lx = 0, ly = 0, sats = [], splashedFor = -1e9, busy = 0, voice = 0;
+  let geo = { cx: 0, cy: 0, R: 1 };
   cv.addEventListener("pointerenter", () => { pointer.over = true; });
   cv.addEventListener("pointermove", (e) => {
     const b = cv.getBoundingClientRect(); pointer.x = e.clientX - b.left; pointer.y = e.clientY - b.top;
@@ -1133,15 +1137,101 @@ function drawBead(g, x, y, r, lv, t, hop = 0, stretch = 0, prism = 0) {
     pointer.near = near; cv.style.cursor = near ? "pointer" : "";
   });
   cv.addEventListener("pointerleave", () => { pointer.over = false; pointer.near = false; });
-  cv.addEventListener("click", () => { if (pointer.near) pointer.enteredAt = performance.now(); });
-  function splash(now, w) {
-    for (let i = 0; i < 4; i++) drops.push({ a: -0.8 + Math.random() * 2.2, d: w * (0.12 + Math.random() * 0.1), r: w * (0.02 + Math.random() * 0.02), at: now + i * 40 });
+  cv.addEventListener("click", () => { if (pointer.near) splash(pointerAngle(), 1); });
+  const pointerAngle = () => Math.atan2(pointer.y - geo.cy, pointer.x - geo.cx);
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  // A push on the edge at angle `at`: waves start there and run both ways round.
+  function poke(at, strength) {
+    for (let i = 0; i < N; i++) {
+      const d = wrap((i / N) * Math.PI * 2 - at);
+      vel[i] += strength * Math.exp(-(d * d) / 0.05);
+    }
   }
-  window.heroSplash = () => splash(performance.now(), cv.clientHeight * 1.5);
+  // A splash toward `at`: the edge leaps there and droplets are pulled out of it.
+  function splash(at, power) {
+    if (reduce) return;
+    poke(at, 1.6 * power);
+    const n = 2 + Math.round(Math.random() * 2 * power);
+    for (let i = 0; i < n; i++) {
+      const a = at + (Math.random() - 0.5) * 0.9, speed = (0.75 + Math.random() * 0.55) * power;
+      sats.push({ a, x: Math.cos(a), y: Math.sin(a), vx: Math.cos(a) * speed, vy: Math.sin(a) * speed - 0.25,
+        r: 0.07 + Math.random() * 0.07, born: performance.now() + i * 35 });
+    }
+  }
+  window.heroSplash = () => splash(-Math.PI / 2 + (Math.random() - 0.5), 1.1);
+
+  // The edge's radius (in units of R) at angle `a`.
+  function edge(a) {
+    const f = ((a / (Math.PI * 2)) % 1 + 1) % 1 * N, i = Math.floor(f) % N, k = f - Math.floor(f);
+    return 1 + disp[i] * (1 - k) + disp[(i + 1) % N] * k;
+  }
+  // A point on the drop's outline: a little wider than tall, fuller at the bottom (it sits).
+  function at(a, R) {
+    const r = edge(a), s = Math.sin(a);
+    return [Math.cos(a) * r * R * 1.04, s * r * R * (s > 0 ? 0.93 : 0.99)];
+  }
+  function outline(R) {
+    g.beginPath();
+    const pts = [];
+    for (let i = 0; i < N; i++) pts.push(at((i / N) * Math.PI * 2, R));
+    for (let i = 0; i <= N; i++) {
+      const p = pts[i % N], q = pts[(i + 1) % N], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+      i ? g.quadraticCurveTo(p[0], p[1], mx, my) : g.moveTo(mx, my);
+    }
+    g.closePath();
+  }
+  // The mirror shading, inside whatever path is current (a drop or a droplet of radius R).
+  function shade(R, t, prism) {
+    const [ar, ag, ab] = paletteAt(2 + t * 0.08), [br, bg, bb] = paletteAt(4 + t * 0.08);
+    const box = () => g.fillRect(-R * 1.3, -R * 1.3, R * 2.6, R * 2.6);
+    // Sky: grey-blue overhead, brightest just above the horizon.
+    const sky = g.createLinearGradient(0, -R, 0, 0);
+    sky.addColorStop(0, "#aeb6c6"); sky.addColorStop(0.55, "#dfe3ec"); sky.addColorStop(1, "#f7f8fb");
+    g.fillStyle = sky; box();
+    // Ground: a sphere bends the horizon into an arc that falls away at the sides. The
+    // theme's colours are the ground, so they glow up from the bottom.
+    const gy = R * 1.35, grx = R * 2.5, gry = R * 1.4;
+    const ground = g.createLinearGradient(0, -R * 0.05, 0, R);
+    ground.addColorStop(0, "#23262d"); ground.addColorStop(0.18, "#3b3f49");
+    ground.addColorStop(0.6, "rgb(" + ar + "," + ag + "," + ab + ")"); ground.addColorStop(1, "rgb(" + br + "," + bg + "," + bb + ")");
+    g.fillStyle = "rgba(35,38,45,0.35)"; g.beginPath(); g.ellipse(0, gy, grx * 1.02, gry * 1.04, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = ground; g.beginPath(); g.ellipse(0, gy, grx, gry, 0, 0, Math.PI * 2); g.fill();
+    if (prism > 0.01) {
+      const cg = g.createConicGradient(t * 0.5, 0, 0);
+      PALETTE.forEach(([a, b, c], i) => cg.addColorStop(i / PALETTE.length, "rgb(" + a + "," + b + "," + c + ")"));
+      cg.addColorStop(1, "rgb(" + PALETTE[0] + ")");
+      g.globalCompositeOperation = "soft-light"; g.globalAlpha = 0.5 * prism;
+      g.fillStyle = cg; box();
+      g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
+    }
+    // Curvature: the surface turns away toward the edge, so it darkens there, and a thin
+    // rim catches the light behind it.
+    const ball = g.createRadialGradient(-R * 0.12, -R * 0.18, R * 0.1, 0, 0, R * 1.06);
+    ball.addColorStop(0, "rgba(255,255,255,0.12)"); ball.addColorStop(0.62, "rgba(16,18,26,0)");
+    ball.addColorStop(0.9, "rgba(16,18,26,0.5)"); ball.addColorStop(0.97, "rgba(16,18,26,0.35)"); ball.addColorStop(1, "rgba(255,255,255,0.35)");
+    g.fillStyle = ball; box();
+    // The sun: one sharp highlight up and to the left, and its faint twin low on the right.
+    g.save(); g.translate(-R * 0.34, -R * 0.52); g.rotate(-0.55); g.scale(1, 0.5);
+    const sun = g.createRadialGradient(0, 0, 0, 0, 0, R * 0.26);
+    sun.addColorStop(0, "rgba(255,255,255,1)"); sun.addColorStop(0.35, "rgba(255,255,255,0.85)"); sun.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = sun; g.beginPath(); g.arc(0, 0, R * 0.26, 0, Math.PI * 2); g.fill(); g.restore();
+    const twin = g.createRadialGradient(R * 0.42, R * 0.52, 0, R * 0.42, R * 0.52, R * 0.22);
+    twin.addColorStop(0, "rgba(255,255,255,0.45)"); twin.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = twin; g.fillRect(0, 0, R * 1.3, R * 1.3);
+  }
+  // A small drop at (x, y) of radius r, shaded the same way.
+  function droplet(x, y, r, t, prism) {
+    g.save(); g.translate(x, y);
+    g.beginPath(); g.ellipse(0, 0, r * 1.03, r * 0.97, 0, 0, Math.PI * 2); g.clip();
+    shade(r, t, prism);
+    g.restore();
+  }
+
   function draw(now) {
     requestAnimationFrame(draw);
     if (document.hidden || !$("general").classList.contains("on") || now - last < 16) return;
-    last = now;
+    const dt = Math.min(0.033, (now - (prev || now)) / 1000) || 0.016;
+    last = now; prev = now;
     const w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return;
     const d = devicePixelRatio || 1;
@@ -1149,43 +1239,83 @@ function drawBead(g, x, y, r, lv, t, hop = 0, stretch = 0, prism = 0) {
     g.setTransform(d, 0, 0, d, 0, 0);
     g.clearRect(0, 0, w, h);
     const t = reduce ? 0 : now / 1000;
-    if (pointer.near && pointer.enteredAt !== splashedFor && !reduce) { splashedFor = pointer.enteredAt; splash(now, h * 1.5); }
-    const cx = w / 2, cy = h / 2;
-    lx += ((pointer.over ? (pointer.x - cx) * 0.05 : 0) - lx) * 0.06;
-    ly += ((pointer.over ? (pointer.y - cy) * 0.05 : 0) - ly) * 0.06;
     busy += ((S.status === "working" ? 1 : 0) - busy) * 0.05;
-    voice += ((S.status === "listening" ? 0.5 + 0.3 * Math.sin(t * 9) : 0) - voice) * 0.15;
-    const bob = Math.sin(t * 1.1) * Math.min(w, h) * 0.035;
-    const sq = 0.03 * Math.sin(t * 2.2);
-    const R = h * 0.24;
-    // A soft halo in the theme's own colours, fading to nothing on every side (no edges).
+    voice += ((S.status === "listening" ? 1 : 0) - voice) * 0.12;
+    const R = h * 0.24, bob = reduce ? 0 : Math.sin(t * 1.1) * h * 0.03;
+    lx += ((pointer.over ? (pointer.x - w / 2) * 0.04 : 0) - lx) * 0.06;
+    ly += ((pointer.over ? (pointer.y - h / 2) * 0.04 : 0) - ly) * 0.06;
+    geo = { cx: w / 2 + lx, cy: h / 2 + ly - R * 0.1 + bob, R };
+    if (pointer.near && pointer.enteredAt !== splashedFor) { splashedFor = pointer.enteredAt; splash(pointerAngle(), 0.8); }
+
+    // The edge: each point springs back to its rest shape and pulls on its neighbours.
+    if (!reduce) {
+      const pa = pointerAngle(), pull = pointer.over ? Math.max(0, 1 - Math.hypot(pointer.x - geo.cx, pointer.y - geo.cy) / (R * 4)) : 0;
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2, dp = wrap(a - pa);
+        const rest = 0.012 * Math.sin(2 * a + t * 1.3) + 0.008 * Math.sin(3 * a - t * 0.9)
+          + 0.07 * pull * Math.pow(Math.max(0, Math.cos(dp)), 6)
+          + busy * 0.035 * Math.sin(4 * a - t * 7);
+        const acc = 140 * (rest - disp[i]) + 2600 * (disp[(i + N - 1) % N] + disp[(i + 1) % N] - 2 * disp[i]) / 36 - 5 * vel[i];
+        vel[i] += acc * dt;
+      }
+      for (let i = 0; i < N; i++) disp[i] += vel[i] * dt;
+      // Your voice: small quick pushes all round the edge.
+      if (voice > 0.05 && Math.random() < 0.5) poke(Math.random() * Math.PI * 2, (Math.random() - 0.3) * 0.5 * voice * (0.4 + (S.level || 0)));
+    }
+
+    // A soft halo in the theme's own colours, fading to nothing on every side.
     const [hr, hg, hb] = paletteAt(t * 0.15), haloR = Math.min(R * (2.1 + 0.25 * voice + 0.3 * busy), h / 2 - Math.abs(bob) - 2);
-    const halo = g.createRadialGradient(cx, cy + bob, R * 0.6, cx, cy + bob, haloR);
-    halo.addColorStop(0, "rgba(" + hr + "," + hg + "," + hb + ",0.28)"); halo.addColorStop(1, "rgba(" + hr + "," + hg + "," + hb + ",0)");
-    g.fillStyle = halo; g.beginPath(); g.arc(cx, cy + bob, haloR, 0, Math.PI * 2); g.fill();
+    const halo = g.createRadialGradient(geo.cx, geo.cy, R * 0.6, geo.cx, geo.cy, haloR);
+    halo.addColorStop(0, "rgba(" + hr + "," + hg + "," + hb + ",0.26)"); halo.addColorStop(1, "rgba(" + hr + "," + hg + "," + hb + ",0)");
+    g.fillStyle = halo; g.beginPath(); g.arc(geo.cx, geo.cy, haloR, 0, Math.PI * 2); g.fill();
+
+    const prism = 0.45 + busy * 0.35;
+    g.save(); g.translate(geo.cx, geo.cy);
+    // Droplets: thrown out, pulled down and back, merged with a ripple when they touch.
+    sats = sats.filter((s) => {
+      if (now < s.born) return true;
+      const age = (now - s.born) / 1000;
+      const dist = Math.hypot(s.x, s.y), ux = s.x / dist, uy = s.y / dist;
+      s.vy += 5.5 * dt;                                  // gravity (R per second²)
+      s.vx -= ux * 3.2 * dt * Math.min(1, age * 3);      // surface tension pulls it home
+      s.vy -= uy * 3.2 * dt * Math.min(1, age * 3);
+      s.vx *= 0.99; s.vy *= 0.99;
+      s.x += s.vx * dt; s.y += s.vy * dt;
+      const home = edge(Math.atan2(s.y, s.x));
+      if ((age > 0.15 && Math.hypot(s.x, s.y) < home + s.r * 0.2) || age > 2.2) {
+        poke(Math.atan2(s.y, s.x), -0.9 * s.r * 6);       // it lands: a ripple runs from there
+        return false;
+      }
+      return true;
+    });
+    // The neck: a droplet that has just left is still joined by a thread that thins and snaps.
+    for (const s of sats) {
+      if (now < s.born) continue;
+      const age = (now - s.born) / 1000, link = 1 - age / 0.22;
+      if (link <= 0) continue;
+      const ang = Math.atan2(s.y, s.x), [ex, ey] = at(ang, R);
+      const sx = s.x * R, sy = s.y * R, steps = 7;
+      for (let k = 1; k < steps; k++) {
+        const f = k / steps, waist = Math.sin(f * Math.PI);
+        const rr = R * s.r * (1 - waist * (0.55 + 0.4 * (1 - link))) * Math.max(0.25, link) + R * 0.02 * (1 - f);
+        droplet(ex + (sx - ex) * f, ey + (sy - ey) * f, Math.max(0.6, rr), t, prism);
+      }
+    }
+    // The drop itself.
     g.save();
-    g.translate(cx + lx, cy + ly - R * 0.1 + bob);
-    g.rotate(0.04 * Math.sin(t * 0.9));
-    g.scale(1 + sq, 1 - sq);
-    drawBead(g, 0, 0, R, voice, t * (1 + busy * 2.5), 0, 0, 0.55 + busy * 0.35);
+    g.rotate(reduce ? 0 : 0.03 * Math.sin(t * 0.9));
+    outline(R); g.clip();
+    shade(R, t * (1 + busy * 2.5), prism);
     // A sheen sweeping across every seven seconds.
     if (!reduce) {
       const k = ((t / 7) % 1) * 2.4 - 0.7;
-      g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.clip();
       const sw = g.createLinearGradient(-R + 2 * R * k, -R, -R + 2 * R * (k + 0.35), R);
-      sw.addColorStop(0, "rgba(255,255,255,0)"); sw.addColorStop(0.5, "rgba(255,255,255,0.4)"); sw.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = sw; g.fillRect(-R, -R, 2 * R, 2 * R);
+      sw.addColorStop(0, "rgba(255,255,255,0)"); sw.addColorStop(0.5, "rgba(255,255,255,0.32)"); sw.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = sw; g.fillRect(-R * 1.3, -R * 1.3, R * 2.6, R * 2.6);
     }
     g.restore();
-    // Droplets flung from the drop, then pulled back in.
-    drops = drops.filter((dr) => now - dr.at < 900);
-    for (const dr of drops) {
-      if (now < dr.at) continue;
-      const k = Math.max(0, Math.min(1, (now - dr.at) / 900));
-      const reach = k < 0.35 ? 1 - Math.pow(1 - k / 0.35, 3) : Math.pow(1 - (k - 0.35) / 0.65, 2);
-      const tx = cx + lx + R * 0.55, ty = cy + ly + R * 0.45 + bob;
-      drawBead(g, tx + Math.cos(dr.a) * dr.d * reach, ty + Math.sin(dr.a) * dr.d * reach, dr.r * (0.5 + 0.5 * reach), 0, t);
-    }
+    for (const s of sats) if (now >= s.born) droplet(s.x * R, s.y * R, s.r * R, t, prism);
+    g.restore();
   }
   requestAnimationFrame(draw);
 })();
