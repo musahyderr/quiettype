@@ -1,6 +1,6 @@
 [package]
 name = "mello"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 
 [features]
@@ -32,3 +32,7 @@ hound = "=3.5.1"
 flate2 = "=1.1.11"
 tar = "=0.4.46"
 tempfile = "=3.27.0"
+
+[build-dependencies]
+# Puts the Quiet Type icon and name into mello.exe (Explorer, taskbar, Task Manager).
+embed-resource = "=3.0.12"

@@ -19,6 +19,12 @@ fn main() {
         }
         // Programs that never call Parakeet (some examples) have nothing to delay; that is fine.
         println!("cargo:rustc-link-arg=/IGNORE:4199");
+        // The Quiet Type icon and name inside mello.exe.
+        println!("cargo:rerun-if-changed=assets/quiet-type.rc");
+        println!("cargo:rerun-if-changed=assets/logo/quiet-type.ico");
+        embed_resource::compile("assets/quiet-type.rc", embed_resource::NONE)
+            .manifest_optional()
+            .expect("the icon resource compiles");
     }
     // The profile folder (target\debug or target\release), where sherpa-onnx copies its DLLs.
     // Test programs run from deeper folders, so they need to be told where it is.
