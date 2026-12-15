@@ -80,7 +80,7 @@ fn main() -> anyhow::Result<()> {
 
     let mut recorder = Recorder::open_default()?;
     let (tx, rx) = mpsc::channel();
-    let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, tx)?;
+    let _listener = hotkey::spawn_listener(tx)?;
     println!("\nReady. Hold Right Ctrl, speak, let go. (Ctrl+C here to stop.)\n");
     for event in rx {
         match event {
