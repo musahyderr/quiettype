@@ -5,6 +5,9 @@
 //!   main thread    → starts / stops the microphone, hands finished recordings on
 //!   worker thread  → audio prep → Whisper → clean text → paste at the cursor
 
+// A windowed program: opening it never shows a black terminal window (see console.rs).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -28,7 +31,8 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use mello::{instance, paths, setup, typing};
 
 fn main() -> anyhow::Result<()> {
-    // 0. Let the terminal show every script (Hindi, Arabic, Chinese…).
+    // 0. Started from a terminal? Print there, in UTF-8 so every script shows (Hindi, Arabic, Chinese…).
+    mello::console::attach();
     mello::console::use_utf8();
 
     // `mello --words` opens your word list in Notepad and stops. It works while mello is
@@ -61,6 +65,10 @@ fn main() -> anyhow::Result<()> {
         repo::forget_setting(&conn, "model_id")?;
     }
     let in_console = flag("--choose-language") || flag("--choose-model");
+    if in_console {
+        mello::console::open_own();
+        mello::console::use_utf8();
+    }
     let chosen = if in_console { Some(setup::choose(&conn)?) } else { setup::saved(&conn)? };
     let welcome = chosen.is_none();
     let (engine, mut about): (Box<dyn mello::stt::Transcriber>, About) = match chosen {
