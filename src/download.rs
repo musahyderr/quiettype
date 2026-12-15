@@ -23,7 +23,13 @@ fn hex(digest: &[u8]) -> String {
 /// Re-reads a file and checks its fingerprint. Run on every model file every time it loads:
 /// a stored "it was fine last time" is never trusted.
 pub fn verify(path: &Path, sha256: &str) -> anyhow::Result<()> {
+    verify_counting(path, sha256, &mut |_| {})
+}
+
+/// `verify`, telling `read` how many bytes it has checked so far (for a progress bar).
+pub fn verify_counting(path: &Path, sha256: &str, read: &mut dyn FnMut(u64)) -> anyhow::Result<()> {
     let file = File::open(path).with_context(|| format!("Model file missing: {}", path.display()))?;
+    let mut done = 0u64;
     let mut reader = BufReader::with_capacity(1 << 20, file);
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
@@ -33,6 +39,8 @@ pub fn verify(path: &Path, sha256: &str) -> anyhow::Result<()> {
             break;
         }
         hasher.update(&buf[..n]);
+        done += n as u64;
+        read(done);
     }
     let got = hex(&hasher.finalize());
     if got != sha256 {
@@ -128,19 +136,28 @@ pub fn download(
             repo::record_privacy(conn, host, "model download", info.id)?;
             used_internet = true;
         }
-        download_file(f.url, &dir, f.name, f.size_bytes, f.sha256, &mut |done, _| progress(before + done, total))?;
+        if already {
+            progress(before + f.size_bytes, total); // checked just above; no need to read it twice
+        } else {
+            download_file(f.url, &dir, f.name, f.size_bytes, f.sha256, &mut |done, _| progress(before + done, total))?;
+        }
         before += f.size_bytes;
     }
+    record_model(conn, info)?;
+    Ok(dir)
+}
+
+/// Notes in the database which model is on this laptop and its files' fingerprints.
+pub fn record_model(conn: &Connection, info: &ModelInfo) -> anyhow::Result<()> {
     repo::upsert_model(
         conn,
         &ModelRow {
             id: info.id.into(),
             family: info.family.into(),
-            language: info.language.into(),
             display_name: info.display_name.into(),
             licence: info.licence.into(),
             source_url: info.source_url.into(),
-            recommended: info.recommended,
+            languages: info.languages.iter().map(|l| l.to_string()).collect(),
         },
         &info
             .files
@@ -148,7 +165,7 @@ pub fn download(
             .map(|f| ModelFileRow { file_name: f.name.into(), size_bytes: f.size_bytes, sha256: f.sha256.into() })
             .collect::<Vec<_>>(),
     )?;
-    Ok(dir)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -175,6 +192,20 @@ mod tests {
     #[test]
     fn sha256_of_known_text() {
         assert_eq!(sha256_hex(b"hello"), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    }
+
+    #[test]
+    fn checking_reports_real_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.bin");
+        let body = vec![7u8; 3 * (1 << 20) + 5]; // a little over 3 MB: four reads
+        std::fs::write(&path, &body).unwrap();
+        let mut seen = Vec::new();
+        verify_counting(&path, &sha256_hex(&body), &mut |n| seen.push(n)).unwrap();
+        assert_eq!(seen.len(), 4, "progress after every read: {seen:?}");
+        assert!(seen.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(*seen.last().unwrap(), body.len() as u64);
+        assert!(verify_counting(&path, &sha256_hex(b"other"), &mut |_| {}).is_err());
     }
 
     #[test]

@@ -15,6 +15,72 @@ const SOUND_WORDS: &[&str] = &[
     "coughs", "coughing", "sighs", "blank_audio", "background noise",
 ];
 
+/// Hesitation sounds dropped from what's typed, in every language: no language writes these
+/// as words. Multilingual voices such as Parakeet v3 write every "uh" they hear.
+const FILLERS: &[&str] = &["uh", "uhh", "uhm", "uhmm", "erm", "ehm", "hmm", "hm", "mhm", "mm"];
+/// Sounds that are real words somewhere: "um" is "a" in Portuguese and "around" in German,
+/// "er" is "he" in German. Dropped only in the languages listed with them.
+const FILLERS_IN: &[(&str, &[&str])] = &[("um", &["en"]), ("umm", &["en"]), ("er", &["en"])];
+
+/// The language you dictate in (the chosen voice's), for the sounds that depend on it.
+static LANGUAGE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+pub fn set_language(code: &str) {
+    *LANGUAGE.lock().unwrap_or_else(|e| e.into_inner()) = code.to_string();
+}
+
+fn is_filler(word: &str, lang: &str) -> bool {
+    let w = word.to_lowercase();
+    FILLERS.contains(&w.as_str()) || FILLERS_IN.iter().any(|(f, langs)| *f == w && langs.contains(&lang))
+}
+
+/// Removes hesitation sounds in the language you dictate in (see `set_language`).
+pub fn drop_fillers(text: &str) -> String {
+    let lang = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    drop_fillers_in(text, if lang.is_empty() { "en" } else { &lang })
+}
+
+/// Removes hesitation sounds: "Yes, uh, I'm here. Um so" → "Yes, I'm here. So".
+/// A sentence's end mark stays with the word before; a capital moves to the word after.
+pub fn drop_fillers_in(text: &str, lang: &str) -> String {
+    let mut kept: Vec<String> = Vec::new();
+    let mut capital_next = false;
+    for word in text.split_whitespace() {
+        let core = word.trim_end_matches([',', '.', '!', '?', ';', ':']);
+        let marks = &word[core.len()..];
+        if is_filler(core, lang) {
+            let starts_sentence = kept.last().is_none_or(|w| w.ends_with(['.', '!', '?']));
+            if starts_sentence && core.starts_with(char::is_uppercase) {
+                capital_next = true;
+            }
+            // "it uh." becomes "it."
+            if let (Some(last), Some(end)) = (kept.last_mut(), marks.chars().find(|c| matches!(c, '.' | '!' | '?'))) {
+                if !last.ends_with(['.', '!', '?']) {
+                    last.truncate(last.trim_end_matches([',', ';', ':']).len());
+                    last.push(end);
+                    capital_next = true;
+                }
+            }
+            continue;
+        }
+        let mut w = word.to_string();
+        if capital_next {
+            if let Some(first) = w.chars().next() {
+                w = first.to_uppercase().chain(w.chars().skip(1)).collect();
+            }
+            capital_next = false;
+        }
+        kept.push(w);
+    }
+    // A comma left hanging at the very end ("Yes, uh") goes.
+    if let Some(last) = kept.last_mut() {
+        if last.ends_with(',') {
+            last.pop();
+        }
+    }
+    kept.join(" ")
+}
+
 /// Tidies the model's text: removes non-speech tags and squashes spaces.
 /// Never changes the words or punctuation you actually said.
 ///
@@ -104,7 +170,57 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
+mod filler_tests {
+    use super::drop_fillers_in;
+    fn en(t: &str) -> String {
+        drop_fillers_in(t, "en")
+    }
+
+    #[test]
+    fn hesitations_go() {
+        assert_eq!(en("Yes, uh I updated it"), "Yes, I updated it");
+        assert_eq!(en("Um, so it works."), "So it works.");
+        assert_eq!(en("It's fine. Um the rest uh is good"), "It's fine. The rest is good");
+        assert_eq!(en("I think uh."), "I think.");
+        assert_eq!(en("Uh"), "");
+        assert_eq!(en("Yes, uh"), "Yes");
+    }
+
+    #[test]
+    fn real_words_stay() {
+        assert_eq!(en("Umbrella under the hummus."), "Umbrella under the hummus.");
+        assert_eq!(en("Meet me at 5, okay?"), "Meet me at 5, okay?");
+    }
+
+    #[test]
+    fn a_multilingual_voice_loses_its_uhs_too() {
+        // What Parakeet v3 typed in the owner's first test, set to Spanish.
+        assert_eq!(
+            drop_fillers_in("The first one. Uh it's really bad. Uh just make sure that it's uh better.", "es"),
+            "The first one. It's really bad. Just make sure that it's better."
+        );
+        assert_eq!(drop_fillers_in("Hmm, bueno, ehm vamos.", "es"), "Bueno, vamos.");
+    }
+
+    #[test]
+    fn um_and_er_are_words_in_some_languages() {
+        assert_eq!(drop_fillers_in("Wir treffen uns um 5 Uhr, er kommt auch.", "de"), "Wir treffen uns um 5 Uhr, er kommt auch.");
+        assert_eq!(drop_fillers_in("Comprei um carro.", "pt"), "Comprei um carro.");
+        assert_eq!(drop_fillers_in("Uh, er kommt.", "de"), "Er kommt.");
+    }
+}
+
+#[cfg(test)]
 mod tests {
+    #[test]
+    fn clean_text_keeps_other_scripts() {
+        for text in ["नमस्ते दुनिया", "مرحبا بالعالم", "你好，世界。", "یہ اردو ہے۔"] {
+            assert_eq!(clean_text(text), text, "must pass through unchanged");
+        }
+        assert_eq!(clean_text("[BLANK_AUDIO] नमस्ते"), "नमस्ते");
+        assert_eq!(clean_text("(music) مرحبا"), "مرحبا");
+    }
+
     use super::*;
 
     #[test]

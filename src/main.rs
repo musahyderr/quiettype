@@ -5,20 +5,40 @@
 //!   main thread    → starts / stops the microphone, hands finished recordings on
 //!   worker thread  → audio prep → Whisper → clean text → paste at the cursor
 
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
 
 use anyhow::Context;
-use mello::audio::capture::{Recorder, needs_reopen};
-use mello::audio::mute::default_mic_muted;
-use mello::hotkey::{self, KeyEvent};
+use mello::app::pill::Pill;
+use mello::app::sound::{self, Cue};
+use mello::app::tray::Tray;
+use mello::app::window::{AppWindow, Request};
+use mello::app::{AppEvent, MenuChoice, Notify, Status};
+use mello::catalog::ModelInfo;
+use serde_json::json;
+use mello::control::Control;
+use mello::hotkey;
 use mello::pipeline::{self, Job, Outcome};
-use mello::stt::load_engine;
 use mello::db::{self, repo};
-use mello::foreground::foreground_app;
+use tao::event::{Event, StartCause, WindowEvent};
+use wry::WebContext;
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use mello::{instance, paths, setup, typing};
 
 fn main() -> anyhow::Result<()> {
+    // 0. Let the terminal show every script (Hindi, Arabic, Chinese…).
+    mello::console::use_utf8();
+
+    // `mello --words` opens your word list in Notepad and stops. It works while mello is
+    // running too: the list is read again for every dictation.
+    if std::env::args().any(|a| a == "--words") {
+        let path = mello::words::open_in_editor().context("Couldn't open your word list")?;
+        println!("Your word list is open in Notepad ({}). Save it, and your next dictation uses it.", path.display());
+        return Ok(());
+    }
+
     // 1. Only one copy at a time.
     let Some(_guard) = instance::claim("mello-single-instance")? else {
         println!("mello is already running. Use that window, or close it first.");
@@ -29,105 +49,781 @@ fn main() -> anyhow::Result<()> {
     let conn = db::open(&paths::db_path()).context("Couldn't open mello's database")?;
 
     // 3. Language and model: asked on first run (with a download), remembered after that.
-    //    `cargo run --release -- --choose-model` asks again (your history is kept).
-    if std::env::args().any(|a| a == "--choose-model") {
+    //    `-- --choose-language` asks for both again; `-- --choose-model` only the model.
+    //    Your history is always kept.
+    //    With nothing saved yet, the welcome in the window asks instead (and mello starts with
+    //    no voice until you've chosen one).
+    let flag = |name: &str| std::env::args().any(|a| a == name);
+    if flag("--choose-language") {
+        repo::forget_setting(&conn, "language")?;
+        repo::forget_setting(&conn, "model_id")?;
+    } else if flag("--choose-model") {
         repo::forget_setting(&conn, "model_id")?;
     }
-    let (language, info) = setup::choose(&conn)?;
-    let started = Instant::now();
-    let dir = paths::models_dir().join(info.id);
-    let engine = setup::load_with_repair(|| load_engine(info, &dir), || setup::fetch(info, &conn))?;
-    println!("{} loaded in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
+    let in_console = flag("--choose-language") || flag("--choose-model");
+    let chosen = if in_console { Some(setup::choose(&conn)?) } else { setup::saved(&conn)? };
+    let welcome = chosen.is_none();
+    let (engine, mut about): (Box<dyn mello::stt::Transcriber>, About) = match chosen {
+        Some((language, info)) => {
+            let started = Instant::now();
+            let dir = paths::models_dir().join(info.id);
+            let (engine, device) =
+                setup::load_with_repair(|| setup::load_fastest(info, &dir, &language, &conn), || setup::fetch(info, &conn))?;
+            let on = device_name(device);
+            println!("{} loaded on the {on} in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
+            (engine, About { language, model: Some(info), device: on })
+        }
+        None => {
+            println!("No voice chosen yet: the welcome in mello's window will ask.");
+            (Box::new(mello::stt::NoVoice), About { language: "en".into(), model: None, device: "processor" })
+        }
+    };
+    // The language dictations are saved under; changes when you choose another voice.
+    let language = Arc::new(Mutex::new(about.language.clone()));
+    mello::typing::set_language(&about.language);
+    let laptop = mello::hardware::detect();
 
-    // 4. The worker: turns each recording into text, pastes it, and saves it.
+    // 4. The window event loop. It must be made on the main thread, before anything that
+    //    wants to send it events. Other threads talk to it through `notify`.
+    let event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    let notify: Notify = Arc::new(move |event| {
+        let _ = proxy.send_event(event);
+    });
+    let paused = Arc::new(AtomicBool::new(false));
+
+    // 5. The worker: turns each recording into text, pastes it, and saves it.
     //    It gets its own database connection, since it runs on its own thread.
     let history = db::open(&paths::db_path())?;
+    // Only your last seven dictations are kept (block 20): older ones go, text and sound.
+    match mello::history::prune(&history) {
+        Ok(0) => {}
+        Ok(n) => println!("Deleted {n} older dictations: mello keeps your last {}.", mello::history::KEEP),
+        Err(e) => println!("Couldn't tidy your history: {e:#}"),
+    }
     let (job_tx, job_rx) = mpsc::channel::<Job>();
-    let _worker = pipeline::run_worker(job_rx, engine, move |outcome| match outcome {
-        Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name } => {
-            match typing::type_text(&text) {
-                Ok(()) => println!("  typed in {latency_ms} ms: {text}"),
-                Err(e) => println!("  couldn't type it ({e:#}). The text was: {text}"),
-            }
-            let row = repo::NewTranscript {
-                duration_ms,
-                language: language.clone(),
-                model_id: Some(model_id),
-                text,
-                latency_ms,
-                app_name,
-            };
-            if let Err(e) = repo::insert_transcript(&history, &row) {
-                println!("  (couldn't save it to history: {e:#})");
-            }
+    // A newly chosen voice, loaded on another thread, goes to the worker this way.
+    let (swap_tx, swap_rx) = mpsc::channel::<Box<dyn mello::stt::Transcriber>>();
+    let switching = Arc::new(AtomicBool::new(false));
+    let worker_language = language.clone();
+    let worker_notify = notify.clone();
+    let worker_paused = paused.clone();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let worker_cancelled = cancelled.clone();
+    let finishing = Arc::new(AtomicBool::new(false));
+    let worker_finishing = finishing.clone();
+    // Start/stop sounds: on unless you switched them off in the tray (remembered).
+    let settings = db::open(&paths::db_path())?;
+    let sounds_on = repo::get_setting(&settings, sound::SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
+    sound::set_on(sounds_on);
+    let words_on = repo::get_setting(&settings, mello::control::LIVE_WORDS_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
+    mello::control::set_live_words(words_on);
+    let mic = repo::get_setting(&settings, mello::control::MIC_SETTING).ok().flatten().and_then(|v| v.as_str().map(str::to_string));
+    mello::control::set_mic_choice(mic);
+    let tip_given = repo::get_setting(&settings, mello::control::QUIET_TIP_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
+    mello::control::set_quiet_tip_given(tip_given);
+    let _worker = pipeline::run_worker(job_rx, swap_rx, engine, move |outcome| {
+        if !matches!(outcome, Outcome::Preview(_)) {
+            worker_finishing.store(false, Ordering::Relaxed);
         }
-        Outcome::Skipped(why) => println!("  skipped: {why}"),
-        Outcome::Failed(e) => println!("  failed: {e}"),
+        if worker_cancelled.load(Ordering::Relaxed) {
+            // You clicked the × or pressed Escape: nothing is typed or saved.
+            if !matches!(outcome, Outcome::Preview(_)) {
+                println!("  cancelled: nothing typed");
+                mello::history::drop_audio();
+                let after = if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle };
+                worker_notify(AppEvent::Status(after));
+            }
+            return;
+        }
+        if let Outcome::Preview(text) = &outcome {
+            if mello::control::live_words() && !text.is_empty() {
+                worker_notify(AppEvent::Partial(text.clone()));
+            }
+            return; // still recording: the status stays "listening"
+        }
+        match outcome {
+            Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name, session } => {
+                match typing::type_text(&text) {
+                    Ok(()) => {
+                        println!("  typed in {latency_ms} ms: {text}");
+                        worker_notify(AppEvent::Typed(text.clone()));
+                    }
+                    Err(e) => {
+                        println!("  couldn't type it ({e:#}). The text was: {text}");
+                        worker_notify(AppEvent::Problem(format!("Couldn't type it: {e:#}")));
+                    }
+                }
+                let row = repo::NewTranscript {
+                    duration_ms,
+                    language: worker_language.lock().map(|l| l.clone()).unwrap_or_default(),
+                    model_id: Some(model_id),
+                    text,
+                    latency_ms,
+                    app_name,
+                };
+                match repo::insert_transcript(&history, &row) {
+                    Ok(id) => {
+                        // Its sound, kept with it; then only the newest seven stay.
+                        if let Some(audio) = mello::history::take_audio(session) {
+                            if let Err(e) = mello::history::save(id, &audio) {
+                                println!("  (couldn't keep the recording: {e:#})");
+                            }
+                        }
+                        let _ = mello::history::prune(&history);
+                        worker_notify(AppEvent::Saved);
+                    }
+                    Err(e) => println!("  (couldn't save it to history: {e:#})"),
+                }
+            }
+            Outcome::Skipped(why) => {
+                mello::history::drop_audio();
+                println!("  skipped: {why}");
+                worker_notify(AppEvent::Problem(skipped_message(why).to_string()));
+            }
+            Outcome::Failed(e) => {
+                mello::history::drop_audio();
+                println!("  failed: {e}");
+                worker_notify(AppEvent::Problem(format!("That didn't work: {e}")));
+            }
+            Outcome::Preview(_) => {}
+        }
+        let after = if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle };
+        worker_notify(AppEvent::Status(after));
     });
 
-    // 5. The microphone (if it fails now, we try again on the next key press).
-    let mut recorder = open_microphone();
-
-    // 6. The hotkey.
-    let (key_tx, key_rx) = mpsc::channel();
-    let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, key_tx)
-        .context("Couldn't listen for Right Ctrl")?;
-    println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Close this window to quit.)");
-
-    // 7. The main loop: one turn per key event.
-    let mut pressed_at = Instant::now();
-    for event in key_rx {
-        match event {
-            KeyEvent::Down => {
-                pressed_at = Instant::now();
-                if recorder.as_ref().is_some_and(Recorder::failed) {
-                    println!("The microphone was disconnected. Reopening it...");
-                    recorder = None;
-                }
-                if recorder.is_none() {
-                    recorder = open_microphone();
-                }
-                if let Some(rec) = recorder.as_mut() {
-                    rec.start();
-                    println!("Listening...");
-                }
-            }
-            KeyEvent::Up => {
-                let Some(rec) = recorder.as_mut() else { continue };
-                let recording = rec.stop();
-                if needs_reopen(&recording, pressed_at.elapsed(), rec.failed()) {
-                    // Nothing usable arrived: muted, unplugged, or a dead stream. Say which, and reopen.
-                    drop(recorder.take()); // close the old stream before opening a new one
-                    explain_silence();
-                    recorder = open_microphone();
-                    continue;
-                }
-                let _ = job_tx.send(Job { recording, released_at: Instant::now(), app_name: foreground_app() });
-            }
-        }
+    // Your word list (`mello --words`), read again each time you let go of the key.
+    let words_file = mello::words::path();
+    let word_count = mello::words::load(&words_file).words.len();
+    if word_count > 0 && mello::control::WORD_LIST_ON {
+        println!("Your word list has {word_count} words.");
     }
+
+    // 6. The hotkey, and the control thread that turns key presses into recordings.
+    let (key_tx, key_rx) = mpsc::channel();
+    let saved_key = repo::get_setting(&settings, hotkey::TALK_KEY_SETTING).ok().flatten()
+        .and_then(|v| v.as_u64()).map(|v| v as u32)
+        .filter(|&vk| hotkey::cannot_be_talk_key(vk).is_none());
+    hotkey::set_talk_key(saved_key.unwrap_or(hotkey::VK_RCONTROL));
+    if let Some(m) = repo::get_setting(&settings, mello::control::TALK_MODE_SETTING).ok().flatten()
+        .and_then(|v| v.as_str().and_then(mello::control::TalkMode::parse))
+    {
+        mello::control::set_talk_mode(m);
+    }
+    let _listener = hotkey::spawn_listener(key_tx).context("Couldn't listen for the talk key")?;
+    let control = Control { keys: key_rx, jobs: job_tx, words_file: words_file.clone(), paused: paused.clone(), cancelled: cancelled.clone(), finishing, notify: notify.clone() };
+    std::thread::Builder::new().name("control".into()).spawn(move || control.run())?;
+    println!("Ready. Hold {} in any app, speak, and let go. (Quit from the tray icon by the clock.)", hotkey::key_name(hotkey::talk_key()));
+
+    // 7. The tray menu's clicks arrive as events too.
+    let menu_notify = notify.clone();
+    mello::app::tray::on_menu_click(move |choice| menu_notify(AppEvent::Menu(choice)));
+
+    // 8. The main thread now runs the event loop for good: it draws the tray and (soon) the
+    //    pill and the app window, and reacts to events from the other threads.
+    let mut tray = None;
+    let mut pill = None;
+    let mut app_window: Option<AppWindow> = None;
+    let mut status_now = Status::Idle;
+    // WebView2 keeps its own files (cache, settings) here, inside mello's data folder.
+    let mut web_context = WebContext::new(Some(paths::data_dir().join("webview")));
+    event_loop.run(move |event, target, control_flow| {
+        *control_flow = ControlFlow::Wait; // sleep until the next event
+        match event {
+            Event::NewEvents(StartCause::Init) => {
+                let saved = repo::get_setting(&settings, mello::i18n::SETTING).ok().flatten()
+                    .and_then(|v| v.as_str().map(str::to_string));
+                let lang = mello::i18n::set_current(mello::i18n::pick(saved.as_deref()));
+                if lang != "en" {
+                    println!("mello's own words: {lang}");
+                }
+                match Tray::new(sound::is_on()) {
+                    Ok(t) => tray = Some(t),
+                    Err(e) => println!("Couldn't show the tray icon: {e:#}"),
+                }
+                // `mello --open` opens the app window straight away; so does a first start,
+                // where the window's welcome asks for a language and voice.
+                if welcome || std::env::args().any(|a| a == "--open") {
+                    notify(AppEvent::Menu(MenuChoice::Open));
+                }
+                let cancel_notify = notify.clone();
+                let theme = repo::get_setting(&settings, mello::app::window::THEME_SETTING).ok().flatten()
+                    .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "prism".into());
+                match Pill::new(target, &mut web_context, &theme, move || cancel_notify(AppEvent::Cancel)) {
+                    Ok(p) => pill = Some(p),
+                    Err(e) => println!("Couldn't show the pill (is Microsoft Edge WebView2 installed?): {e:#}"),
+                }
+            }
+            Event::UserEvent(AppEvent::Status(status)) => {
+                status_now = status;
+                if let Some(t) = &tray {
+                    t.show(status);
+                }
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "status": status_name(status) }));
+                }
+                if let Some(p) = &pill {
+                    p.show_status(status);
+                }
+            }
+            Event::UserEvent(AppEvent::Level(level)) => {
+                if let Some(p) = &pill {
+                    p.show_level(level);
+                }
+                // The welcome's microphone test shows it too.
+                if let Some(w) = app_window.as_ref().filter(|w| w.is_visible()) {
+                    w.send(&json!({ "mic": level }));
+                }
+            }
+            Event::UserEvent(AppEvent::Heard { peak, verdict }) => {
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "heard": { "peak": peak, "verdict": verdict.name() }, "mics": mic_state() }));
+                }
+            }
+            Event::UserEvent(AppEvent::QuietTip) => {
+                let _ = repo::set_setting(&settings, mello::control::QUIET_TIP_SETTING, &json!(true));
+                let _ = repo::set_setting(&settings, QUIET_TIP_OPEN, &json!(true));
+                println!("  tip: the microphone has been quiet for several dictations");
+                if let Some(p) = &pill {
+                    p.show_problem("Your microphone is quiet. Open mello from the tray to turn it up.");
+                }
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "quiet_tip": true, "mics": mic_state() }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::DismissQuietTip)) => {
+                let _ = repo::set_setting(&settings, QUIET_TIP_OPEN, &json!(false));
+            }
+            Event::UserEvent(AppEvent::Window(Request::SetMicrophone { name })) => {
+                println!("Microphone: {}", name.as_deref().unwrap_or("Windows' default"));
+                let _ = repo::set_setting(&settings, mello::control::MIC_SETTING, &json!(name));
+                mello::control::set_mic_choice(name);
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "mics": mic_state() }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::SetMicLevel { level })) => {
+                change_mic_level(move |_| level);
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "mics": mic_state() }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::TurnMicUp)) => {
+                change_mic_level(mello::audio::mute::turned_up);
+                let _ = repo::set_setting(&settings, QUIET_TIP_OPEN, &json!(false));
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "mics": mic_state(), "quiet_tip": false }));
+                }
+            }
+            Event::UserEvent(AppEvent::Partial(text)) => {
+                if let Some(p) = &pill {
+                    p.show_partial(&text);
+                }
+            }
+            Event::UserEvent(AppEvent::Typed(text)) => {
+                if let Some(p) = &pill {
+                    p.show_typed(&text);
+                }
+            }
+            Event::UserEvent(AppEvent::Cancel) => {
+                if !cancelled.swap(true, Ordering::Relaxed) {
+                    println!("  cancelled");
+                    sound::play(Cue::Cancel);
+                }
+                if let Some(p) = &pill {
+                    p.cancel();
+                }
+            }
+            Event::UserEvent(AppEvent::Problem(text)) => {
+                if let Some(p) = &pill {
+                    p.show_problem(&text);
+                }
+            }
+            Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
+                if let Some(p) = &pill {
+                    p.reposition();
+                }
+            }
+            Event::UserEvent(AppEvent::Menu(MenuChoice::PauseOrResume)) => {
+                let on = !paused.load(Ordering::Relaxed);
+                status_now = set_paused(on, &paused, tray.as_ref(), app_window.as_ref());
+            }
+            Event::UserEvent(AppEvent::Window(Request::Pause { on })) => {
+                status_now = set_paused(on, &paused, tray.as_ref(), app_window.as_ref());
+            }
+            Event::UserEvent(AppEvent::Menu(MenuChoice::Sounds)) => {
+                // The tray ticks its own box; the window is told.
+                set_sounds(!sound::is_on(), &settings, None, app_window.as_ref());
+            }
+            Event::UserEvent(AppEvent::Window(Request::Sounds { on })) => {
+                set_sounds(on, &settings, tray.as_ref(), None);
+            }
+            Event::UserEvent(AppEvent::Window(Request::PillWords { on })) => {
+                mello::control::set_live_words(on);
+                let _ = repo::set_setting(&settings, mello::control::LIVE_WORDS_SETTING, &json!(on));
+                println!("Words in the pill {}.", if on { "on" } else { "off" });
+            }
+            Event::UserEvent(AppEvent::Window(Request::Ready)) => {
+                if let Some(w) = &app_window {
+                    let mut all = everything(&settings, &about, &words_file, status_now);
+                    all["catalog"] = voices_on_offer(&laptop);
+                    all["laptop"] = json!(laptop.describe());
+                    all["welcome"] = json!(about.model.is_none());
+                    w.send(&all);
+                    w.show();
+                }
+            }
+            Event::UserEvent(AppEvent::Saved) => {
+                if let Some(w) = &app_window {
+                    w.send(&recent_history(&settings));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::Copy { text })) => {
+                if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
+                    println!("Couldn't copy it: {e}");
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::SaveWords { words, fixes })) => {
+                let reply = match std::fs::write(&words_file, mello::words::to_text(&words, &fixes)) {
+                    Ok(()) => json!({ "saved": true }),
+                    Err(e) => json!({ "error": format!("Couldn't save it: {e}") }),
+                };
+                if let Some(w) = &app_window {
+                    w.send(&reply);
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::AppLanguage { code })) => {
+                let lang = mello::i18n::set_current(&code);
+                let _ = repo::set_setting(&settings, mello::i18n::SETTING, &json!(lang));
+                println!("mello's own words: {lang}");
+                if let Some(p) = &pill {
+                    p.set_language(lang);
+                }
+                if let Some(t) = &tray {
+                    t.relabel();
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::PlayRecording { id })) => {
+                if let Some(w) = &app_window {
+                    match mello::history::data_url(id) {
+                        Ok(data) => w.send(&json!({ "play": { "id": id, "data": data } })),
+                        Err(e) => w.send(&json!({ "play": { "id": id, "error": format!("{e:#}") } })),
+                    }
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::SaveRecording { id })) => {
+                let saved = repo::transcript(&settings, id).ok().flatten()
+                    .ok_or_else(|| anyhow::anyhow!("that dictation is no longer kept"))
+                    .and_then(|t| mello::history::save_copy(id, &t.created_at));
+                match &saved {
+                    Ok(path) => {
+                        println!("Saved a recording to {}", path.display());
+                        // Show it in File Explorer, selected.
+                        let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", path.display())).spawn();
+                    }
+                    Err(e) => println!("Couldn't save the recording: {e:#}"),
+                }
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "saved_recording": { "id": id, "ok": saved.is_ok() } }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::TalkMode { mode })) => {
+                if let Some(m) = mello::control::TalkMode::parse(&mode) {
+                    mello::control::set_talk_mode(m);
+                    let _ = repo::set_setting(&settings, mello::control::TALK_MODE_SETTING, &json!(m.name()));
+                    println!("Talk mode: {}", m.name());
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::Motion { choice })) => {
+                if ["auto", "full", "light", "still"].contains(&choice.as_str()) {
+                    let _ = repo::set_setting(&settings, MOTION_SETTING, &json!(choice));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::Theme { name })) => {
+                if mello::app::window::THEMES.contains(&name.as_str()) {
+                    if let Some(p) = &pill {
+                        p.set_theme(&name);
+                    }
+                    let _ = repo::set_setting(&settings, mello::app::window::THEME_SETTING, &serde_json::Value::String(name));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::UseVoice { language: lang, model })) => {
+                let notify = notify.clone();
+                match voice_to_use(&lang, &model) {
+                    None => notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: "That voice isn't offered for this language.".into() }),
+                    Some(_) if switching.swap(true, Ordering::SeqCst) => {
+                        notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: "Another voice is still being set up.".into() })
+                    }
+                    Some(info) => {
+                        let (swap_tx, switching) = (swap_tx.clone(), switching.clone());
+                        std::thread::spawn(move || {
+                            if let Err(e) = switch_voice(&lang, info, &swap_tx, &notify) {
+                                println!("Couldn't switch voice: {e:#}");
+                                notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: format!("{e:#}") });
+                            }
+                            switching.store(false, Ordering::SeqCst);
+                        });
+                    }
+                }
+            }
+            Event::UserEvent(AppEvent::Voice { stage, done, total, detail }) => {
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "voice": { "stage": stage, "done": done, "total": total, "detail": detail } }));
+                }
+            }
+            Event::UserEvent(AppEvent::VoiceReady { language: lang, model, device }) => {
+                if let Some(info) = mello::catalog::find(model) {
+                    if let Ok(mut l) = language.lock() {
+                        *l = lang.clone();
+                    }
+                    mello::typing::set_language(&lang);
+                    about = About { language: lang, model: Some(info), device };
+                    println!("Now using {} ({}).", info.display_name, about.language);
+                }
+                if let Some(w) = &app_window {
+                    let mut all = everything(&settings, &about, &words_file, status_now);
+                    all["catalog"] = voices_on_offer(&laptop);
+                    all["voice"] = json!({ "stage": "ready", "done": 0, "total": 0, "detail": "" });
+                    w.send(&all);
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => println!("Welcome finished."),
+            Event::UserEvent(AppEvent::Window(Request::PickKey)) => {
+                // A dictation still listening waits for the old key to stop it; once the key
+                // changes nothing could, and the pill would stay. Cancel it first, like the ×.
+                if status_now == Status::Listening && !cancelled.swap(true, Ordering::Relaxed) {
+                    println!("  cancelled: you're choosing a new talk key");
+                    if let Some(p) = &pill {
+                        p.cancel();
+                    }
+                }
+                hotkey::pick_next_key();
+            }
+            Event::UserEvent(AppEvent::Window(Request::DefaultKey)) => {
+                hotkey::set_talk_key(hotkey::VK_RCONTROL);
+                let _ = repo::set_setting(&settings, hotkey::TALK_KEY_SETTING, &json!(hotkey::VK_RCONTROL));
+                println!("Talk key: Right Ctrl");
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "hotkey": talk_key_state(None) }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::SetKey { vk })) => {
+                // The window caught the key you pressed after Change (and already shows it).
+                hotkey::stop_picking();
+                // Esc while picking keeps the key you had.
+                let problem = if vk == 0x1B { None } else { hotkey::cannot_be_talk_key(vk) };
+                if vk != 0x1B && problem.is_none() {
+                    hotkey::set_talk_key(vk);
+                    let _ = repo::set_setting(&settings, hotkey::TALK_KEY_SETTING, &json!(vk));
+                    println!("Talk key: {}", hotkey::key_name(vk));
+                }
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "hotkey": talk_key_state(problem) }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::OpenFolder)) => {
+                let _ = std::process::Command::new("explorer.exe").arg(paths::data_dir()).spawn();
+            }
+            Event::UserEvent(AppEvent::Window(Request::OpenSoundSettings)) => {
+                let _ = std::process::Command::new("explorer.exe").arg("ms-settings:sound").spawn();
+            }
+            Event::UserEvent(AppEvent::Window(Request::OpenLink { url })) => {
+                if mello::app::window::safe_link(&url) {
+                    let _ = std::process::Command::new("explorer.exe").arg(&url).spawn();
+                }
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. }
+                if app_window.as_ref().is_some_and(|w| w.id() == window_id) =>
+            {
+                app_window = None; // closed for good; made again next time, so mello stays light
+            }
+            Event::UserEvent(AppEvent::Menu(MenuChoice::Quit)) => {
+                tray = None; // removes the icon from the tray before leaving
+                pill = None;
+                app_window = None;
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(AppEvent::Menu(MenuChoice::Open)) => match &app_window {
+                Some(w) => w.focus(),
+                None => {
+                    let n = notify.clone();
+                    match AppWindow::new(target, &mut web_context, move |r| n(AppEvent::Window(r))) {
+                        Ok(w) => app_window = Some(w),
+                        Err(e) => println!("Couldn't open the window: {e:#}"),
+                    }
+                }
+            },
+            _ => {}
+        }
+        // While the pill's card shows, look at the mouse 25 times a second so its × can be
+        // clicked; otherwise sleep until something happens.
+        if let Some(p) = &pill
+            && p.wants_mouse_checks()
+            && *control_flow == ControlFlow::Wait
+        {
+            p.check_mouse();
+            *control_flow = ControlFlow::WaitUntil(std::time::Instant::now() + std::time::Duration::from_millis(40));
+        }
+    })
+}
+
+/// What the app window's Model page describes. `model` is None until a voice is chosen.
+struct About {
+    language: String,
+    model: Option<&'static ModelInfo>,
+    device: &'static str,
+}
+
+fn device_name(device: mello::stt::Device) -> &'static str {
+    if device == mello::stt::Device::Gpu { "graphics card" } else { "processor" }
+}
+
+/// A voice from the window, only if it is offered for that language.
+fn voice_to_use(language: &str, model: &str) -> Option<&'static ModelInfo> {
+    setup::offered(language).into_iter().find(|m| m.id == model)
+}
+
+/// Downloads (if needed), checks and loads a voice, hands it to the worker and remembers the
+/// choice. Runs on its own thread; the window hears how it's going.
+fn switch_voice(
+    language: &str,
+    info: &'static ModelInfo,
+    swap: &mpsc::Sender<Box<dyn mello::stt::Transcriber>>,
+    notify: &Notify,
+) -> anyhow::Result<()> {
+    let conn = db::open(&paths::db_path())?;
+    let total = info.total_bytes();
+    println!("Setting up {} for {language}...", info.display_name);
+    let mut shown = u64::MAX;
+    // Already on this laptop: the files are only re-checked, so don't say "Downloading".
+    let already = setup::is_downloaded(info);
+    let dir = paths::models_dir().join(info.id);
+    // Step 1 of 3: download (or say it's already here). A file is fingerprinted as it arrives.
+    if already {
+        notify(AppEvent::Voice { stage: "download", done: total, total, detail: "already".into() });
+        mello::download::record_model(&conn, info)?;
+    } else {
+        mello::download::download(info, &paths::models_dir(), &conn, &mut |done, total| {
+            let pct = done * 100 / total.max(1);
+            if pct != shown {
+                shown = pct;
+                notify(AppEvent::Voice { stage: "download", done, total, detail: String::new() });
+            }
+        })?;
+    }
+    // Step 2 of 3: re-read every file and check it is exactly the one its maker published,
+    // the same check made before every load. A file damaged on disk is fetched again.
+    let mut shown = u64::MAX;
+    let mut check = |done: u64, total: u64| {
+        let pct = done * 100 / total.max(1);
+        if pct != shown {
+            shown = pct;
+            notify(AppEvent::Voice { stage: "verify", done, total, detail: String::new() });
+        }
+    };
+    if mello::stt::verify_files(info, &dir, &mut check).is_err() {
+        println!("A file of {} is damaged; fetching it again.", info.display_name);
+        mello::download::download(info, &paths::models_dir(), &conn, &mut |done, total| {
+            notify(AppEvent::Voice { stage: "download", done, total, detail: String::new() });
+        })?;
+        mello::stt::verify_files(info, &dir, &mut check)?;
+    }
+    // Step 3 of 3: load it, on the processor or the graphics card, whichever is faster.
+    notify(AppEvent::Voice { stage: "load", done: 0, total, detail: String::new() });
+    let (engine, device) = setup::load_fastest_checked(info, &dir, language, &conn)?;
+    swap.send(engine).map_err(|_| anyhow::anyhow!("mello's worker has stopped"))?;
+    repo::set_setting(&conn, "language", &json!(language))?;
+    repo::set_setting(&conn, "model_id", &json!(info.id))?;
+    notify(AppEvent::VoiceReady { language: language.to_string(), model: info.id, device: device_name(device) });
     Ok(())
 }
 
-/// Opens the default microphone, warning if Windows has it muted.
-fn open_microphone() -> Option<Recorder> {
-    match Recorder::open_default() {
-        Ok(rec) => {
-            if matches!(default_mic_muted(), Ok(true)) {
-                println!("Warning: your microphone is muted in Windows. Unmute it, or mello will hear nothing.");
-            }
-            Some(rec)
-        }
-        Err(e) => {
-            println!("Microphone problem: {e:#}. I'll try again when you press Right Ctrl.");
-            None
-        }
+/// Every offered language with its voices, the one that suits this laptop first.
+fn voices_on_offer(laptop: &mello::hardware::Laptop) -> serde_json::Value {
+    let power = laptop.power();
+    let langs: Vec<_> = mello::languages::offered()
+        .into_iter()
+        .map(|l| {
+            let best = mello::catalog::recommended_for(l.code, power).map(|m| m.id);
+            let voices: Vec<_> = setup::options_for_laptop(l.code, power)
+                .into_iter()
+                .map(|m| json!({
+                    "id": m.id, "name": m.display_name, "blurb": m.blurb,
+                    "accuracy": mello::catalog::accuracy_line(l.code, m.id),
+                    "size": setup::megabytes(m.total_bytes()),
+                    "installed": setup::is_downloaded(m),
+                    "recommended": Some(m.id) == best,
+                    "heavy": !m.weight.suits(power),
+                }))
+                .collect();
+            json!({ "code": l.code, "english": l.english, "native": l.native, "voices": voices })
+        })
+        .collect();
+    json!(langs)
+}
+
+fn status_name(status: Status) -> &'static str {
+    match status {
+        Status::Idle => "ready",
+        Status::Listening => "listening",
+        Status::Working => "working",
+        Status::Paused => "paused",
     }
 }
 
-fn explain_silence() {
-    match default_mic_muted() {
-        Ok(true) => println!("  heard nothing: your microphone is muted in Windows. Unmute it and try again."),
-        _ => println!("  heard nothing at all: the microphone stopped sending sound. Reopening it..."),
+fn set_paused(on: bool, paused: &AtomicBool, tray: Option<&Tray>, window: Option<&AppWindow>) -> Status {
+    paused.store(on, Ordering::Relaxed);
+    println!("{}", if on { "Paused." } else { "Resumed." });
+    let status = if on { Status::Paused } else { Status::Idle };
+    if let Some(t) = tray {
+        t.show(status);
+    }
+    if let Some(w) = window {
+        w.send(&json!({ "status": status_name(status) }));
+    }
+    status
+}
+
+fn set_sounds(on: bool, settings: &db::Connection, tray: Option<&Tray>, window: Option<&AppWindow>) {
+    sound::set_on(on);
+    let _ = repo::set_setting(settings, sound::SETTING, &serde_json::Value::Bool(on));
+    println!("Sounds {}.", if on { "on" } else { "off" });
+    if let Some(t) = tray {
+        t.show_sounds(on);
+    }
+    if let Some(w) = window {
+        w.send(&json!({ "sounds": on }));
+    }
+}
+
+/// Your recent dictations (newest first) and how many there are in all.
+fn recent_history(conn: &db::Connection) -> serde_json::Value {
+    let rows = repo::recent_transcripts(conn, 200).unwrap_or_default();
+    let rows: Vec<_> = rows
+        .into_iter()
+        .map(|t| json!({ "id": t.id, "at": t.created_at, "text": t.text, "app": t.app_name, "secs": t.duration_ms as f64 / 1000.0,
+            "audio": mello::history::wav_path(t.id).exists() }))
+        .collect();
+    json!({ "history": rows, "count": repo::transcript_count(conn).unwrap_or(0) })
+}
+
+/// Everything the app window shows, sent when its page has loaded.
+/// The "Buy me a coffee" link on the About page. Empty until there is one; the card then
+/// says "Coming soon".
+const DONATE_URL: &str = "https://buymeacoffee.com/hydersyed";
+
+/// The quiet-microphone tip waits in the window until you turn the microphone up or close it.
+const QUIET_TIP_OPEN: &str = "quiet_tip_open";
+
+/// The microphones for the Settings picker, the one chosen, and its level in Windows.
+/// Asked on a thread of its own: Windows' audio calls want their own COM setup, which the
+/// window's thread has already set up differently.
+fn mic_state() -> serde_json::Value {
+    std::thread::spawn(|| {
+        let chosen = mello::control::mic_choice();
+        let (list, default) = mello::audio::capture::input_devices().unwrap_or_default();
+        let names: Vec<String> = list.into_iter().map(|(name, _)| name).collect();
+        // A chosen microphone that is unplugged falls back to the default, as recording does.
+        let in_use = chosen.clone().filter(|c| names.contains(c));
+        let level = mello::audio::mute::mic_level(in_use.as_deref()).ok();
+        json!({ "list": names, "chosen": chosen, "default": default, "level": level })
+    })
+    .join()
+    .unwrap_or_else(|_| json!({ "list": [] }))
+}
+
+/// Changes the level, in Windows, of the microphone mello uses. Only when you ask.
+fn change_mic_level(to: impl FnOnce(f32) -> f32 + Send + 'static) {
+    let _ = std::thread::spawn(move || {
+        let names: Vec<String> = mello::audio::capture::input_devices()
+            .map(|(list, _)| list.into_iter().map(|(name, _)| name).collect())
+            .unwrap_or_default();
+        let in_use = mello::control::mic_choice().filter(|c| names.contains(c));
+        let result = mello::audio::mute::mic_level(in_use.as_deref()).and_then(|now| {
+            let new = to(now);
+            mello::audio::mute::set_mic_level(in_use.as_deref(), new)?;
+            println!("Microphone level in Windows: {:.0}% -> {:.0}%", now * 100.0, new * 100.0);
+            Ok(())
+        });
+        if let Err(e) = result {
+            println!("  couldn't change the microphone level: {e:#}");
+        }
+    })
+    .join();
+}
+
+fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path, status: Status) -> serde_json::Value {
+    let mut all = recent_history(conn);
+    let text = std::fs::read_to_string(words_file).unwrap_or_default();
+    let (plain, fixes) = mello::words::for_editing(&text);
+    let lang = mello::languages::find(&about.language);
+    let installed: Vec<_> = repo::installed_models(conn, &about.language)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| json!({ "id": r.id, "name": r.display_name }))
+        .collect();
+    let extra = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "hotkey": talk_key_state(None),
+        "app_language": mello::i18n::current(),
+        "talk_mode": mello::control::talk_mode().name(),
+        // Names and notes for every key, so the window can show a new key the moment you press it.
+        "keys": hotkey::key_table().into_iter()
+            .map(|(vk, name, note, problem)| json!({ "vk": vk, "name": name, "note": note, "problem": problem }))
+            .collect::<Vec<_>>(),
+        "motion": repo::get_setting(conn, MOTION_SETTING).ok().flatten()
+            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto".into()),
+        "status": status_name(status),
+        "sounds": sound::is_on(),
+        "pill_words": mello::control::live_words(),
+        "mics": mic_state(),
+        "quiet_tip": repo::get_setting(conn, QUIET_TIP_OPEN).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false),
+        "theme": repo::get_setting(conn, mello::app::window::THEME_SETTING).ok().flatten()
+            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "prism".into()),
+        "words": { "plain": plain, "fixes": fixes, "on": mello::control::WORD_LIST_ON },
+        "language": {
+            "code": about.language,
+            "english": lang.map_or(about.language.as_str(), |l| l.english),
+            "native": lang.map_or(about.language.as_str(), |l| l.native),
+        },
+        "model": about.model.map(|m| json!({ "id": m.id, "name": m.display_name, "blurb": m.blurb, "credit": m.credit,
+                   "accuracy": mello::catalog::accuracy_line(&about.language, m.id),
+                   "licence": m.licence, "source": m.source_url, "device": format!("This laptop's {}", about.device) })),
+        "installed": installed,
+        "donate": DONATE_URL,
+        "credits": [
+            { "name": "sherpa-onnx", "what": "runs Parakeet, SenseVoice, Dolphin and Omnilingual (Apache-2.0)", "url": "https://github.com/k2-fsa/sherpa-onnx" },
+            { "name": "whisper.cpp", "what": "runs Whisper (MIT)", "url": "https://github.com/ggml-org/whisper.cpp" },
+            { "name": "Manrope", "what": "typeface by Mikhail Sharanda (SIL OFL 1.1)", "url": "https://github.com/sharanda/manrope" },
+            { "name": "Instrument Serif", "what": "typeface by Instrument (SIL OFL 1.1)", "url": "https://github.com/Instrument/instrument-serif" },
+            { "name": "tao, wry and tray-icon", "what": "windows, pages and the tray (MIT / Apache-2.0)", "url": "https://github.com/tauri-apps/wry" },
+        ],
+    });
+    if let (Some(all), Some(extra)) = (all.as_object_mut(), extra.as_object()) {
+        all.extend(extra.clone());
+    }
+    if let (Some(m), Some(list)) = (about.model, all["credits"].as_array_mut()) {
+        list.insert(0, json!({ "name": m.display_name, "what": format!("{} ({})", m.credit, m.licence), "url": m.source_url }));
+    }
+    all
+}
+
+/// The talk key for the window: its name, a note if it normally types, and why a key you
+/// just pressed couldn't be used.
+fn talk_key_state(problem: Option<&str>) -> serde_json::Value {
+    let vk = hotkey::talk_key();
+    json!({ "name": hotkey::key_name(vk), "note": hotkey::talk_key_note(vk), "problem": problem, "default": vk == hotkey::VK_RCONTROL })
+}
+
+/// The saved background-motion choice (see FX in ui/app.html).
+const MOTION_SETTING: &str = "motion";
+
+/// What the pill says when a recording gave nothing to type.
+fn skipped_message(why: &str) -> String {
+    match why {
+        // True for every talk mode (hold, tap, press to start): it says what to change, not how to press.
+        "too short" => "I didn't hear speech. Try a little closer to the microphone.".into(),
+        "silent" => "Heard nothing: check that your microphone isn't muted.".into(),
+        _ => "I didn't catch any words. Try again.".into(),
     }
 }

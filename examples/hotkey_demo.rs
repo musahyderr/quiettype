@@ -8,7 +8,7 @@ use mello::hotkey::{self, KeyEvent};
 
 fn main() -> anyhow::Result<()> {
     let (tx, rx) = mpsc::channel();
-    let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, tx)?;
+    let _listener = hotkey::spawn_listener(tx)?;
     println!("Listening. Hold Right Ctrl in any app (Ctrl+C here to stop).");
 
     let mut pressed_at = Instant::now();
@@ -18,6 +18,8 @@ fn main() -> anyhow::Result<()> {
                 pressed_at = Instant::now();
                 println!("Right Ctrl down");
             }
+            KeyEvent::Escape => println!("Escape"),
+            KeyEvent::Chord => println!("(another key with Right Ctrl)"),
             KeyEvent::Up => println!("Right Ctrl up   (held {} ms)", pressed_at.elapsed().as_millis()),
         }
     }

@@ -1,7 +1,7 @@
 //! Block 2: the microphone. Records while the talk key is held.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, TryLockError};
 
 use anyhow::Context;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -64,6 +64,19 @@ impl Recorder {
     pub fn open_default() -> anyhow::Result<Recorder> {
         let host = cpal::default_host();
         let device = pick_input(host.default_input_device())?;
+        let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "(no name)".into());
+        println!("Microphone: {name}");
+        Self::open(device)
+    }
+
+    /// Opens the microphone with this name (as `input_devices` lists it).
+    pub fn open_named(name: &str) -> anyhow::Result<Recorder> {
+        let (list, _) = input_devices()?;
+        let (_, device) = list
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .ok_or_else(|| anyhow::anyhow!("The microphone {name} isn't connected"))?;
+        println!("Microphone: {name}");
         Self::open(device)
     }
 
@@ -72,7 +85,16 @@ impl Recorder {
         let supported = device
             .default_input_config()
             .context("The microphone didn't say which format it records in")?;
-        let config = supported.config();
+        let mut config = supported.config();
+        // Windows' ring buffer for the microphone. Left at the default it is the smallest
+        // possible (about 10 ms), so whenever the capture thread is a moment late Windows
+        // throws sound away ("buffer underrun or overrun", lost words). 100 ms gives room to
+        // spare; sound is still collected every 10 ms, so nothing waits longer.
+        // `MELLO_MIC_BUFFER_MS=0` goes back to the default (for comparing).
+        let ms: u32 = std::env::var("MELLO_MIC_BUFFER_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
+        if ms > 0 {
+            config.buffer_size = cpal::BufferSize::Fixed(config.sample_rate * ms / 1000);
+        }
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let recording = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
@@ -102,10 +124,52 @@ impl Recorder {
         self.failed.load(Ordering::SeqCst)
     }
 
-    /// Starts saving sound (throws away anything from before).
+    /// Starts saving sound (throws away anything from before). Room for a minute of sound
+    /// is set aside now, so the buffer doesn't have to grow (copying itself while the
+    /// microphone waits) in the middle of a dictation.
     pub fn start(&mut self) {
-        self.buffer.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        buffer.clear();
+        buffer.reserve(self.sample_rate as usize * self.channels as usize * 60);
+        drop(buffer);
         self.recording.store(true, Ordering::SeqCst);
+    }
+
+    /// How loud the last moment of the recording is, 0.0 (silent) to 1.0 (very loud).
+    /// For the pill, which moves with your voice.
+    pub fn level(&self) -> f32 {
+        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        // The last ~50 ms of sound.
+        let n = (self.sample_rate as usize * self.channels as usize / 20).max(1);
+        loudness(&buffer[buffer.len().saturating_sub(n)..])
+    }
+
+    /// Samples a second, per channel.
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    pub fn channels(&self) -> u16 {
+        self.channels
+    }
+
+    /// How many samples (all channels counted) have been recorded since `start()`.
+    pub fn len(&self) -> usize {
+        self.buffer.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// A copy of the samples from `from` to `to` (all channels counted), while recording
+    /// carries on. Both ends are rounded down to a whole moment (one sample per channel).
+    pub fn copy_range(&self, from: usize, to: usize) -> Recording {
+        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let ch = self.channels.max(1) as usize;
+        let to = to.min(buffer.len()) / ch * ch;
+        let from = (from / ch * ch).min(to);
+        Recording { samples: buffer[from..to].to_vec(), sample_rate: self.sample_rate, channels: self.channels }
     }
 
     /// Stops saving and hands over everything recorded since `start()`.
@@ -114,6 +178,60 @@ impl Recorder {
         let samples = std::mem::take(&mut *self.buffer.lock().unwrap_or_else(|e| e.into_inner()));
         Recording { samples, sample_rate: self.sample_rate, channels: self.channels }
     }
+}
+
+/// How a dictation's loudness looks, from its loudest moment (raw, before mello's boost).
+/// The lines come from tests on an 80 s recording made quieter step by step: mello types
+/// as well at 0.005 as at full level, but a quiet microphone leaves less room for distance
+/// and room noise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicVerdict {
+    /// Under 0.01: works close up, but little to spare.
+    VeryQuiet,
+    /// 0.01 to 0.1: fine close up; turn it up to speak from further away.
+    Quiet,
+    Good,
+    /// At the top of the scale: the sound is cut off (clipped) and distorted.
+    TooLoud,
+}
+
+impl MicVerdict {
+    pub fn of(peak: f32) -> MicVerdict {
+        if peak < 0.01 {
+            MicVerdict::VeryQuiet
+        } else if peak < 0.1 {
+            MicVerdict::Quiet
+        } else if peak < 0.98 {
+            MicVerdict::Good
+        } else {
+            MicVerdict::TooLoud
+        }
+    }
+
+    /// The name the app window uses.
+    pub fn name(self) -> &'static str {
+        match self {
+            MicVerdict::VeryQuiet => "very_quiet",
+            MicVerdict::Quiet => "quiet",
+            MicVerdict::Good => "good",
+            MicVerdict::TooLoud => "too_loud",
+        }
+    }
+}
+
+/// The loudest moment of some samples (0 to 1).
+pub fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0f32, |m, s| m.max(s.abs()))
+}
+
+/// Loudness of some samples on a 0–1 scale. Speech is quiet in raw numbers (often 0.01–0.1),
+/// so the root-mean-square is scaled up and capped.
+pub fn loudness(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt();
+    (rms * 8.0).min(1.0)
 }
 
 /// Prints microphone errors at most once every 10 seconds (with how many happened),
@@ -134,12 +252,21 @@ pub fn needs_reopen(rec: &Recording, held: std::time::Duration, stream_failed: b
     stream_failed || nothing_arrived || all_zero
 }
 
+/// How many times Windows has said sound was lost ("underrun or overrun") since mello started.
+static GLITCHES: AtomicU32 = AtomicU32::new(0);
+
+pub fn glitches() -> u32 {
+    GLITCHES.load(Ordering::Relaxed)
+}
+
 fn error_reporter(failed: Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + 'static {
     let mut last_print: Option<std::time::Instant> = None;
     let mut unprinted = 0u32;
     move |err| {
         if is_fatal(err.kind()) {
             failed.store(true, Ordering::SeqCst);
+        } else {
+            GLITCHES.fetch_add(1, Ordering::Relaxed);
         }
         unprinted += 1;
         let due = last_print.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(10));
@@ -166,12 +293,26 @@ where
 {
     let buffer = Arc::clone(buffer);
     let recording = Arc::clone(recording);
+    // The microphone's thread must never wait: if Windows' audio thread is held up, sound is
+    // lost ("buffer overrun"). So if mello is busy reading the buffer (a preview copying it),
+    // this batch waits here and joins the next one, about 10 ms later.
+    let mut waiting: Vec<f32> = Vec::with_capacity(config.sample_rate as usize * config.channels as usize);
     let stream = device.build_input_stream(
-        config.clone(),
+        *config,
         move |data: &[T], _info: &cpal::InputCallbackInfo| {
-            if recording.load(Ordering::Relaxed) {
-                let mut buf = buffer.lock().unwrap_or_else(|e| e.into_inner());
-                buf.extend(data.iter().map(|s| s.to_sample::<f32>()));
+            if !recording.load(Ordering::Relaxed) {
+                waiting.clear();
+                return;
+            }
+            waiting.extend(data.iter().map(|s| s.to_sample::<f32>()));
+            let buf = match buffer.try_lock() {
+                Ok(buf) => Some(buf),
+                Err(TryLockError::Poisoned(p)) => Some(p.into_inner()),
+                Err(TryLockError::WouldBlock) => None,
+            };
+            if let Some(mut buf) = buf {
+                buf.extend_from_slice(&waiting);
+                waiting.clear();
             }
         },
         error_reporter(Arc::clone(failed)),
@@ -183,6 +324,27 @@ where
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    #[test]
+    fn microphone_verdicts() {
+        use super::MicVerdict::*;
+        use super::{MicVerdict, peak};
+        assert_eq!(MicVerdict::of(0.004), VeryQuiet);
+        assert_eq!(MicVerdict::of(0.019), Quiet, "the owner's laptop, Windows level low");
+        assert_eq!(MicVerdict::of(0.4), Good);
+        assert_eq!(MicVerdict::of(1.0), TooLoud);
+        assert_eq!(peak(&[0.1, -0.3, 0.2]), 0.3);
+    }
+
+    #[test]
+    fn loudness_is_zero_to_one() {
+        use super::loudness;
+        assert_eq!(loudness(&[]), 0.0);
+        assert_eq!(loudness(&[0.0; 100]), 0.0);
+        let speech = loudness(&[0.05, -0.05, 0.05, -0.05]);
+        assert!((0.3..0.5).contains(&speech), "{speech}");
+        assert_eq!(loudness(&[0.9; 10]), 1.0, "capped");
+    }
 
     fn rec(samples: Vec<f32>) -> Recording {
         Recording { samples, sample_rate: 16_000, channels: 1 }

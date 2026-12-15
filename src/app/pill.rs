@@ -1,0 +1,335 @@
+//! The pill: a small see-through window at the bottom of the screen showing what mello is
+//! doing while you dictate. Its picture is a web page (`ui/pill.html`) shown by WebView2.
+//!
+//! **It must never take the keyboard focus.** When you let go of Right Ctrl, mello pastes
+//! into whichever window has focus. If the pill took it, your words would land in the pill
+//! instead of your document. So the window is:
+//! - `WS_EX_NOACTIVATE`: Windows never makes it the active window;
+//! - `WS_EX_TRANSPARENT` + `WS_EX_LAYERED`: mouse clicks pass straight through it, except
+//!   while the pointer is over the card itself (so its × can be clicked; see `check_mouse`);
+//! - `WS_EX_TOOLWINDOW`: no taskbar button and no Alt+Tab entry;
+//! - shown once with `SW_SHOWNOACTIVATE`, then always left "visible". The page itself fades
+//!   in and out, so mello never calls "show window" again (which could activate it).
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use tao::dpi::{LogicalSize, PhysicalPosition};
+use tao::event_loop::EventLoopWindowTarget;
+use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
+use tao::window::{Window, WindowBuilder};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GA_ROOT, SPI_GETWORKAREA,
+    SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
+    SystemParametersInfoW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+};
+use wry::{WebContext, WebView, WebViewBuilder};
+
+use super::Status;
+
+const PAGE: &str = include_str!("../../ui/pill.html");
+
+/// The pill window's size, in logical pixels: room for the biggest card (360 × 146, when a
+/// long prompt has grown it) plus its glow. Clicks pass through all of it but the card.
+const WIDTH: f64 = 440.0;
+const HEIGHT: f64 = 240.0;
+
+/// The card's place inside the pill window, in page (logical) pixels: x, y, width, height.
+type CardRect = [f64; 4];
+
+pub struct Pill {
+    window: Window,
+    view: WebView,
+    hwnd: HWND,
+    /// Where the card is while it shows, as the page last reported (None while hidden).
+    card: Rc<Cell<Option<CardRect>>>,
+    /// Whether the pill currently takes mouse clicks (the pointer is over the card).
+    clickable: Cell<bool>,
+    /// The window that had the focus before the pointer came over the card.
+    focus_before: Cell<isize>,
+}
+
+impl Pill {
+    /// Makes the pill window (invisible until something happens). Main thread only.
+    /// `on_cancel` runs (on the main thread) when you click the pill's ×.
+    pub fn new<T>(
+        target: &EventLoopWindowTarget<T>,
+        context: &mut WebContext,
+        theme: &str,
+        on_cancel: impl Fn() + 'static,
+    ) -> anyhow::Result<Self> {
+        let window = WindowBuilder::new()
+            .with_title("mello pill")
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_resizable(false)
+            .with_always_on_top(true)
+            .with_focused(false)
+            .with_visible(false)
+            .with_skip_taskbar(true)
+            .with_undecorated_shadow(false)
+            .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
+            .build(target)?;
+        let hwnd = HWND(window.hwnd() as *mut _);
+        never_take_focus(hwnd);
+        place_at_bottom_centre(&window);
+
+        let card = Rc::new(Cell::new(None));
+        let page_card = card.clone();
+        let view = WebViewBuilder::new_with_web_context(context)
+            .with_html(PAGE.replace("PILL_THEME", theme).replace("I18N_JS", &crate::i18n::script()).replace("PILL_LANG", crate::i18n::current()))
+            .with_transparent(true)
+            .with_focused(false)
+            // MELLO_PILL_STATS=1 prints the pill's frame rate and drawing cost.
+            // Messages from the page: the ×, where the card is, and (MELLO_PILL_STATS=1) its
+            // frame rate and drawing cost.
+            .with_ipc_handler(move |req| match PageMessage::read(req.body()) {
+                PageMessage::Cancel => on_cancel(),
+                PageMessage::Card(rect) => page_card.set(rect),
+                PageMessage::Stats(text) => {
+                    if std::env::var_os("MELLO_PILL_STATS").is_some() {
+                        println!("pill: {text}");
+                    }
+                }
+            })
+            .build(&window)?;
+        // SAFETY: a valid window handle we own.
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        Ok(Self { window, view, hwnd, card, clickable: Cell::new(false), focus_before: Cell::new(0) })
+    }
+
+    /// True while the card shows: the main loop should then call `check_mouse` often.
+    pub fn wants_mouse_checks(&self) -> bool {
+        self.card.get().is_some() || self.clickable.get()
+    }
+
+    /// Lets clicks in only while the pointer is over the card, so the rest of the window
+    /// never blocks the app behind it. If a click ever took the keyboard focus, it is handed
+    /// straight back to the window that had it, so mello's next paste lands there.
+    pub fn check_mouse(&self) {
+        let over = self.card.get().is_some_and(|rect| self.pointer_over(rect));
+        if over != self.clickable.get() {
+            if over {
+                // SAFETY: plain query.
+                self.focus_before.set(unsafe { GetForegroundWindow() }.0 as isize);
+            }
+            set_click_through(self.hwnd, !over);
+            self.clickable.set(over);
+        }
+        // SAFETY: plain queries; SetForegroundWindow is allowed because the pill holds it.
+        unsafe {
+            let now = GetForegroundWindow();
+            let before = HWND(self.focus_before.get() as *mut _);
+            if !now.is_invalid() && GetAncestor(now, GA_ROOT) == self.hwnd && !before.is_invalid() {
+                let _ = SetForegroundWindow(before);
+            }
+        }
+    }
+
+    fn pointer_over(&self, rect: CardRect) -> bool {
+        let mut p = POINT::default();
+        // SAFETY: GetCursorPos writes one POINT.
+        if unsafe { GetCursorPos(&mut p) }.is_err() {
+            return false;
+        }
+        let Ok(origin) = self.window.inner_position() else { return false };
+        let scale = self.window.scale_factor();
+        inside(rect, ((p.x - origin.x) as f64 / scale, (p.y - origin.y) as f64 / scale))
+    }
+
+    pub fn show_status(&self, status: Status) {
+        let call = match status {
+            Status::Listening => "pill.listen()",
+            Status::Working => "pill.work()",
+            Status::Idle | Status::Paused => "pill.idle()",
+        };
+        self.run(call);
+    }
+
+    /// The colour theme picked in the app window: the pill's glow and glass follow it.
+    pub fn set_theme(&self, name: &str) {
+        self.run(&format!("pill.theme({})", js_string(name)));
+    }
+
+    /// The app language changed: the pill's own words follow it.
+    pub fn set_language(&self, code: &str) {
+        self.run(&format!("pill.lang({})", js_string(code)));
+    }
+
+    pub fn show_level(&self, level: f32) {
+        self.run(&format!("pill.level({:.3})", level.clamp(0.0, 1.0)));
+    }
+
+    /// Cancelled (by Escape, or the × itself): the pill goes away.
+    pub fn cancel(&self) {
+        self.run("pill.cancel()");
+    }
+
+    pub fn show_partial(&self, text: &str) {
+        self.run(&format!("pill.partial({})", js_string(text)));
+    }
+
+    pub fn show_typed(&self, text: &str) {
+        self.run(&format!("pill.typed({})", js_string(text)));
+    }
+
+    pub fn show_problem(&self, text: &str) {
+        self.run(&format!("pill.problem({})", js_string(text)));
+    }
+
+    /// Moves the pill back to the bottom centre (after the screen or taskbar changes).
+    pub fn reposition(&self) {
+        place_at_bottom_centre(&self.window);
+    }
+
+    fn run(&self, script: &str) {
+        let _ = self.view.evaluate_script(script);
+    }
+}
+
+/// Text as a JavaScript string, safely quoted (JSON strings are valid JavaScript).
+fn js_string(text: &str) -> String {
+    serde_json::Value::String(text.to_string()).to_string()
+}
+
+/// What the page can tell mello.
+#[derive(Debug, PartialEq)]
+enum PageMessage {
+    Cancel,
+    Card(Option<CardRect>),
+    Stats(String),
+}
+
+impl PageMessage {
+    /// "cancel", "card:x,y,w,h", "card:none", or anything else (a stats line).
+    fn read(body: &str) -> Self {
+        if body == "cancel" {
+            return Self::Cancel;
+        }
+        if let Some(rest) = body.strip_prefix("card:") {
+            let n: Vec<f64> = rest.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+            return Self::Card(<[f64; 4]>::try_from(n).ok());
+        }
+        Self::Stats(body.to_string())
+    }
+}
+
+/// Is the point (page pixels) on the card, with a few pixels of grace around it?
+fn inside([x, y, w, h]: CardRect, (px, py): (f64, f64)) -> bool {
+    const GRACE: f64 = 4.0;
+    px >= x - GRACE && px <= x + w + GRACE && py >= y - GRACE && py <= y + h + GRACE
+}
+
+/// Turns "clicks pass through" on or off.
+fn set_click_through(hwnd: HWND, through: bool) {
+    // SAFETY: reading and writing the style bits of our own window.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let bit = WS_EX_TRANSPARENT.0 as isize;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, if through { style | bit } else { style & !bit });
+    }
+}
+
+/// Adds the "never active, clicks pass through, no taskbar button" styles.
+fn never_take_focus(hwnd: HWND) {
+    // SAFETY: reading and writing the style bits of a window we just created.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let extra = (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW).0 as isize;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | extra);
+    }
+}
+
+/// Bottom centre of the main screen's work area (the part not covered by the taskbar).
+fn place_at_bottom_centre(window: &Window) {
+    let mut area = RECT::default();
+    // SAFETY: SPI_GETWORKAREA writes one RECT into the pointer we pass.
+    let ok = unsafe {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut area as *mut RECT as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
+    };
+    if ok.is_err() {
+        return;
+    }
+    let size = window.outer_size();
+    let (x, y) = bottom_centre(&area, size.width as i32, size.height as i32);
+    window.set_outer_position(PhysicalPosition::new(x, y));
+}
+
+/// Where a `w`×`h` window goes: centred, resting on the bottom of `area`.
+fn bottom_centre(area: &RECT, w: i32, h: i32) -> (i32, i32) {
+    (area.left + (area.right - area.left - w) / 2, area.bottom - h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_quoted_safely_for_the_page() {
+        assert_eq!(js_string("hello"), "\"hello\"");
+        assert_eq!(js_string("a \"quote\" and </script>"), "\"a \\\"quote\\\" and </script>\"");
+        assert_eq!(js_string("line\nbreak"), "\"line\\nbreak\"");
+    }
+
+    #[test]
+    fn pill_sits_centred_on_the_taskbar_edge() {
+        let area = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+        assert_eq!(bottom_centre(&area, 380, 170), (770, 870));
+        let second = RECT { left: 1920, top: 0, right: 3840, bottom: 1080 };
+        assert_eq!(bottom_centre(&second, 380, 170), (2690, 910));
+    }
+
+    #[test]
+    fn page_messages_are_read() {
+        assert_eq!(PageMessage::read("cancel"), PageMessage::Cancel);
+        assert_eq!(PageMessage::read("card:40,96,300,52"), PageMessage::Card(Some([40.0, 96.0, 300.0, 52.0])));
+        assert_eq!(PageMessage::read("card:none"), PageMessage::Card(None));
+        assert_eq!(PageMessage::read("card:1,2"), PageMessage::Card(None), "a broken rect means no card");
+        assert_eq!(PageMessage::read("open: 60 frames/s"), PageMessage::Stats("open: 60 frames/s".into()));
+    }
+
+    #[test]
+    fn the_pointer_counts_as_on_the_card_with_a_little_grace() {
+        let card = [40.0, 96.0, 300.0, 52.0];
+        assert!(inside(card, (50.0, 100.0)));
+        assert!(inside(card, (37.0, 94.0)), "just outside the corner still counts");
+        assert!(!inside(card, (20.0, 100.0)));
+        assert!(!inside(card, (200.0, 40.0)), "the empty space above the card lets clicks through");
+    }
+
+    #[test]
+    fn the_page_offers_every_call_rust_makes() {
+        for call in ["listen()", "level(v)", "partial(t)", "work()", "typed(", "problem(t)", "idle()", "cancel()"] {
+            assert!(PAGE.contains(call), "ui/pill.html is missing pill.{call}");
+        }
+        for message in ["\"cancel\"", "`card:"] {
+            assert!(PAGE.contains(message), "ui/pill.html never sends {message}");
+        }
+    }
+
+    #[test]
+    fn the_pill_wears_the_same_colours_as_the_window() {
+        assert!(PAGE.contains("useTheme(\"PILL_THEME\")"), "the pill must start in the saved theme");
+        // The pill's glow colours must be the ones the app window shows for each theme.
+        let numbers = |s: &str| -> Vec<u32> {
+            s.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).filter_map(|n| n.parse().ok()).collect()
+        };
+        let between = |text: &'static str, from: &str, to: &str| -> &'static str {
+            let a = text.find(from).unwrap_or_else(|| panic!("{from}")) + from.len();
+            &text[a..a + text[a..].find(to).unwrap()]
+        };
+        let app = include_str!("../../ui/app.html");
+        let scenes = include_str!("../../ui/scenes.js");
+        let glows = between(PAGE, "const THEME_GLOWS = {", "};");
+        assert_eq!(numbers(between(glows, "prism:", "\n")), numbers(between(app, "pill: [", "] }")), "prism");
+        for theme in ["candy", "lagoon", "aero"] {
+            let pill = numbers(between(glows, &format!("{theme}:"), "\n"));
+            let scene = numbers(between(between(scenes, "const SCENE_GLOWS = {", "\n};"), &format!("{theme}: ["), "\n  ]"));
+            assert_eq!(pill, scene, "{theme}");
+        }
+        assert_eq!(numbers(glows).len(), 4 * 6 * 3, "four themes, six colours each");
+    }
+}

@@ -33,7 +33,7 @@ fn main() -> anyhow::Result<()> {
     let prepped_path = debug_dir.join("last-16k.wav");
 
     let (tx, rx) = mpsc::channel();
-    let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, tx)?;
+    let _listener = hotkey::spawn_listener(tx)?;
     println!("Ready. Click into Notepad, hold Right Ctrl and talk. (Close this window to stop.)");
 
     for event in rx {
@@ -42,6 +42,7 @@ fn main() -> anyhow::Result<()> {
                 recorder.start();
                 println!("Recording...");
             }
+            KeyEvent::Escape | KeyEvent::Chord => {}
             KeyEvent::Up => {
                 let rec = recorder.stop();
                 save_wav(&rec, &wav_path)?;

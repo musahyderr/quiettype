@@ -1,0 +1,2176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mello</title>
+<style>
+/* "hidden" always hides, whatever display a class gives the element. */
+[hidden] { display: none !important; }
+/* mello's window, ported from the owner's own Quiet Type settings design (quiet-type's
+   qt.css, theme.css, qtTheme.ts, QtHero.tsx, SceneBackground.tsx, qtShaders.ts; no Handy
+   code): a quiet left column with numbered sections, a thin plain page heading (one font,
+   one colour), mono group titles over a hairline, the living mercury
+   drop that splashes when the pointer arrives, and the colour-theme scenes painted behind
+   one even veil. Fonts and scenes are filled in by Rust (src/app/window.rs). */
+@font-face { font-family: "Manrope"; src: FONT_MANROPE; font-weight: 200 800; }
+@font-face { font-family: "Instrument Serif"; src: FONT_SERIF; }
+@font-face { font-family: "Instrument Serif"; src: FONT_SERIF_ITALIC; font-style: italic; }
+:root {
+  --text: #13151b; --bg: #f4f2ec; --mid: #808080; --ui: #4f5bd5;
+  --ink-2: color-mix(in srgb, var(--text) 60%, transparent); --ink-3: var(--mid);
+  --line: color-mix(in srgb, var(--mid) 20%, transparent); --wash: color-mix(in srgb, var(--mid) 10%, transparent);
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace; --serif: "Instrument Serif", Georgia, serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) { :root { --text: #eceef3; --bg: #0f1014; } }
+/* One accent per page; the colour theme sets them (see THEMES below). */
+[data-section="general"] { --accent: var(--qt-a-general, #ec8070); }
+[data-section="history"] { --accent: var(--qt-a-history, #5cc4b0); }
+[data-section="models"] { --accent: var(--qt-a-models, #8e68de); }
+[data-section="words"] { --accent: var(--qt-a-postprocessing, #ecba68); }
+[data-section="advanced"] { --accent: var(--qt-a-advanced, #d668a8); }
+[data-section="about"] { --accent: var(--qt-a-about, #4e70e2); }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 400 15.5px/1.5 "Manrope", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; cursor: default; user-select: none; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.app { height: 100vh; display: flex; flex-direction: column; isolation: isolate; }
+.body { flex: 1; display: flex; overflow: hidden; }
+
+/* ---- The left column ---- */
+.qt-rail { flex: none; box-sizing: content-box; width: 212px; padding-left: var(--gutter) !important; display: flex; flex-direction: column; padding: 20px 0 16px 20px;
+  background: color-mix(in srgb, var(--text) 3%, var(--bg)); }
+.qt-rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.qt-rail-item { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 14px; padding: 10px 0;
+  font-size: 18px; color: var(--ink-2); cursor: pointer; transition: color .2s; }
+.qt-rail-item:hover { color: var(--text); }
+.qt-rail-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.qt-rail-num { width: 24px; font: 13px var(--mono); opacity: .55; }
+.qt-rail-item[aria-current="page"] { color: var(--text); }
+.qt-rail-item[aria-current="page"] .qt-rail-num { color: var(--accent); opacity: 1; }
+.qt-rail-item[aria-current="page"]::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--accent), transparent); }
+.qt-rail-foot { margin-top: auto; font-size: 11px; color: var(--ink-3); }
+
+/* The wordmark: a mercury drop and "mello". Under the pointer the drop hops, squashes as
+   it lands and wobbles to rest, lit from inside, and a small wave runs through the word. */
+/* The logo's letters are separate pieces: they must run left to right in every language. */
+.qt-wordmark { direction: ltr; }
+/* Your dictations, and the app and time under them, follow their own text's direction. */
+.list .text, .list .meta { unicode-bidi: plaintext; text-align: start; }
+.qt-wordmark { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 30px; cursor: pointer; width: max-content; }
+.qt-wordmark-q { position: relative; display: inline-block; width: 24px; height: 24px; margin-top: 3px; transform-origin: 50% 90%;
+  animation: qt-q-breathe 5.6s ease-in-out infinite; }
+.qt-wordmark-q canvas { width: 24px; height: 24px; display: block; }
+.qt-wordmark-q::before { content: ""; position: absolute; inset: -45%; z-index: -1; border-radius: 50%;
+  background: conic-gradient(from 0deg, var(--qt-a-general, #ec8070), var(--qt-a-models, #8e68de), #5cc4b0, #ecba68, var(--qt-a-general, #ec8070));
+  filter: blur(10px); opacity: 0; transform: scale(.6); transition: opacity 420ms ease, transform 520ms cubic-bezier(.2,.8,.2,1); pointer-events: none; }
+.qt-wordmark:hover .qt-wordmark-q::before { opacity: .42; transform: scale(1); animation: qt-q-halo 4s linear infinite; }
+.qt-wordmark-tail { font: italic 400 32px/1 var(--serif); letter-spacing: -.01em; padding-bottom: 4px; }
+.qt-wordmark-tail > span { display: inline-block; }
+.qt-wordmark:hover .qt-wordmark-q { animation: qt-q-hop 900ms cubic-bezier(.3,.7,.3,1) both; }
+.qt-wordmark:hover .qt-wordmark-tail > span { animation: qt-letter-wave 520ms ease-out both; animation-delay: calc(140ms + var(--i) * 32ms); }
+@keyframes qt-q-breathe { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-.6px) scale(1.025); } }
+@keyframes qt-q-halo { to { rotate: 360deg; } }
+@keyframes qt-q-hop {
+  0% { transform: translateY(0) scale(1, 1) rotate(0); }
+  16% { transform: translateY(1px) scale(1.12, .86) rotate(0); }
+  38% { transform: translateY(-7px) scale(.92, 1.1) rotate(-8deg); filter: drop-shadow(0 4px 6px color-mix(in srgb, var(--qt-a-models, #8e68de) 55%, transparent)); }
+  56% { transform: translateY(0) scale(1.14, .88) rotate(4deg); }
+  70% { transform: translateY(-2px) scale(.97, 1.04) rotate(-3deg); }
+  84% { transform: translateY(0) scale(1.02, .98) rotate(1deg); }
+  100% { transform: translateY(0) scale(1, 1) rotate(0); }
+}
+@keyframes qt-letter-wave { 0%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-3px); color: color-mix(in srgb, var(--qt-a-general, #ec8070) 70%, var(--text)); } }
+
+/* ---- The page ---- */
+.qt-scroll { flex: 1; overflow-y: auto; }
+/* A slim scroll bar of mello's own instead of Windows' grey one: a thin rounded thumb
+   with no track or arrows, a little brighter while you point at it. */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 18%, transparent); border-radius: 99px;
+  border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 34%, transparent); }
+.qt-page { width: 100%; max-width: 860px; margin: 0; padding: 30px 40px 48px; box-sizing: border-box; }
+/* The menu (192px) and the page (860px) sit together in the middle of a wide window, so the
+   space to their left and right is equal; the bottom bar lines up with both. */
+:root { --gutter: max(20px, calc((100vw - 1052px) / 2)); }
+.qt-page > section { display: none; }
+.qt-page > section.on { display: block; animation: qt-in .32s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes qt-in { from { opacity: 0; transform: translateY(6px); } }
+.qt-page-head h1 { margin: 0 0 20px; font-weight: 300; font-size: 42px; line-height: 1.1; letter-spacing: -.025em; }
+/* The heading is one plain phrase: no italic word, no second colour. */
+.qt-page-head em { font: inherit; letter-spacing: inherit; color: inherit; }
+.qt-group-title { display: flex; align-items: center; gap: 12px; margin: 26px 0 4px; font: 400 12px var(--mono);
+  letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+.qt-group-title::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 0; min-height: 48px; }
+.row .t { font-size: 16px; font-weight: 500; }
+.row .d { font-size: 13.5px; color: var(--ink-3); }
+.muted { color: var(--ink-3); }
+kbd { white-space: nowrap; font: 500 13px var(--mono); padding: 6px 11px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--line); }
+.button { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 8px; padding: 7px 14px;
+  background: var(--accent); color: #fff; font-weight: 600; font-size: 14.5px; transition: transform .12s, opacity .2s, filter .2s; }
+.button:hover { filter: brightness(1.06); }
+.button:active { transform: scale(.97); }
+.button.ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.vselect { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 0; border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--line); padding: 7px 10px; min-width: 200px; }
+.vselect option { color: #111; }
+/* The language picker: mello's own list, in the theme's colours, with a search box. */
+.lpick { position: relative; }
+.lpick-btn { display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; text-align: left; }
+.lpick-arrow { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); opacity: .6; }
+.lpick-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 300px; padding: 8px; border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 92%, var(--text) 8%); color: var(--text); box-shadow: 0 12px 32px rgba(0,0,0,.28), inset 0 0 0 1px var(--line); }
+.lpick-q { width: 100%; box-sizing: border-box; padding: 8px 10px; margin-bottom: 6px; border: 0; border-radius: 8px; outline: none; font: inherit; font-size: 14px;
+  color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); user-select: text; }
+.lpick-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.lpick-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.lpick-list li span + span { color: var(--ink-3); }
+.lpick-list li:hover, .lpick-list li.active { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.lpick-list li[aria-selected="true"] { font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
+.lpick-list .none { cursor: default; color: var(--ink-3); }
+/* Microphone settings: the level slider and the one-time quiet tip. */
+.mic-level { display: flex; align-items: center; gap: 10px; }
+/* Choosing the talk key. */
+.hk-pick { display: flex; align-items: center; gap: 10px; flex: none; }
+.hk-pick kbd.waiting { animation: hk-wait 1s ease-in-out infinite alternate; }
+@keyframes hk-wait { from { opacity: .45; } to { opacity: 1; } }
+.hk-note { margin-top: 4px; color: var(--accent) !important; }
+.mic-level input { width: 160px; accent-color: var(--accent); }
+.mic-level span { width: 38px; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.mic-tip { margin: 6px 0 10px; padding: 14px 16px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--accent); }
+.mic-tip p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; }
+.mic-tip-actions { display: flex; gap: 8px; }
+.vlist li { align-items: center; }
+.vlist .vb { display: grid; gap: 3px; }
+.vlist .vb small { color: var(--muted, #8a8f9c); font-size: 13.5px; }
+.vlist .vb small.vacc { color: var(--accent); font-weight: 600; font-size: 13px; }
+.vlist .tag { margin-left: 8px; }
+.vbar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 8px; }
+.vbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.button.ghost:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.button:disabled { opacity: .35; cursor: default; }
+.switch { appearance: none; flex: none; width: 36px; height: 20px; border-radius: 99px; background: color-mix(in srgb, var(--mid) 35%, transparent);
+  position: relative; margin: 0; cursor: pointer; transition: background .2s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px #0003; transition: transform .22s cubic-bezier(.3,1.4,.5,1); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(16px); }
+
+/* The Talk page's stage: the living drop alone, lit from below in the accent. */
+.qt-hero { display: grid; place-items: center; height: 170px; margin: -6px 0 4px; }
+.qt-hero-drop { width: 340px; height: 170px; }
+
+/* Status bar: plain small text, no box. */
+.qt-statusbar { flex: none; display: flex; align-items: center; gap: 16px; padding: 7px calc(var(--gutter) + 40px) 7px var(--gutter); font-size: 13px; color: var(--ink-2);
+  border-top: 1px solid var(--line); background: color-mix(in srgb, var(--text) 3%, var(--bg)); }
+.qt-statusbar .dot { width: 7px; height: 7px; border-radius: 50%; background: #2f9e6b; display: inline-block; margin-right: 7px; transition: background .3s; }
+body[data-status="listening"] .qt-statusbar .dot { background: #e5484d; animation: beat 1s ease-in-out infinite; }
+body[data-status="working"] .qt-statusbar .dot { background: #f0a22e; }
+body[data-status="paused"] .qt-statusbar .dot { background: var(--mid); }
+@keyframes beat { 50% { transform: scale(1.35); } }
+.qt-statusbar .sp { flex: 1; }
+
+/* History */
+.toolbar { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.search { border: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 6px 2px; width: 220px; outline: none; user-select: text; }
+.search:focus { border-color: var(--accent); }
+.list { list-style: none; margin: 4px 0 0; padding: 0; }
+.list li { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.list li.new { animation: arrive 1.4s ease both; }
+@keyframes arrive { from { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
+.list .text { font-size: 16px; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.list .meta { grid-column: 1; font: 11.5px var(--mono); color: var(--ink-3); letter-spacing: .02em; }
+.acts { grid-row: 1 / span 2; grid-column: 2; align-self: center; display: flex; gap: 4px; }
+.copy { border: 0; background: none; color: var(--ink-2); font-size: 12px; font-weight: 600;
+  padding: 5px 12px; border-radius: 8px; opacity: .55; transition: opacity .15s, box-shadow .15s; cursor: pointer; }
+.list li:hover .copy, .copy:focus-visible, .copy.done, .copy.on { opacity: 1; }
+.copy.on { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.copy:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
+.copy.done { color: var(--accent); }
+.empty { padding: 40px 0; text-align: center; color: var(--ink-3); border: 0 !important; display: block !important; }
+.empty b { display: block; font: 400 22px "Manrope", sans-serif; letter-spacing: -.01em; color: var(--text); margin-bottom: 4px; }
+
+/* Words */
+.note { padding: 12px 16px; border-radius: 10px; background: var(--wash); color: var(--ink-2); font-size: 13px; margin: 0 0 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; align-items: center; }
+.chips .w { display: inline-flex; align-items: center; gap: 4px; padding: 4px 5px 4px 12px; border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; animation: qt-in .2s ease both; }
+.chips .w button, .fix button.x { border: 0; background: none; color: var(--ink-3); width: 22px; height: 22px; border-radius: 50%; line-height: 1; font-size: 15px; }
+.chips .w button:hover, .fix button.x:hover { color: var(--accent); background: var(--wash); }
+.chips input, .fix input { border: 0; border-bottom: 1px solid var(--line); background: transparent; outline: none; padding: 6px 2px; user-select: text; }
+.chips input { min-width: 200px; flex: 1; }
+.chips input:focus, .fix input:focus { border-color: var(--accent); }
+.fix, .fixhead { display: grid; grid-template-columns: 1fr 24px 1fr 28px; gap: 12px; align-items: center; }
+.fix { padding: 6px 0; }
+.fix input { min-width: 0; }
+.fix .arrow { text-align: center; color: var(--accent); }
+.fixhead { padding: 8px 0 0; font: 11.5px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--ink-3); }
+.add { margin-top: 12px; }
+.savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 14px; padding: 22px 0 6px; }
+.savebar span { font-size: 13px; color: var(--ink-3); }
+
+/* Voices and About */
+.model-name { font: 300 32px/1.15 "Manrope", sans-serif; letter-spacing: -.02em; margin: 10px 0 4px; }
+dl { display: grid; grid-template-columns: 130px 1fr; gap: 10px 20px; margin: 14px 0 0; }
+dt { font: 11.5px/24px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--ink-3); }
+dd { margin: 0; }
+.link { color: var(--text); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
+.link:hover { text-decoration-color: var(--accent); }
+.tag { font: 10.5px var(--mono); padding: 2px 8px; border-radius: 99px; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); align-self: center; }
+.privacy { font: 400 26px/1.4 var(--serif); margin: 4px 0 22px; max-width: 30em; }
+.privacy em { color: var(--accent); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 8px; }
+.badges li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--ink-2); background: color-mix(in srgb, var(--bg) 55%, transparent); }
+.badges .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.badges .ok { color: var(--text); border-color: color-mix(in srgb, #2f9e6a 55%, var(--line)); }
+.badges .tick, .pill-ok { color: #2f9e6a; font-weight: 700; }
+.pill-ok { white-space: nowrap; font: 600 12.5px var(--mono); padding: 5px 10px; border-radius: 999px; background: color-mix(in srgb, #2f9e6a 14%, transparent); }
+.steps { list-style: none; padding: 0; margin: 10px 0 4px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.steps li, .roadmap li { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--bg) 45%, transparent); }
+.steps .n, .roadmap .when { font: 11.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.steps b, .roadmap b, .support b { font-size: 15px; font-weight: 600; }
+.steps li > span:last-child, .roadmap li > span:last-child, .support span { font-size: 13.5px; color: var(--ink-2); line-height: 1.45; }
+.faq { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.faq summary { cursor: pointer; font-size: 15.5px; font-weight: 500; list-style: none; display: flex; justify-content: space-between; }
+.faq summary::after { content: "+"; color: var(--accent); font-size: 18px; transition: transform .25s; }
+.faq[open] summary::after { transform: rotate(45deg); }
+.faq p { margin: 8px 0 2px; color: var(--ink-2); font-size: 14.5px; }
+.roadmap { list-style: none; padding: 0; margin: 10px 0 4px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.support { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 10px 0 14px; }
+.support .card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 16px; border: 1px solid var(--line); border-radius: 14px; color: var(--text);
+  background: color-mix(in srgb, var(--bg) 45%, transparent); font: inherit; cursor: pointer; transition: transform .2s, border-color .2s; }
+.support .card:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--accent); }
+.support .card:disabled { cursor: default; opacity: .8; }
+.support em { margin-top: auto; padding-top: 6px; font-style: normal; font: 600 12.5px var(--mono); color: var(--accent); }
+@media (max-width: 860px) { .steps, .roadmap, .support { grid-template-columns: 1fr; } }
+
+/* Colour theme cards: a small picture of each scene with its name below. */
+.qt-theme-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.qt-theme-card { all: unset; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.qt-theme-art { position: relative; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden;
+  background: radial-gradient(70% 60% at 50% 120%, rgba(142,104,222,.35), transparent 70%), radial-gradient(50% 40% at 20% 110%, rgba(236,128,112,.3), transparent 70%), #16171c;
+  box-shadow: inset 0 0 0 1px var(--line); transition: transform .2s, box-shadow .2s; }
+.qt-theme-card[data-id="prism"] .qt-theme-art { background: #0a0b0e; }
+.qt-theme-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.qt-theme-card:hover .qt-theme-art { transform: translateY(-2px); }
+.qt-theme-card[aria-checked="true"] .qt-theme-art, .qt-theme-card:focus-visible .qt-theme-art { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.qt-theme-name { font-size: 13.5px; color: var(--ink-2); }
+.qt-theme-card[aria-checked="true"] .qt-theme-name { color: var(--text); }
+
+/* Colour theme scene: painted behind the whole window, under a veil in the window's own
+   background colour. */
+.qt-scene, .qt-scene-veil { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+.qt-scene-veil { background: color-mix(in srgb, var(--bg) 22%, transparent); }
+[data-qt-scene="aero"] .qt-scene-veil, [data-qt-scene="candy"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 30%, transparent); }
+html:not([data-qt-scene]) .qt-scene, html:not([data-qt-scene]) .qt-scene-veil { display: none; }
+/* Original is black: the rainbow glow lives on a dark night. */
+html[data-qt-scene="prism"] { --text: #eceef3; --bg: #0a0b0e; color-scheme: dark; }
+/* With any theme the window is one surface: no separate sheet, column or bar. The scene is
+   seen through one even veil, so the column, the page and the status line read as one. */
+[data-qt-scene] .qt-page { margin: 0; border-radius: 0; background: transparent; backdrop-filter: none; box-shadow: none; }
+[data-qt-scene] .qt-rail, [data-qt-scene] .qt-statusbar { background: transparent; backdrop-filter: none; }
+[data-qt-scene] .qt-statusbar { border-top-color: transparent; }
+[data-qt-scene] .qt-scroll { mask-image: none; }
+[data-qt-scene] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 40%, transparent); }
+[data-qt-scene="candy"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 34%, transparent); }
+@media (prefers-color-scheme: dark) { html:not([data-qt-scene="prism"]) .qt-scene-veil { background: color-mix(in srgb, var(--bg) 74%, transparent) !important; } }
+#scene { filter: none; }
+
+/* Each theme's own finish. Frutiger Aero: glossy glass, deep sky-blue ink. */
+@media (prefers-color-scheme: light) {
+  html[data-qt-scene="aero"] { --text: #0b2e55; }
+  html[data-qt-scene="candy"] { --text: #47284f; }
+  html[data-qt-scene="lagoon"] { --text: #06343f; }
+}
+[data-qt-scene="aero"] .qt-page-head h1 { text-shadow: 0 1px 0 rgba(255,255,255,.75), 0 0 24px rgba(255,255,255,.6); }
+[data-qt-scene="aero"] kbd, [data-qt-scene="aero"] .button.ghost {
+  background: linear-gradient(#ffffff, #eef8ff 48%, #d3ecff 52%, #e9f6ff); color: #0b3a6b;
+  box-shadow: inset 0 0 0 1px rgba(40,120,210,.38), inset 0 1px 0 #fff, 0 1px 3px rgba(20,80,160,.18); border-radius: 9px; }
+[data-qt-scene="aero"] .button.ghost:hover { box-shadow: inset 0 0 0 1px rgba(30,130,240,.8), inset 0 1px 0 #fff, 0 0 10px rgba(60,170,255,.45); }
+[data-qt-scene="aero"] .button:not(.ghost), [data-qt-scene="aero"] .switch:checked {
+  background: linear-gradient(#7fd0ff, #2b97f0 50%, #1b7fe0 51%, #46b4ff); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), inset 0 0 0 1px rgba(10,80,170,.45); }
+/* Cotton Candy: pearl and spun sugar, plum ink. */
+[data-qt-scene="candy"] kbd, [data-qt-scene="candy"] .button.ghost {
+  background: linear-gradient(135deg, #fffafd, #ffe3f0 38%, #ece4ff 68%, #fff6f2); color: #5a2f63;
+  box-shadow: inset 0 0 0 1px rgba(214,140,190,.45), 0 2px 8px rgba(230,150,200,.25); border-radius: 999px; }
+[data-qt-scene="candy"] .button:not(.ghost), [data-qt-scene="candy"] .switch:checked {
+  background: linear-gradient(135deg, #ff8fbf, #c49bff); box-shadow: 0 2px 10px rgba(255,140,190,.45); }
+[data-qt-scene="candy"] .button { border-radius: 999px; }
+/* Blue Lagoon: wet glass over the water, deep-water ink, coral for what matters. */
+[data-qt-scene="lagoon"] kbd, [data-qt-scene="lagoon"] .button.ghost {
+  background: rgba(255,255,255,.38); color: #06343f; backdrop-filter: blur(6px);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.75), inset 0 -1px 0 rgba(0,90,110,.12), 0 2px 8px rgba(0,80,100,.12); }
+[data-qt-scene="lagoon"] .button:not(.ghost), [data-qt-scene="lagoon"] .switch:checked {
+  background: linear-gradient(#ff8a7a, #ff6f61); box-shadow: 0 2px 10px rgba(255,111,97,.35); }
+[data-qt-scene] .row .d, [data-qt-scene] .muted, [data-qt-scene] .qt-group-title, [data-qt-scene] .list .meta { color: var(--ink-2); }
+/* The Original theme's backdrop is the pill's own living rainbow glow, rising from the
+   bottom of the window. */
+#aurora { opacity: .85; }
+[data-qt-scene="prism"] #scene, html:not([data-qt-scene="prism"]) #aurora { display: none; }
+[data-qt-scene="prism"] .qt-scene-veil { background: color-mix(in srgb, var(--bg) 42%, transparent); }
+
+/* ---- First start ---- */
+body.welcoming .app { visibility: hidden; }
+.welcome { --accent: var(--qt-a-models, #8e68de); position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; color: var(--text); }
+.welcome[hidden] { display: none; }
+.w-top { align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 18px 24px; }
+.w-mark { width: 22px; height: 22px; margin-top: 2px; }
+.w-name { font: italic 400 26px/1 var(--serif); }
+.w-skip { margin-left: auto; border: 0; background: transparent; color: var(--ink-2); font: 500 14.5px "Manrope", sans-serif; padding: 8px 12px; border-radius: 999px; cursor: pointer; }
+.w-skip:hover { color: var(--text); background: var(--wash); }
+/* The app-language picker: a chip per language, each in its own script. */
+.applangs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.applangs button { border: 0; padding: 7px 14px; border-radius: 999px; cursor: pointer; font: 500 14px "Manrope", system-ui, sans-serif;
+  color: var(--ink-2); background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.applangs button:hover { color: var(--text); }
+.applangs.seg { margin-top: 0; flex-wrap: nowrap; flex: none; }
+.applangs button[aria-checked="true"] { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.w-applang { position: relative; margin-left: auto; }
+.w-applang + .w-skip { margin-left: 0; }
+.w-applang .w-skip { margin-left: 0; display: inline-flex; align-items: center; gap: 7px; }
+.globe { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor;
+  background: linear-gradient(currentColor, currentColor) center / 1.5px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat; opacity: .75; }
+.w-applang-pop { position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 30; width: 300px; padding: 12px; border-radius: 14px; margin: 0;
+  background: color-mix(in srgb, var(--bg) 90%, var(--text) 10%); box-shadow: 0 12px 32px rgba(0,0,0,.28), inset 0 0 0 1px var(--line); }
+.w-stage { flex: 1; width: min(560px, calc(100% - 48px)); display: grid; align-items: center; overflow: auto; }
+.w-step { display: none; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 10px 0 20px; }
+.w-step.on { display: flex; animation: w-in .45s cubic-bezier(.2,.8,.2,1); }
+@keyframes w-in { from { opacity: 0; transform: translateY(10px); } }
+.w-h { margin: 0; font: 400 46px/1.08 var(--serif); letter-spacing: -.01em; }
+.w-p { margin: 0; max-width: 34em; font-size: 16.5px; line-height: 1.55; color: var(--ink-2); }
+.w-fine { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-3); }
+.w-actions { display: flex; gap: 10px; margin-top: 10px; }
+.w-go, .w-back { font: 600 15.5px "Manrope", sans-serif; border: 0; border-radius: 999px; padding: 12px 26px; cursor: pointer; transition: transform .15s, filter .2s, opacity .2s; }
+.w-go { background: var(--text); color: var(--bg); }
+.w-go:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+.w-go:disabled { opacity: .35; cursor: default; }
+.w-back { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.w-drop { width: 260px; height: 190px; margin-bottom: -6px; }
+.w-search { width: 100%; box-sizing: border-box; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text); font: inherit; font-size: 15px; }
+.w-search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.w-langs { list-style: none; margin: 0; padding: 4px; width: 100%; box-sizing: border-box; max-height: 260px; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; text-align: left; }
+.w-langs li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 10px; cursor: pointer; font-size: 15px; }
+.w-langs li span:last-child { color: var(--ink-3); }
+.w-langs li:hover { background: var(--wash); }
+.w-langs li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1px var(--accent); }
+.w-voices { width: 100%; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.w-voice { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 14px 18px; border-radius: 14px; cursor: pointer;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 45%, transparent); color: var(--text); font: inherit; text-align: left; }
+.w-voice b { font-size: 16px; font-weight: 600; }
+.w-voice .w-size { grid-row: span 2; align-self: center; font-size: 13.5px; color: var(--ink-3); }
+.w-voice .w-blurb { font-size: 14px; color: var(--ink-2); }
+.w-voice .w-acc { grid-column: 1; font-size: 13px; font-weight: 600; color: var(--accent); }
+.w-voice .w-tag { margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--accent); }
+.w-voice[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.w-fill { width: 150px; height: 150px; }
+.w-checks { list-style: none; margin: 4px 0 0; padding: 0; width: min(380px, 100%); display: flex; flex-direction: column; gap: 10px; text-align: left; font-size: 15px; color: var(--ink-3); }
+.w-checks li { display: flex; align-items: center; }
+.w-checks li .st { margin-left: auto; padding-left: 16px; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.w-checks li.doing .st { color: var(--accent); }
+.w-wait { margin: 0; font-size: 14px; color: var(--accent); }
+.w-checks li::before { flex: none; content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 10px; vertical-align: -3px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
+.w-checks li.doing { color: var(--text); }
+.w-checks li.doing::before { box-shadow: inset 0 0 0 2px var(--accent); animation: w-pulse 1s infinite; }
+.w-checks li.done { color: var(--ink-2); }
+.w-checks li.done::before { content: "\2713"; color: #fff; background: #2f9e6a; box-shadow: none; text-align: center; font-size: 11px; line-height: 16px; font-weight: 700; }
+@keyframes w-pulse { 50% { opacity: .4; } }
+.w-try { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.w-key { font-size: 15px; padding: 9px 16px; transition: transform .12s, box-shadow .12s, background .12s; }
+.w-key.down { transform: translateY(2px); background: var(--accent); color: #fff; box-shadow: none; }
+/* The microphone test: a live level while you speak. */
+.w-mic { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--ink-3); }
+.w-meter { position: relative; width: 220px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.w-meter i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: linear-gradient(90deg, #9fd4ff, #ff9ec7); transition: width 60ms linear; }
+.w-heard { margin: 14px 0 0; font-size: 14px; line-height: 1.5; max-width: 460px; }
+.w-heard.good { color: var(--ink-2, inherit); }
+.w-heard .link { font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.w-pad { width: 100%; box-sizing: border-box; min-height: 110px; padding: 16px 18px; border-radius: 14px; text-align: left; font-size: 17px; line-height: 1.5;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent); outline: none; }
+.w-pad:focus { border-color: var(--accent); }
+.w-pad:empty::before { content: attr(data-hint); color: var(--ink-3); }
+.w-pill { position: absolute; bottom: -18px; display: flex; gap: 4px; align-items: center; padding: 8px 14px; border-radius: 999px; background: #121318; opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .2s; }
+.w-pill.on { opacity: 1; transform: none; }
+.w-pill span { width: 4px; height: 8px; border-radius: 4px; background: linear-gradient(#ff9ec7, #9fd4ff); animation: w-wave .6s ease-in-out infinite alternate; }
+.w-pill span:nth-child(2) { animation-delay: .1s; } .w-pill span:nth-child(3) { animation-delay: .2s; } .w-pill span:nth-child(4) { animation-delay: .3s; } .w-pill span:nth-child(5) { animation-delay: .4s; }
+@keyframes w-wave { to { height: 20px; } }
+.w-tray { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 12px; background: #1c1d22; color: #cfd2da; font-size: 15px; box-shadow: 0 12px 40px -18px #000a; }
+.w-tray-mello { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #ffffff1c; }
+.w-tray-mello::after { content: ""; position: absolute; inset: -6px; border-radius: 12px; box-shadow: 0 0 0 2px var(--accent); animation: w-pulse 1.4s infinite; }
+.w-tray-mello canvas { width: 18px; height: 18px; }
+.w-clock { font-size: 11.5px; line-height: 1.3; text-align: center; }
+.w-dots { list-style: none; display: flex; gap: 8px; padding: 0; margin: 0 0 26px; }
+.w-dots li { width: 8px; height: 8px; border-radius: 99px; background: color-mix(in srgb, var(--text) 22%, transparent); transition: width .3s, background .3s; }
+.w-dots li.on { width: 26px; background: var(--accent); }
+.w-dots li.done { background: var(--ink-3); }
+@media (max-width: 640px) { .w-h { font-size: 36px; } .w-langs { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .w-step.on, .w-pill span, .w-tray-mello::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q, .qt-wordmark:hover .qt-wordmark-q::before, .qt-wordmark:hover .qt-wordmark-tail > span { animation: none; } }
+</style>
+</head>
+<body data-status="ready">
+<canvas class="qt-scene" id="scene" aria-hidden="true"></canvas>
+<canvas class="qt-scene" id="aurora" aria-hidden="true"></canvas>
+<div class="qt-scene-veil" aria-hidden="true"></div>
+<canvas class="qt-scene" id="life" aria-hidden="true"></canvas>
+<!-- First start: a short welcome that sets mello up, one step at a time. -->
+<div class="welcome" id="welcome" hidden>
+  <div class="w-top"><canvas class="w-mark" id="wmark" width="44" height="44" aria-hidden="true"></canvas><span class="w-name">mello</span>
+    <div class="w-applang"><button class="w-skip" id="wapplang" aria-haspopup="true" aria-expanded="false" aria-label="App language"><span class="globe" aria-hidden="true"></span><span id="wapplangname" data-raw>English</span></button>
+      <div class="w-applang-pop applangs" id="wapplangs" hidden data-raw role="radiogroup" aria-label="App language"></div></div>
+    <button class="w-skip" id="wskip">Skip</button></div>
+  <div class="w-stage">
+    <section class="w-step" data-step="hello">
+      <canvas class="w-drop" id="wdrop" aria-hidden="true"></canvas>
+      <h1 class="w-h">Talk, and it&rsquo;s typed.</h1>
+      <p class="w-p">mello turns what you say into text in any app: notes, messages, email, code. It runs on this laptop, so nothing you say ever leaves it.</p>
+      <div class="w-actions"><button class="w-go" data-next>Get started</button></div>
+      <p class="w-fine">Free. No account. Works without internet once it&rsquo;s set up.</p>
+    </section>
+
+    <section class="w-step" data-step="language">
+      <h1 class="w-h">Which language will you speak?</h1>
+      <p class="w-p">You can change this later in Voices.</p>
+      <input class="w-search" id="wsearch" type="search" placeholder="Search languages" aria-label="Search languages">
+      <ul class="w-langs" id="wlangs" role="listbox" aria-label="Languages"></ul>
+      <div class="w-actions"><button class="w-back" data-back>Back</button><button class="w-go" data-next id="wlanggo">Continue</button></div>
+    </section>
+
+    <section class="w-step" data-step="voice">
+      <h1 class="w-h">Pick a voice for this laptop.</h1>
+      <p class="w-p" id="wlaptop"></p>
+      <div class="w-voices" id="wvoices" role="radiogroup" aria-label="Voices"></div>
+      <p class="w-fine">You can switch to another voice, or add more, any time in Voices.</p>
+      <div class="w-actions"><button class="w-back" data-back>Back</button><button class="w-back" id="wlater">Choose later</button><button class="w-go" data-next id="wvoicego">Download</button></div>
+    </section>
+
+    <section class="w-step" data-step="download">
+      <canvas class="w-fill" id="wfill" aria-hidden="true"></canvas>
+      <h1 class="w-h" id="wdlhead">Downloading your voice</h1>
+      <p class="w-p" id="wdlline"></p>
+      <ol class="w-checks" id="wchecks">
+        <li data-k="get"><span>Download the voice</span><span class="st"></span></li>
+        <li data-k="check"><span>Make sure it's the genuine file</span><span class="st"></span></li>
+        <li data-k="fast"><span>Set it up on this laptop</span><span class="st"></span></li>
+      </ol>
+      <p class="w-fine" id="wdlfine">It keeps going if you move on: look around while it downloads.</p>
+      <div class="w-actions"><button class="w-go" data-next id="wdlgo">Continue while it downloads</button></div>
+    </section>
+
+    <section class="w-step" data-step="try">
+      <h1 class="w-h">Now try it.</h1>
+      <p class="w-p" data-key-line="Click in the box, hold {0}, say something, and let go."></p>
+      <p class="w-wait" id="wtrywait" hidden>Your voice is still getting ready. Try it once it's done; you can watch it in Voices.</p>
+      <div class="w-try">
+        <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd></div>
+        <div class="w-mic" aria-label="Microphone level"><span>Microphone</span><div class="w-meter" id="wmeter"><i></i></div></div>
+        <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box" data-hint="Your words will appear here." data-raw></div>
+        <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      </div>
+      <p class="w-heard" id="wheard" aria-live="polite" hidden><span id="wheardtext"></span> <button class="link" id="wup" hidden>Turn it up for me</button> <button class="link" id="wsound" hidden>Open sound settings</button></p>
+      <p class="w-fine" data-key-line="Prefer not to hold it? Tap {0} once, talk, and tap again. Esc cancels. You can choose another key in Talk." data-key-plain></p>
+      <div class="w-actions"><button class="w-back" id="wdemo">Show me</button><button class="w-go" data-next>It works</button></div>
+    </section>
+
+    <section class="w-step" data-step="done">
+      <h1 class="w-h">mello lives by the clock.</h1>
+      <p class="w-p">It waits in the corner of the taskbar. Open it from there to see your history, change the look or pick another voice.</p>
+      <div class="w-tray" aria-hidden="true">
+        <span class="w-tray-i">&#8963;</span><span class="w-tray-i">&#9783;</span><span class="w-tray-mello"><canvas id="wtray" width="36" height="36"></canvas></span><span class="w-tray-i">&#128266;</span><span class="w-clock">09:41<br>15-12-2026</span>
+      </div>
+      <div class="w-actions"><button class="w-go" id="wfinish">Start using mello</button></div>
+    </section>
+  </div>
+  <ol class="w-dots" id="wdots" aria-label="Steps"></ol>
+</div>
+
+<div class="app" id="app" data-section="general">
+  <div class="body">
+    <nav class="qt-rail" aria-label="Sections">
+      <div class="qt-wordmark" aria-label="mello"><span class="qt-wordmark-q"><canvas id="mark" width="44" height="44"></canvas></span><span class="qt-wordmark-tail" id="tail">mello</span></div>
+      <ol class="qt-rail-list" id="rail"></ol>
+      <div class="qt-rail-foot" id="railfoot"></div>
+    </nav>
+    <div class="qt-scroll" id="scroll">
+      <div class="qt-page">
+        <header class="qt-page-head"><h1 id="head"></h1></header>
+
+        <section id="general" class="on">
+          <div class="qt-hero"><canvas class="qt-hero-drop" id="hero" aria-hidden="true"></canvas></div>
+          <div class="qt-group-title">Shortcuts</div>
+          <div class="row"><div><div class="t">Talk</div><div class="d" id="talkhow">Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.</div>
+            <div class="d hk-note" id="hknote" hidden></div></div>
+            <div class="hk-pick"><kbd id="hotkey1" class="hk">Right Ctrl</kbd><button class="button ghost" id="hkchange">Change</button><button class="link" id="hkdefault" hidden>Use Right Ctrl</button></div></div>
+          <div class="row"><div><div class="t">How you talk</div><div class="d">Pick what suits your hands. Esc always cancels.</div></div>
+            <div class="applangs seg" id="talkmode" role="radiogroup" aria-label="How you talk">
+              <button data-id="either" role="radio">Hold or tap</button><button data-id="hold" role="radio">Hold</button><button data-id="toggle" role="radio">Press to start and stop</button></div></div>
+          <div class="row"><div><div class="t">Cancel</div><div class="d">While you speak or while it writes. Nothing is typed.</div></div><kbd>Esc</kbd></div>
+          <div class="qt-group-title">Voice</div>
+          <div class="row"><div><div class="t" id="vname"></div><div class="d" id="vdesc"></div></div><button class="button ghost" data-go="models">Voices</button></div>
+          <div class="qt-group-title">Sound</div>
+          <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when mello starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
+          <div class="qt-group-title">Microphone</div>
+          <div class="mic-tip" id="mictip" hidden>
+            <p>Your last few dictations were quiet. mello turns quiet sound up, but a louder microphone hears you better from across the room.</p>
+            <div class="mic-tip-actions"><button class="button" id="mictipup">Turn it up for me</button><button class="button ghost" id="mictipno">Not now</button></div>
+          </div>
+          <div class="row"><div><div class="t">Microphone</div><div class="d">Which one mello listens to. Pick your headset here if you use one.</div></div><select class="vselect" id="micpick" aria-label="Microphone"></select></div>
+          <div class="row"><div><div class="t">Level in Windows</div><div class="d">How loud your microphone sends sound. Around 80% suits most laptops.</div></div>
+            <div class="mic-level"><input type="range" id="miclevel" min="0" max="100" step="1" aria-label="Microphone level in Windows"><span id="miclevelpct"></span></div></div>
+          <div class="qt-group-title">The pill</div>
+          <div class="row"><div><div class="t">Show your words</div><div class="d">On: your words appear in the pill as you speak. Off: just the drop, then Done.</div></div><input type="checkbox" class="switch" id="pillwords" aria-label="Show your words in the pill"></div>
+        </section>
+
+        <section id="history">
+          <div class="toolbar"><span class="muted" id="count"></span>
+            <input class="search" id="search" type="search" placeholder="Search" aria-label="Search your dictations"></div>
+          <ul class="list" id="history-list"></ul>
+        </section>
+
+        <section id="models">
+          <div class="qt-group-title">In use</div>
+          <div class="model-name" id="mname"></div>
+          <div class="muted" id="mblurb"></div>
+          <dl id="mfacts">
+            <dt>Language</dt><dd id="mlang"></dd>
+            <dt>Runs on</dt><dd id="mdevice"></dd>
+            <dt>Made by</dt><dd id="mcredit"></dd>
+            <dt>Licence</dt><dd id="mlicence"></dd>
+            <dt>Source</dt><dd><button class="link" id="msource"></button></dd>
+          </dl>
+          <div id="minstalled"><div class="qt-group-title">Downloaded for this language</div>
+          <ul class="list" id="installed"></ul></div>
+          <div class="qt-group-title">Change language or voice</div>
+          <div class="row"><div><div class="t">Language</div><div class="d">The language you'll speak. Each has its own voices.</div></div>
+            <div class="lpick">
+              <select id="vlang" hidden aria-hidden="true"></select>
+              <button class="vselect lpick-btn" id="vlangbtn" aria-haspopup="listbox" aria-expanded="false"><span id="vlangname">English</span><span class="lpick-arrow" aria-hidden="true"></span></button>
+              <div class="lpick-pop" id="vlangpop" hidden>
+                <input class="lpick-q" id="vlangq" type="search" placeholder="Search languages" aria-label="Search languages" autocomplete="off">
+                <ul class="lpick-list" id="vlanglist" role="listbox" aria-label="Language"></ul>
+              </div>
+            </div></div>
+          <ul class="list vlist" id="vlist"></ul>
+          <p class="muted" id="vmsg" aria-live="polite"></p>
+        </section>
+
+        <section id="words">
+          <p class="note" id="wordsoff" hidden>The word list is switched off for now while it's being improved. What you save here is kept and used once it's back on.</p>
+          <div class="qt-group-title">Words</div>
+          <p class="muted" style="margin:6px 0 0">Names and words spelled the way you want them. Type one and press Enter.</p>
+          <div class="chips" id="chips" data-raw><input id="newword" placeholder="Add a word or name" aria-label="Add a word"></div>
+          <div class="qt-group-title">Fixes</div>
+          <p class="muted" style="margin:6px 0 0">When mello keeps writing something one way and you want it another.</p>
+          <div class="fixhead"><span>mello writes</span><span></span><span>you want</span><span></span></div>
+          <div id="fixlist" data-raw></div>
+          <button class="button ghost add" id="addfix">+ Add a fix</button>
+          <div class="savebar"><button class="button" id="save" disabled>Save</button><span id="savemsg"></span></div>
+        </section>
+
+        <section id="advanced">
+          <div class="qt-group-title">App language</div>
+          <p class="note">mello's own words: menus, buttons and messages. It doesn't change the language you speak (that's in Voices).</p>
+          <div class="applangs" id="applangs" data-raw role="radiogroup" aria-label="App language"></div>
+          <div class="qt-group-title">Colour theme</div>
+          <div class="qt-theme-cards" id="themes" role="radiogroup" aria-label="Colour theme"></div>
+          <div class="row"><div><div class="t">Background motion</div><div class="d">Light and Still keep scrolling smooth on older laptops. Auto chooses for you.</div></div>
+            <div class="applangs seg" id="motion" role="radiogroup" aria-label="Background motion">
+              <button data-id="auto" role="radio">Auto</button><button data-id="full" role="radio">Full</button><button data-id="light" role="radio">Light</button><button data-id="still" role="radio">Still</button></div></div>
+          <div class="qt-group-title">Listening</div>
+          <div class="row"><div><div class="t">Pause</div><div class="d">mello ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
+          <div class="qt-group-title">Your data</div>
+          <div class="row"><div><div class="t">Data folder</div><div class="d">Your history, voices and word list, kept only on this laptop.</div></div><button class="button ghost" id="folder">Open</button></div>
+        </section>
+
+        <section id="about">
+          <p class="privacy">Your voice, your words and your history <em>never leave this laptop.</em> mello only goes online to download a voice you choose.</p>
+          <ul class="badges" aria-label="What mello promises">
+            <li><span class="dot"></span>Runs on this laptop</li>
+            <li><span class="dot"></span>Works without internet</li>
+            <li><span class="dot"></span>No account</li>
+            <li><span class="dot"></span>No tracking</li>
+            <li><span class="dot"></span>Free</li>
+            <li><span class="dot"></span>Windows 10 and 11 · not for phones</li>
+            <li class="ok"><span class="tick">&#10003;</span>Voice file verified</li>
+          </ul>
+
+          <div class="qt-group-title">How it works</div>
+          <ol class="steps">
+            <li><span class="n">01</span><b>You speak</b><span data-key-line="Hold or tap {0} and talk. The microphone listens only while you ask it to." data-key-plain></span></li>
+            <li><span class="n">02</span><b>Your laptop listens</b><span>A voice model on your own processor turns the sound into words. Nothing is uploaded.</span></li>
+            <li><span class="n">03</span><b>The words appear</b><span>Right where your cursor is: Word, Google Docs, WhatsApp, your code editor, anywhere you type.</span></li>
+          </ol>
+
+          <div class="qt-group-title">Checks</div>
+          <div class="row"><div><div class="t">The voice file is checked every time it loads</div><div class="d">Its sha256 fingerprint must match the one recorded when it was published. A changed or damaged file is never used.</div></div><span class="pill-ok">&#10003; checked</span></div>
+          <div class="row"><div><div class="t">Every trip online is written down</div><div class="d">mello keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is only a voice download.</div></div></div>
+          <div class="row"><div><div class="t">Only your last 7 dictations are kept</div><div class="d">Their text and sound stay in mello's folder on this laptop, so you can play them back in History. Each new one deletes the oldest, and nothing is ever uploaded.</div></div></div>
+
+          <div class="qt-group-title">Questions</div>
+          <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. mello uses the internet only to download a voice you choose.</p></details>
+          <details class="faq"><summary>Do I need an account?</summary><p>No. There's no sign-up, no email address and no tracking.</p></details>
+          <details class="faq"><summary>Is it really free?</summary><p>Yes. No ads, no trial and no paid version.</p></details>
+          <details class="faq"><summary>Will it run on my laptop?</summary><p>It runs on Windows 10 and 11, on the processor; no graphics card needed.</p></details>
+          <details class="faq"><summary>Is there a phone app?</summary><p>No. mello is only for Windows laptops and desktops; it can't be downloaded on phones or tablets. Mac and Linux aren't supported yet either.</p></details>
+
+          <div class="qt-group-title">In the works</div>
+          <ul class="roadmap">
+            <li><span class="when">Next</span><b>Hindi and English, mixed</b><span>For people who switch languages mid-sentence.</span></li>
+            <li><span class="when">Soon</span><b>More languages</b><span>With more voices to choose from.</span></li>
+            <li><span class="when">Later</span><b>An assistant on your laptop</b><span>Ask for things by voice, and still send nothing away.</span></li>
+          </ul>
+
+          <div class="qt-group-title">Support</div>
+          <div class="support">
+            <button class="card" id="donate" disabled><b>Buy me a coffee</b><span>mello is built in spare time and given away. If it saves you some typing, you can help keep it going.</span><em id="donatelabel">Coming soon</em></button>
+            <button class="card" data-url="https://github.com/musahyderr/mello"><b>Star it on GitHub</b><span>It helps other people find it.</span><em>Open GitHub &#8599;</em></button>
+            <button class="card" data-url="https://github.com/musahyderr/mello/issues"><b>Tell us what broke</b><span>Bugs, missing words, rough edges.</span><em>Report a problem &#8599;</em></button>
+          </div>
+
+          <div class="row"><div><div class="t">Version</div><div class="d" id="aboutversion"></div></div></div>
+          <div class="qt-group-title">Credits</div>
+          <ul class="list" id="credits"></ul>
+        </section>
+      </div>
+    </div>
+  </div>
+  <footer class="qt-statusbar"><span><span class="dot"></span><span id="statustext">Ready</span></span><span id="statusmodel"></span><span class="sp"></span><span id="statusversion"></span></footer>
+</div>
+
+<script>
+I18N_JS
+</script>
+<script>
+SCENES_JS
+</script>
+<script>
+"use strict";
+// Talking to Rust: requests go out as JSON; answers come back through app.receive().
+const ask = (msg) => window.ipc && window.ipc.postMessage(JSON.stringify(msg));
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const S = { history: [], words: [], fixes: [], saved: "", first: true, status: "ready" };
+
+// ---- Sections: Quiet Type's names, order and page headings ----
+const SECTIONS = [
+  ["general", "Talk", "Hold the key,", "speak."],
+  ["history", "History", "What you", "said."],
+  ["models", "Voices", "How it", "listens."],
+  ["words", "Words", "Spell it", "your way."],
+  ["advanced", "Settings", "The", "fine print."],
+  ["about", "About", "mello,", "kept on this laptop."],
+];
+function go(id) {
+  const [, , lead, accent] = SECTIONS.find((s) => s[0] === id);
+  $("app").dataset.section = id;
+  document.querySelectorAll(".qt-rail-item").forEach((b) => b.toggleAttribute("aria-current", b.dataset.id === id));
+  document.querySelectorAll(".qt-rail-item[aria-current]").forEach((b) => b.setAttribute("aria-current", "page"));
+  document.querySelectorAll(".qt-page > section").forEach((s) => s.classList.toggle("on", s.id === id));
+  $("head").replaceChildren(lead + " ", el("em", null, accent));
+  $("scroll").scrollTop = 0;
+  if (id === "advanced") paintThemeCards();
+}
+SECTIONS.forEach(([id, name], i) => {
+  const li = el("li"), b = el("button", "qt-rail-item");
+  b.type = "button"; b.dataset.id = id;
+  b.append(el("span", "qt-rail-num", String(i + 1).padStart(2, "0")), name);
+  if (id === "words") b.append(el("small", "qt-rail-num", ""));
+  b.addEventListener("click", () => go(id));
+  li.append(b); $("rail").append(li);
+});
+// Numbers the menu's visible pages 01, 02… (a hidden page leaves no gap).
+function numberRail() {
+  [...document.querySelectorAll("#rail li:not([hidden]) .qt-rail-item")].forEach((b, i) => {
+    b.firstChild.textContent = String(i + 1).padStart(2, "0");
+  });
+}
+document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+// The wordmark's letters wave one after another under the pointer.
+$("tail").replaceChildren(...[..."mello"].map((c, i) => { const s = el("span", null, c); s.style.setProperty("--i", i); return s; }));
+
+// ---- Colour themes (Quiet Type's qtTheme.ts): six page accents, and a living scene ----
+const PAGES = ["general", "models", "history", "advanced", "postprocessing", "about"];
+const THEMES = {
+  prism: { name: "Original", accents: ["#ec8070", "#8e68de", "#5cc4b0", "#d668a8", "#ecba68", "#4e70e2"],
+    pill: [[78, 112, 226], [142, 104, 222], [214, 104, 168], [236, 128, 112], [236, 186, 104], [92, 196, 176]] },
+  candy: { name: "Cotton Candy", accents: ["#ff4f86", "#9c87ff", "#3fcfa4", "#f07ab8", "#f0a08a", "#c47fe8"], pill: SCENE_GLOWS.candy },
+  lagoon: { name: "Blue Lagoon", accents: ["#ff6f61", "#0b8a9f", "#3fd0c4", "#ff8f7a", "#d9b870", "#2aa8b8"], pill: SCENE_GLOWS.lagoon },
+  aero: { name: "Frutiger Aero", accents: ["#1e90ff", "#0a5fb0", "#14beaf", "#60b414", "#3aa9e6", "#2f7fd8"], pill: SCENE_GLOWS.aero },
+};
+let theme = "prism", PALETTE = THEMES.prism.pill, stopScene = null;
+function applyTheme(id, tell) {
+  if (!THEMES[id]) id = "prism";
+  theme = id; PALETTE = THEMES[id].pill;
+  THEMES[id].accents.forEach((c, i) => document.documentElement.style.setProperty("--qt-a-" + PAGES[i], c));
+  if (stopScene) { stopScene(); stopScene = null; }
+  document.documentElement.dataset.qtScene = id;
+  const stopBack = id === "prism" ? runAurora($("aurora")) : runScene($("scene"), id, { idleFps: 15 });
+  const stopLife = runLife($("life"), id);
+  stopScene = () => { stopBack(); stopLife(); };
+  document.querySelectorAll(".qt-theme-card").forEach((c) => c.setAttribute("aria-checked", String(c.dataset.id === id)));
+  if (tell) ask({ do: "theme", name: id });
+}
+Object.entries(THEMES).forEach(([id, t]) => {
+  const card = el("button", "qt-theme-card"), art = el("span", "qt-theme-art");
+  card.type = "button"; card.dataset.id = id; card.setAttribute("role", "radio"); card.setAttribute("aria-checked", "false");
+  art.append(el("canvas"));
+  card.append(art, el("span", "qt-theme-name", t.name));
+  card.addEventListener("click", () => applyTheme(id, true));
+  $("themes").append(card);
+});
+
+// ---- The scenes' runner (Quiet Type's qtShaders.ts, without types) ----
+const VERT = "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
+const START = 20; // seconds: start mid-story, never at a blank frame zero
+function build(gl, scene) {
+  const p = gl.createProgram();
+  if (!p) return null;
+  for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, SHADERS[scene]]]) {
+    const s = gl.createShader(type);
+    if (!s) return null;
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.error("Scene " + scene + ":", gl.getShaderInfoLog(s)); return null; }
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
+  gl.useProgram(p);
+  const a = gl.getAttribLocation(p, "a");
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(a);
+  gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  return { gl, p, uR: gl.getUniformLocation(p, "R"), uT: gl.getUniformLocation(p, "T"), uM: gl.getUniformLocation(p, "M") };
+}
+function drawScene(pr, w, h, t, mx, my) {
+  const { gl } = pr;
+  gl.useProgram(pr.p); gl.viewport(0, 0, w, h);
+  gl.uniform2f(pr.uR, w, h); gl.uniform1f(pr.uT, t); gl.uniform2f(pr.uM, mx, my);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+function sceneGradient(scene) {
+  const c = SCENE_GLOWS[scene].map((v) => "rgb(" + v.join(",") + ")");
+  return "linear-gradient(160deg, " + c[0] + ", " + c[3] + " 55%, " + c[5] + ")";
+}
+// ---- Keeping it smooth: how much the background moves ----
+// Full: 60 frames a second. Light: 30, the scene at half resolution, no film grain and fewer
+// particles. Still: painted once. Auto picks Light on smaller laptops (4 threads or fewer,
+// or 4 GB of memory or less) and steps down by itself if frames start to drop. Everything
+// pauses while you scroll, so scrolling never competes with the background.
+const FX = {
+  choice: "auto",
+  auto: (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 ? "light" : "full",
+  scrolling: false,
+  get tier() { return reduce ? "still" : this.choice === "auto" ? this.auto : this.choice; },
+  get fps() { return this.tier === "full" ? 60 : 30; },
+  // Pixels per CSS pixel for the scene (soft, so it can be drawn small) and for the 2D layers.
+  get sceneDpr() { return this.tier === "full" ? 1 : 0.5; },
+  get canvasDpr() { return this.tier === "full" ? Math.min(1.5, devicePixelRatio || 1) : 1; },
+  get share() { return this.tier === "full" ? 1 : 0.5; },
+  // Whether a loop should paint now: not while scrolling, hidden, or (Still) after the first frame.
+  paintNow(painted) { return !document.hidden && !this.scrolling && !(this.tier === "still" && painted); },
+};
+let fxScrollTimer = 0;
+$("scroll").addEventListener("scroll", () => {
+  FX.scrolling = true; clearTimeout(fxScrollTimer);
+  fxScrollTimer = setTimeout(() => (FX.scrolling = false), 160);
+}, { passive: true });
+// Auto steps down when the window can't keep up: fewer than 40 frames a second, three times running.
+(() => {
+  let frames = 0, since = performance.now(), slow = 0;
+  const watch = (now) => {
+    requestAnimationFrame(watch);
+    if (document.hidden || !document.hasFocus() || FX.scrolling || FX.choice !== "auto" || FX.tier === "still") { frames = 0; since = now; return; }
+    frames++;
+    if (now - since < 2000) return;
+    const rate = (frames * 1000) / (now - since);
+    frames = 0; since = now;
+    slow = rate < 40 ? slow + 1 : 0;
+    if (slow >= 3 && FX.auto === "full") { FX.auto = "light"; slow = 0; applyTheme(theme, false); }
+  };
+  requestAnimationFrame(watch);
+})();
+function setMotion(choice, tell) {
+  FX.choice = ["auto", "full", "light", "still"].includes(choice) ? choice : "auto";
+  document.querySelectorAll("#motion button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === FX.choice)));
+  applyTheme(theme, false);
+  if (tell) ask({ do: "motion", choice: FX.choice });
+}
+document.querySelectorAll("#motion button").forEach((b) => (b.onclick = () => setMotion(b.dataset.id, true)));
+const sceneGl = {};
+function runScene(canvas, scene, opts) {
+  // One WebGL context for the window's scene, kept across theme changes.
+  const gl = sceneGl.gl || (sceneGl.gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power" }));
+  const pr = gl ? (sceneGl[scene] !== undefined ? sceneGl[scene] : (sceneGl[scene] = build(gl, scene))) : null;
+  if (!pr) { canvas.style.background = sceneGradient(scene); return () => { canvas.style.background = ""; }; }
+  let aimX = 0, aimY = 0, mx = 0, my = 0, raf = 0, last = -1e9, stopped = false, painted = false;
+  const t0 = performance.now();
+  const onMove = (e) => { aimX = (e.clientX / Math.max(1, innerWidth)) * 2 - 1; aimY = 1 - (e.clientY / Math.max(1, innerHeight)) * 2; };
+  const paint = (now) => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    const dpr = FX.sceneDpr, W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; painted = false; }
+    if (!reduce) { mx += (aimX - mx) * 0.1; my += (aimY - my) * 0.1; }
+    drawScene(pr, W, H, reduce ? START : START + (now - t0) / 1000, mx, my);
+  };
+  const frame = (now) => {
+    if (stopped) return;
+    raf = requestAnimationFrame(frame);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (FX.tier === "still" && (Math.round(w * FX.sceneDpr) !== canvas.width || Math.round(h * FX.sceneDpr) !== canvas.height)) painted = false;
+    if (!FX.paintNow(painted)) return;
+    const fps = document.hasFocus() ? FX.fps : opts.idleFps;
+    if (now - last < 1000 / fps - 2) return;
+    last = now; paint(now); painted = true;
+  };
+  if (FX.tier !== "still") addEventListener("pointermove", onMove, { passive: true });
+  raf = requestAnimationFrame(frame);
+  return () => { stopped = true; cancelAnimationFrame(raf); removeEventListener("pointermove", onMove); };
+}
+// The theme cards' still frames share one hidden WebGL canvas.
+let still = null;
+function paintThemeCards() {
+  document.querySelectorAll(".qt-theme-card").forEach((card) => {
+    const canvas = card.querySelector("canvas"), scene = card.dataset.id;
+    if (!canvas) return;
+    if (scene === "prism") { paintAuroraStill(canvas); return; }
+    const w = canvas.clientWidth, h = canvas.clientHeight, g = canvas.getContext("2d");
+    if (!w || !h || !g) return;
+    const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (!still) still = { cv: document.createElement("canvas"), progs: {} };
+    still.cv.width = W; still.cv.height = H;
+    const gl = still.cv.getContext("webgl", { preserveDrawingBuffer: true, antialias: false });
+    if (gl && !(scene in still.progs)) still.progs[scene] = build(gl, scene);
+    const pr = still.progs[scene];
+    canvas.width = W; canvas.height = H;
+    if (!gl || !pr) { canvas.style.background = sceneGradient(scene); return; }
+    drawScene(pr, W, H, START, 0, 0);
+    g.drawImage(still.cv, 0, 0);
+  });
+}
+
+// ---- The Original theme's backdrop: the pill's glow (ui/pill.html drawAurora), grown to
+// fill the window. A continuous rainbow band along the bottom with seven overlapping
+// colour lobes breathing and drifting, a soft bloom, and TV-static grain over the light.
+// It rises while you speak and blooms while mello writes. Slow: 24 frames a second while
+// the window is focused, 6 when it isn't, none while hidden. ----
+const LOBES = [[-0.36,0,0.31,0],[-0.22,1,0.43,1.7],[-0.08,2,0.37,3.1],[0.06,3,0.29,4.4],[0.2,4,0.47,2.2],[0.34,5,0.35,5.3],[0,1.5,0.52,0.9]];
+function makeGrain(size = 160) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const x = c.getContext("2d"), img = x.createImageData(size, size);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.random() < 0.5 ? 255 : 0;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = Math.random() < 0.55 ? Math.round(90 + Math.random() * 110) : 0;
+  }
+  x.putImageData(img, 0, 0);
+  return c;
+}
+const grain = makeGrain(), auroraLayer = document.createElement("canvas");
+function paintAurora(g, layer, w, h, t, lv, boom, withGrain) {
+  const s = 0.5, cx = w / 2, maxRise = h * 0.75;
+  if (layer.width !== Math.round(w * s) || layer.height !== Math.round(h * s)) { layer.width = Math.round(w * s); layer.height = Math.round(h * s); }
+  const L = layer.getContext("2d");
+  L.setTransform(s, 0, 0, s, 0, 0);
+  L.clearRect(0, 0, w, h);
+  const shift = t * 0.05;
+  // 1. The rainbow band along the bottom, hues sliding slowly sideways.
+  const bandH = maxRise * (0.42 + lv * 0.3 + boom * 0.15);
+  const hz = L.createLinearGradient(0, 0, w, 0);
+  for (let i = 0; i <= 6; i++) { const [r, gg, b] = paletteAt(i + shift); hz.addColorStop(i / 6, "rgb(" + r + "," + gg + "," + b + ")"); }
+  L.fillStyle = hz; L.fillRect(0, h - bandH, w, bandH);
+  L.save();
+  L.globalCompositeOperation = "destination-in";
+  const fadeUp = L.createLinearGradient(0, h - bandH, 0, h);
+  fadeUp.addColorStop(0, "rgba(0,0,0,0)"); fadeUp.addColorStop(1, "rgba(0,0,0,0.9)");
+  L.fillStyle = fadeUp; L.fillRect(0, 0, w, h);
+  L.restore();
+  // 2. The lobes, each breathing and drifting on its own.
+  L.save();
+  L.filter = "blur(" + Math.round(28 * s) + "px) saturate(1.4)";
+  LOBES.forEach(([off, slot, sp, ph]) => {
+    const x = cx + w * (off + 0.06 * Math.sin(t * sp * 0.8 + ph));
+    const breathe = 0.78 + 0.22 * Math.sin(t * sp * 1.2 + ph * 1.3);
+    const band = lv * (0.5 + 0.5 * Math.sin(t * (5 + sp * 6) + ph));
+    const rise = maxRise * Math.min(1.05, (0.42 + lv * 0.2 + band * 0.4 + boom * 0.2) * breathe);
+    const hw = w * (0.2 + 0.04 * Math.sin(t * sp * 0.5 + ph) + band * 0.03);
+    const [r, gg, b] = paletteAt(slot + shift);
+    const grad = L.createRadialGradient(x, h, 0, x, h, Math.max(hw, rise));
+    grad.addColorStop(0, "rgba(" + r + "," + gg + "," + b + ",0.95)");
+    grad.addColorStop(0.6, "rgba(" + r + "," + gg + "," + b + ",0.5)");
+    grad.addColorStop(1, "rgba(" + r + "," + gg + "," + b + ",0)");
+    L.fillStyle = grad; L.globalAlpha = 0.75 + band * 0.25;
+    L.beginPath(); L.ellipse(x, h + rise * 0.1, hw, rise, 0, Math.PI, 0); L.fill();
+  });
+  L.restore();
+  // 3. The light, plus a soft brighter copy for the bloom.
+  g.save();
+  g.clearRect(0, 0, w, h);
+  g.imageSmoothingQuality = "high";
+  g.drawImage(layer, 0, 0, w, h);
+  g.globalCompositeOperation = "screen";
+  g.globalAlpha = 0.22 + lv * 0.2 + boom * 0.2;
+  g.drawImage(layer, -w * 0.04, -h * 0.06, w * 1.08, h * 1.06);
+  g.restore();
+  // 4. Static over the light only, flickering about twelve times a second.
+  if (withGrain) {
+    g.save();
+    g.globalCompositeOperation = "source-atop";
+    g.globalAlpha = 0.2;
+    const step = Math.floor(t * 12), ox = -((step * 53) % grain.width), oy = -((step * 29) % grain.height);
+    for (let y = oy; y < h; y += grain.height) for (let x = ox; x < w; x += grain.width) g.drawImage(grain, x, y);
+    g.restore();
+  }
+}
+function runAurora(canvas) {
+  const g = canvas.getContext("2d");
+  let raf = 0, last = -1e9, stopped = false, lv = 0, boom = 0, painted = false;
+  const t0 = performance.now() - 20000;
+  const frame = (now) => {
+    if (stopped) return;
+    raf = requestAnimationFrame(frame);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    const dpr = FX.canvasDpr;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); painted = false; }
+    if (!FX.paintNow(painted)) return;
+    const fps = document.hasFocus() ? FX.fps : 15;
+    if (now - last < 1000 / fps - 2) return;
+    last = now; painted = true;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    lv += ((S.status === "listening" ? 0.8 : 0) - lv) * 0.08;
+    boom += ((S.status === "working" ? 1 : 0) - boom) * 0.06;
+    paintAurora(g, auroraLayer, w, h, FX.tier === "still" ? 20 : (now - t0) / 1000, lv, boom, FX.tier === "full");
+  };
+  raf = requestAnimationFrame(frame);
+  return () => { stopped = true; cancelAnimationFrame(raf); };
+}
+function paintAuroraStill(canvas) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, g = canvas.getContext("2d");
+  if (!w || !h || !g) return;
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const saved = PALETTE; PALETTE = THEMES.prism.pill;
+  paintAurora(g, document.createElement("canvas"), w, h, 20, 0, 0, true);
+  PALETTE = saved;
+}
+
+
+// ---- Living extras: each theme has its own small world, drawn over its backdrop and
+// under the text. Everything drifts on its own, scatters from the pointer, bursts where
+// you click, and quickens while you speak or while mello writes. ----
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const rgba = (c, a) => "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")";
+const WHITE = [255, 255, 255];
+function sparkle(g, x, y, r, c, a) {
+  // A four-point glint with a soft core.
+  g.save();
+  g.globalAlpha = a;
+  const glow = g.createRadialGradient(x, y, 0, x, y, r * 2.2);
+  glow.addColorStop(0, rgba(c, 0.9)); glow.addColorStop(1, rgba(c, 0));
+  g.fillStyle = glow; g.beginPath(); g.arc(x, y, r * 2.2, 0, Math.PI * 2); g.fill();
+  g.fillStyle = rgba(WHITE, 0.95);
+  g.beginPath();
+  g.moveTo(x, y - r * 3); g.quadraticCurveTo(x, y, x + r * 3, y); g.quadraticCurveTo(x, y, x, y + r * 3);
+  g.quadraticCurveTo(x, y, x - r * 3, y); g.quadraticCurveTo(x, y, x, y - r * 3); g.fill();
+  g.restore();
+}
+const WORLDS = {
+  // Original: a night sky. Stars twinkle, rainbow motes rise out of the glow, and now and
+  // then a shooting star crosses the top.
+  prism: {
+    spawn(w, h, p, burst) {
+      const kind = burst ? "mote" : (p.i < 55 ? "star" : "mote");
+      Object.assign(p, { kind, c: kind === "star" ? pick([WHITE, WHITE, [200, 210, 255], [255, 220, 240]]) : PALETTE[Math.floor(Math.random() * PALETTE.length)] });
+      if (kind === "star") Object.assign(p, { x: rand(0, w), y: rand(0, h * 0.75), r: rand(0.5, 1.5), bvx: 0, bvy: 0, ph: rand(0, 7), sp: rand(0.6, 2.2), life: Infinity });
+      else Object.assign(p, { x: rand(0, w), y: burst ? 0 : rand(h * 0.55, h + 20), r: rand(1, 2.4), bvx: rand(-0.08, 0.08), bvy: rand(-0.55, -0.2), ph: rand(0, 7), sp: rand(1, 2), life: rand(300, 700) });
+    },
+    count: 85,
+    draw(g, p, t, k) {
+      if (p.kind === "star") {
+        const tw = 0.25 + 0.75 * Math.abs(Math.sin(t * p.sp + p.ph));
+        g.fillStyle = rgba(p.c, 0.85 * tw * k); g.beginPath(); g.arc(p.x, p.y, p.r, 0, Math.PI * 2); g.fill();
+        if (p.r > 1.25 && tw > 0.85) sparkle(g, p.x, p.y, p.r * 0.9, p.c, 0.5 * k);
+      } else {
+        sparkle(g, p.x + Math.sin(t * p.sp + p.ph) * 6, p.y, p.r, p.c, 0.75 * k);
+      }
+    },
+    extra(g, w, h, t, now, st) {
+      // A shooting star every eight seconds or so.
+      if (now > st.nextShot) { st.shot = { x: rand(w * 0.1, w * 0.7), y: rand(10, h * 0.3), at: now }; st.nextShot = now + rand(5000, 11000); }
+      if (st.shot) {
+        const k = (now - st.shot.at) / 900;
+        if (k > 1) st.shot = null;
+        else {
+          const x = st.shot.x + k * w * 0.35, y = st.shot.y + k * h * 0.12, fade = Math.sin(k * Math.PI);
+          const tail = g.createLinearGradient(x, y, x - 120, y - 42);
+          tail.addColorStop(0, "rgba(255,255,255," + 0.9 * fade + ")"); tail.addColorStop(1, "rgba(255,255,255,0)");
+          g.strokeStyle = tail; g.lineWidth = 1.6; g.lineCap = "round";
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x - 120, y - 42); g.stroke();
+          sparkle(g, x, y, 1.6, [220, 225, 255], fade);
+        }
+      }
+    },
+  },
+  // Cotton Candy: soft candy-floss puffs drift past and sugar crystals glint; a click
+  // throws a handful of sprinkles.
+  candy: {
+    count: 42,
+    spawn(w, h, p, burst) {
+      const kind = burst ? "sprinkle" : p.i < 8 ? "puff" : p.i < 16 ? "bubble" : "glint";
+      const cols = SCENE_GLOWS.candy.concat([WHITE, [255, 214, 232]]);
+      Object.assign(p, { kind, c: pick(cols), ph: rand(0, 7), sp: rand(0.6, 1.8), life: Infinity, rot: rand(0, 6.3), vr: rand(-0.04, 0.04) });
+      if (kind === "sprinkle") Object.assign(p, { x: rand(0, w), y: burst ? 0 : rand(-h, h), r: rand(2.2, 3.6), bvx: rand(-0.12, 0.12), bvy: rand(0.35, 0.9) });
+      if (kind === "bubble") Object.assign(p, { x: rand(0, w), y: rand(0, h + 80), r: rand(6, 16), bvx: rand(0.05, 0.2), bvy: rand(-0.45, -0.2) });
+      if (kind === "puff") Object.assign(p, { x: rand(-100, w), y: rand(h * 0.1, h * 0.9), r: rand(40, 90), bvx: rand(0.15, 0.4), bvy: 0, c: pick([[255, 182, 214], [255, 236, 246], [214, 196, 255]]) });
+      if (kind === "glint") Object.assign(p, { x: rand(0, w), y: rand(0, h), r: rand(1, 1.8), bvx: 0, bvy: 0 });
+    },
+    draw(g, p, t, k) {
+      if (p.kind === "sprinkle") {
+        g.save(); g.translate(p.x + Math.sin(t * p.sp + p.ph) * 8, p.y); g.rotate(p.rot);
+        g.fillStyle = rgba(p.c, 0.85 * k);
+        const L = p.r * 2.6, W = p.r;
+        g.beginPath(); g.roundRect(-L / 2, -W / 2, L, W, W / 2); g.fill();
+        g.fillStyle = rgba(WHITE, 0.45 * k); g.beginPath(); g.roundRect(-L / 2 + 1, -W / 2 + 0.6, L - 2, W * 0.35, W / 4); g.fill();
+        g.restore();
+      } else if (p.kind === "bubble") {
+        // A soap bubble: almost clear, with a turning film of pastel colours and a highlight.
+        const x = p.x + Math.sin(t * p.sp + p.ph) * 12, y = p.y, r = p.r;
+        const film = g.createConicGradient(t * 0.8 + p.ph, x, y);
+        [[255, 170, 210], [255, 230, 170], [170, 240, 230], [190, 170, 255], [255, 170, 210]].forEach((c, i) => film.addColorStop(i / 4, rgba(c, 0.85 * k)));
+        g.strokeStyle = film; g.lineWidth = Math.max(1.2, r * 0.12); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = "rgba(255,255,255," + 0.22 * k + ")"; g.fill();
+        g.fillStyle = "rgba(255,255,255," + 0.8 * k + ")";
+        g.beginPath(); g.ellipse(x - r * 0.38, y - r * 0.4, r * 0.3, r * 0.14, -0.7, 0, Math.PI * 2); g.fill();
+      } else if (p.kind === "puff") {
+        const grad = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+        grad.addColorStop(0, rgba(p.c, 0.22 * k)); grad.addColorStop(1, rgba(p.c, 0));
+        g.fillStyle = grad; g.beginPath(); g.arc(p.x, p.y, p.r, 0, Math.PI * 2); g.fill();
+      } else {
+        const tw = Math.pow(Math.abs(Math.sin(t * p.sp + p.ph)), 6);
+        if (tw > 0.05) sparkle(g, p.x, p.y, p.r, [255, 230, 245], tw * k);
+      }
+    },
+    recycle(p, w, h) { return p.y < -p.r - 20 || p.y > h + 40 || p.x > w + 120; },
+    // Now and then a pink shooting star crosses the lilac sky.
+    extra(g, w, h, t, now, st) {
+      if (now > st.nextShot) { st.shot = { x: rand(w * 0.1, w * 0.6), y: rand(10, h * 0.25), at: now }; st.nextShot = now + rand(6000, 12000); }
+      if (!st.shot) return;
+      const k = (now - st.shot.at) / 1100;
+      if (k > 1) { st.shot = null; return; }
+      const x = st.shot.x + k * w * 0.3, y = st.shot.y + k * h * 0.1, fade = Math.sin(k * Math.PI);
+      const tail = g.createLinearGradient(x, y, x - 110, y - 36);
+      tail.addColorStop(0, "rgba(255,240,250," + 0.95 * fade + ")"); tail.addColorStop(1, "rgba(255,160,210,0)");
+      g.strokeStyle = tail; g.lineWidth = 2; g.lineCap = "round";
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 110, y - 36); g.stroke();
+      sparkle(g, x, y, 1.8, [255, 200, 230], fade);
+    },
+  },
+  // Blue Lagoon, seen from above: little fish shadows glide and turn over the sand (and
+  // dart away from the pointer), and the surface glints; a click sends up a spray of light.
+  lagoon: {
+    count: 30,
+    spawn(w, h, p, burst) {
+      const kind = burst ? "glint" : p.i < 7 ? "fish" : "glint";
+      Object.assign(p, { kind, ph: rand(0, 7), life: Infinity });
+      if (kind === "fish") {
+        const a = rand(0, Math.PI * 2), sp = rand(0.35, 0.7);
+        Object.assign(p, { x: rand(0, w), y: rand(0, h), a, sp, len: rand(14, 24), bvx: Math.cos(a) * sp, bvy: Math.sin(a) * sp });
+      } else Object.assign(p, { x: rand(0, w), y: rand(0, h), r: rand(1, 2), bvx: 0, bvy: 0, sp: rand(0.8, 2) });
+    },
+    draw(g, p, t, k) {
+      if (p.kind === "fish") {
+        // Wander: the heading drifts slowly, so each fish curves about.
+        const a = p.a + 0.9 * Math.sin(t * 0.22 + p.ph);
+        p.bvx = Math.cos(a) * p.sp; p.bvy = Math.sin(a) * p.sp;
+        const dir = Math.atan2(p.vy, p.vx), L = p.len, wig = Math.sin(t * 9 + p.ph) * 0.35;
+        g.save(); g.translate(p.x, p.y); g.rotate(dir);
+        g.fillStyle = "rgba(4,46,64," + 0.2 * k + ")";
+        g.beginPath(); g.ellipse(0, 0, L * 0.5, L * 0.16, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(-L * 0.42, 0);
+        g.lineTo(-L * 0.78, -L * 0.17 + wig * L * 0.2); g.lineTo(-L * 0.78, L * 0.17 + wig * L * 0.2); g.closePath(); g.fill();
+        g.restore();
+      } else {
+        const tw = p.burst ? 1 : Math.pow(Math.abs(Math.sin(t * p.sp + p.ph)), 8);
+        if (tw > 0.05) sparkle(g, p.x, p.y, p.r || 1.4, [235, 255, 250], tw * k);
+      }
+    },
+    recycle(p, w, h) { return p.x < -60 || p.x > w + 60 || p.y < -60 || p.y > h + 60; },
+  },
+  // Frutiger Aero: glossy glass orbs float up with a rainbow sheen, dandelion seeds ride
+  // the wind, two blue butterflies wander about, and glints shine in the sunlight.
+  aero: {
+    count: 38,
+    spawn(w, h, p, burst) {
+      const kind = burst ? "orb" : p.i < 12 ? "orb" : p.i < 22 ? "seed" : "glint";
+      Object.assign(p, { kind, ph: rand(0, 7), sp: rand(0.4, 1.2), life: Infinity });
+      if (kind === "seed") Object.assign(p, { x: rand(-20, w), y: rand(h * 0.15, h * 0.85), r: rand(3, 5.5), bvx: rand(0.35, 0.8), bvy: 0 });
+      if (kind === "orb" || burst) Object.assign(p, { x: rand(0, w), y: burst ? 0 : rand(0, h + 60), r: burst ? rand(5, 12) : rand(7, 22), bvx: rand(-0.06, 0.06), bvy: 0 });
+      else if (kind === "glint") Object.assign(p, { x: rand(0, w), y: rand(0, h * 0.6), r: rand(1.4, 2.6), bvx: 0, bvy: 0 });
+      if (kind === "orb") p.bvy = -0.12 - 6 / (p.r + 10);
+    },
+    draw(g, p, t, k) {
+      if (p.kind === "orb") {
+        const x = p.x + Math.sin(t * p.sp + p.ph) * 10, y = p.y, r = p.r;
+        const body = g.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+        body.addColorStop(0, "rgba(255,255,255," + 0.18 * k + ")"); body.addColorStop(0.75, "rgba(160,230,255," + 0.08 * k + ")"); body.addColorStop(1, "rgba(120,210,255," + 0.32 * k + ")");
+        g.fillStyle = body; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+        const sheen = g.createConicGradient(t * 0.6 + p.ph, x, y);
+        [[255, 120, 180], [255, 220, 120], [120, 255, 200], [120, 180, 255], [255, 120, 180]].forEach((c, i) => sheen.addColorStop(i / 4, rgba(c, 0.35 * k)));
+        g.strokeStyle = sheen; g.lineWidth = Math.max(1, r * 0.08); g.beginPath(); g.arc(x, y, r * 0.96, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = "rgba(255,255,255," + 0.75 * k + ")";
+        g.beginPath(); g.ellipse(x - r * 0.35, y - r * 0.45, r * 0.38, r * 0.2, -0.6, 0, Math.PI * 2); g.fill();
+        g.fillStyle = "rgba(255,255,255," + 0.35 * k + ")";
+        g.beginPath(); g.arc(x + r * 0.45, y + r * 0.5, r * 0.1, 0, Math.PI * 2); g.fill();
+      } else if (p.kind === "seed") {
+        // A dandelion seed riding the wind: a soft white tuft on a thin stalk.
+        const x = p.x, y = p.y + Math.sin(t * p.sp + p.ph) * 14, r = p.r, tilt = Math.sin(t * 1.3 + p.ph) * 0.3;
+        g.save(); g.translate(x, y); g.rotate(tilt);
+        g.strokeStyle = "rgba(255,255,255," + 0.75 * k + ")"; g.lineWidth = 0.7;
+        for (let j = 0; j < 9; j++) { const a = -Math.PI / 2 + (j - 4) * 0.32; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * r * 1.6, Math.sin(a) * r * 1.6); g.stroke(); }
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(0, r * 1.4); g.stroke();
+        g.fillStyle = "rgba(255,255,255," + 0.9 * k + ")"; g.beginPath(); g.arc(0, r * 1.4, 1.1, 0, Math.PI * 2); g.fill();
+        g.restore();
+      } else {
+        const tw = Math.pow(Math.abs(Math.sin(t * p.sp + p.ph)), 4);
+        if (tw > 0.05) sparkle(g, p.x, p.y, p.r, [255, 250, 220], tw * k);
+      }
+    },
+    recycle(p, w, h) { return p.y < -p.r - 20 || p.x > w + 40 || p.x < -60; },
+  },
+};
+function runLife(canvas, id) {
+  const world = WORLDS[id];
+  const g = canvas.getContext("2d");
+  if (!world || !g) return () => {};
+  let parts = [], raf = 0, last = 0, stopped = false, px = -1e4, py = -1e4, energy = 0;
+  const st = { nextShot: performance.now() + 3000, shot: null };
+  const size = () => [canvas.clientWidth, canvas.clientHeight];
+  const make = (i, burst) => { const [w, h] = size(); const p = { i, vx: 0, vy: 0, age: 0 }; world.spawn(w, h, p, burst); p.vx = p.bvx; p.vy = p.bvy; return p; };
+  if (FX.tier === "still") return () => {}; // Still: no drifting things at all
+  const count = Math.round(world.count * FX.share);
+  for (let i = 0; i < count; i++) parts.push(make(i, false));
+  const onMove = (e) => { px = e.clientX; py = e.clientY; };
+  const onLeave = () => { px = py = -1e4; };
+  const onDown = (e) => {
+    // A burst of the theme's own things where you click (not on buttons or fields).
+    if (e.target.closest("button, input, a, kbd, .qt-hero")) return;
+    for (let j = 0; j < 14; j++) {
+      const p = make(-1, true), a = (j / 14) * Math.PI * 2 + rand(-0.2, 0.2), sp = rand(1.5, 4);
+      p.x = e.clientX; p.y = e.clientY; p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp; p.life = rand(60, 110); p.burst = true;
+      parts.push(p);
+    }
+  };
+  addEventListener("pointermove", onMove, { passive: true });
+  document.addEventListener("pointerleave", onLeave);
+  addEventListener("pointerdown", onDown);
+  const frame = (now) => {
+    if (stopped) return;
+    raf = requestAnimationFrame(frame);
+    if (!FX.paintNow(false)) { last = 0; return; }
+    const fps = document.hasFocus() ? FX.fps : 15;
+    if (now - last < 1000 / fps - 2) return;
+    const dt = last ? Math.min(3, (now - last) / 16.7) : 1;
+    last = now;
+    const [w, h] = size();
+    if (!w || !h) return;
+    const dpr = FX.canvasDpr;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const t = reduce ? 0 : now / 1000;
+    energy += ((S.status === "listening" ? 1 : S.status === "working" ? 0.6 : 0) - energy) * 0.05;
+    const speed = (reduce ? 0 : 1) * (1 + energy * 1.4);
+    if (world.behind) world.behind(g, w, h, t);
+    const keep = [];
+    for (const p of parts) {
+      // Scatter from the pointer, then ease back to the drift.
+      const dx = p.x - px, dy = p.y - py, d2 = dx * dx + dy * dy;
+      if (d2 < 110 * 110 && p.life === Infinity && p.kind !== "star" && p.kind !== "glint") {
+        const d = Math.sqrt(d2) || 1, push = (1 - d / 110) * 0.6;
+        p.vx += (dx / d) * push * dt; p.vy += (dy / d) * push * dt;
+      }
+      p.vx += (p.bvx - p.vx) * 0.04 * dt; p.vy += (p.bvy - p.vy) * 0.04 * dt;
+      p.x += p.vx * speed * dt; p.y += p.vy * speed * dt;
+      if (p.rot != null) p.rot += p.vr * speed * dt;
+      p.age += dt;
+      // Things that leave are born again on the side they come in from.
+      if (p.burst) { if (p.age > p.life) continue; }
+      else if (p.life !== Infinity && p.age > p.life) { Object.assign(p, make(p.i, false)); }
+      else if (world.recycle ? world.recycle(p, w, h) : (p.y > h + 40 || p.x > w + 120)) {
+        Object.assign(p, make(p.i, false));
+        if (p.bvy < 0) p.y = h + p.r + rand(0, 40); else if (p.bvy > 0) p.y = -10; else p.x = -p.r;
+      }
+      if (p.y < -200 && p.bvy < 0 && !p.burst) Object.assign(p, make(p.i, false));
+      const fade = p.burst ? 1 - p.age / p.life : p.life === Infinity ? 1 : Math.min(1, p.age / 40, (p.life - p.age) / 60);
+      world.draw(g, p, t, Math.max(0, fade) * (0.62 + energy * 0.3));
+      keep.push(p);
+    }
+    parts = keep;
+    if (world.extra) world.extra(g, w, h, t, now, st);
+  };
+  raf = requestAnimationFrame(frame);
+  return () => {
+    stopped = true; cancelAnimationFrame(raf);
+    removeEventListener("pointermove", onMove); document.removeEventListener("pointerleave", onLeave); removeEventListener("pointerdown", onDown);
+    g.clearRect(0, 0, canvas.width, canvas.height);
+  };
+}
+
+// ---- The mercury drop (Quiet Type's drawBead, as in mello's pill) ----
+function paletteAt(k) {
+  const n = PALETTE.length, i = ((Math.floor(k) % n) + n) % n, f = k - Math.floor(k), a = PALETTE[i], b = PALETTE[(i + 1) % n];
+  return [0, 1, 2].map((j) => Math.round(a[j] + (b[j] - a[j]) * f));
+}
+function drawBead(g, x, y, r, lv, t, hop = 0, stretch = 0, prism = 0) {
+  const amp = 0.35 + lv * r * 0.26;
+  g.save();
+  g.translate(x, y);
+  const st = Math.abs(stretch);
+  g.scale(1 + hop * 0.32 + st * 0.35, 1 - hop * 0.22 - st * 0.18);
+  g.translate(-x, -y);
+  g.beginPath();
+  for (let i = 0; i <= 56; i++) {
+    const a = (i / 56) * Math.PI * 2;
+    const d = amp * (Math.sin(a * 5 + t * 6.5) * 0.6 + Math.sin(a * 3 - t * 4) * 0.4)
+      + prism * r * (0.07 * Math.sin(a * 2 + t * 1.1) + 0.05 * Math.sin(a * 3 - t * 1.7));
+    const below = Math.sin(a) > 0 ? 1 - 0.14 * prism : 1;
+    const px = x + Math.cos(a) * (r + d) * (1 + 0.06 * prism), py = y + Math.sin(a) * (r + d) * below;
+    i ? g.lineTo(px, py) : g.moveTo(px, py);
+  }
+  g.closePath(); g.clip();
+  const m = r * 0.3 + amp + 4, cover = () => g.fillRect(x - r - m, y - r - m, (r + m) * 2, (r + m) * 2);
+  const base = g.createRadialGradient(x - r * 0.35, y - r * 0.45, r * 0.05, x, y, r + amp);
+  base.addColorStop(0, "#ffffff"); base.addColorStop(0.28, "#e6e7ec"); base.addColorStop(0.6, "#a4a7b2");
+  base.addColorStop(0.86, "#5d606b"); base.addColorStop(1, "#33353c");
+  g.fillStyle = base; cover();
+  if (prism > 0.01) {
+    for (const [dir, alpha] of [[1, 0.55], [-0.6, 0.35]]) {
+      const cg = g.createConicGradient(t * 0.9 * dir, x, y);
+      PALETTE.forEach(([a, b, c], i) => cg.addColorStop(i / PALETTE.length, "rgb(" + a + "," + b + "," + c + ")"));
+      cg.addColorStop(1, "rgb(" + PALETTE[0] + ")");
+      g.globalAlpha = alpha * prism; g.fillStyle = cg; cover();
+    }
+    g.globalAlpha = 1;
+    const core = g.createRadialGradient(x, y, 0, x, y, r);
+    core.addColorStop(0, "rgba(255,255,255," + 0.35 * prism + ")"); core.addColorStop(0.55, "rgba(255,255,255,0)");
+    core.addColorStop(1, "rgba(20,22,28," + 0.35 * prism + ")");
+    g.fillStyle = core; cover();
+  }
+  const [cr, cg2, cb] = paletteAt(1 + t * 0.06), [ar, ag, ab] = paletteAt(3 + t * 0.06);
+  const top = y - r * 0.3, hz = g.createLinearGradient(0, top, 0, y + r);
+  hz.addColorStop(0, "rgba(40,42,50,0)"); hz.addColorStop(0.25, "rgba(40,42,50,0.35)");
+  hz.addColorStop(0.62, "rgba(" + cr + "," + cg2 + "," + cb + ",0.4)"); hz.addColorStop(1, "rgba(" + ar + "," + ag + "," + ab + ",0.5)");
+  g.fillStyle = hz; g.fillRect(x - r - m, top, (r + m) * 2, y + r + m - top);
+  const sa = -2.3 + 0.45 * Math.sin(t * 1.3) + hop * 0.6;
+  const sx = x + Math.cos(sa) * r * 0.55, sy = y + Math.sin(sa) * r * 0.55;
+  const sp = g.createRadialGradient(sx, sy, 0, sx, sy, r * 0.38);
+  sp.addColorStop(0, "rgba(255,255,255,0.95)"); sp.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = sp; g.fillRect(x - r, y - r, r * 2, r * 2);
+  g.restore();
+}
+
+// ---- The hero: a drop of liquid metal that behaves like liquid. Its edge is a ring of
+// springs, so a touch sends waves running round it that settle; it bulges toward the
+// pointer; a splash pulls droplets out of the side you touched, on a thin neck, and they
+// arc, fall back and merge with a ripple. Shaded like a mirror ball: bright sky above, a
+// dark horizon, the theme's colours bouncing up from below, one sharp highlight. While you
+// speak it trembles with your voice; while mello writes, waves chase round it. ----
+(function hero() {
+  const cv = $("hero"), g = cv.getContext("2d");
+  const N = 72, disp = new Float32Array(N), vel = new Float32Array(N);
+  const pointer = { x: 0, y: 0, over: false, near: false, enteredAt: -1e9 };
+  let last = 0, prev = 0, lx = 0, ly = 0, sats = [], splashedFor = -1e9, busy = 0, voice = 0;
+  let geo = { cx: 0, cy: 0, R: 1 };
+  cv.addEventListener("pointerenter", () => { pointer.over = true; });
+  cv.addEventListener("pointermove", (e) => {
+    const b = cv.getBoundingClientRect(); pointer.x = e.clientX - b.left; pointer.y = e.clientY - b.top;
+    const near = Math.hypot(pointer.x - b.width / 2, pointer.y - b.height / 2) < b.height * 0.32;
+    if (near && !pointer.near) pointer.enteredAt = performance.now();
+    pointer.near = near; cv.style.cursor = near ? "pointer" : "";
+  });
+  cv.addEventListener("pointerleave", () => { pointer.over = false; pointer.near = false; });
+  cv.addEventListener("click", () => { if (pointer.near) splash(pointerAngle(), 1); });
+  const pointerAngle = () => Math.atan2(pointer.y - geo.cy, pointer.x - geo.cx);
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  // A push on the edge at angle `at`: waves start there and run both ways round.
+  function poke(at, strength) {
+    for (let i = 0; i < N; i++) {
+      const d = wrap((i / N) * Math.PI * 2 - at);
+      vel[i] += strength * Math.exp(-(d * d) / 0.05);
+    }
+  }
+  // A splash toward `at`: the edge leaps there and droplets are pulled out of it.
+  function splash(at, power) {
+    if (reduce) return;
+    poke(at, 1.6 * power);
+    const n = 2 + Math.round(Math.random() * 2 * power);
+    for (let i = 0; i < n; i++) {
+      const a = at + (Math.random() - 0.5) * 0.9, speed = (0.75 + Math.random() * 0.55) * power;
+      sats.push({ a, x: Math.cos(a), y: Math.sin(a), vx: Math.cos(a) * speed, vy: Math.sin(a) * speed - 0.25,
+        r: 0.07 + Math.random() * 0.07, born: performance.now() + i * 35 });
+    }
+  }
+  window.heroSplash = () => splash(-Math.PI / 2 + (Math.random() - 0.5), 1.1);
+
+  // The edge's radius (in units of R) at angle `a`.
+  function edge(a) {
+    const f = ((a / (Math.PI * 2)) % 1 + 1) % 1 * N, i = Math.floor(f) % N, k = f - Math.floor(f);
+    return 1 + disp[i] * (1 - k) + disp[(i + 1) % N] * k;
+  }
+  // A point on the drop's outline: a little wider than tall, fuller at the bottom (it sits).
+  function at(a, R) {
+    const r = edge(a), s = Math.sin(a);
+    return [Math.cos(a) * r * R * 1.04, s * r * R * (s > 0 ? 0.93 : 0.99)];
+  }
+  function outline(R) {
+    g.beginPath();
+    const pts = [];
+    for (let i = 0; i < N; i++) pts.push(at((i / N) * Math.PI * 2, R));
+    for (let i = 0; i <= N; i++) {
+      const p = pts[i % N], q = pts[(i + 1) % N], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+      i ? g.quadraticCurveTo(p[0], p[1], mx, my) : g.moveTo(mx, my);
+    }
+    g.closePath();
+  }
+  // The mirror shading, inside whatever path is current (a drop or a droplet of radius R).
+  function shade(R, t, prism) {
+    const [ar, ag, ab] = paletteAt(2 + t * 0.08), [br, bg, bb] = paletteAt(4 + t * 0.08);
+    const box = () => g.fillRect(-R * 1.3, -R * 1.3, R * 2.6, R * 2.6);
+    // Sky: grey-blue overhead, brightest just above the horizon.
+    const sky = g.createLinearGradient(0, -R, 0, 0);
+    sky.addColorStop(0, "#aeb6c6"); sky.addColorStop(0.55, "#dfe3ec"); sky.addColorStop(1, "#f7f8fb");
+    g.fillStyle = sky; box();
+    // Ground: a sphere bends the horizon into an arc that falls away at the sides. The
+    // theme's colours are the ground, so they glow up from the bottom.
+    const gy = R * 1.35, grx = R * 2.5, gry = R * 1.4;
+    const ground = g.createLinearGradient(0, -R * 0.05, 0, R);
+    ground.addColorStop(0, "#23262d"); ground.addColorStop(0.18, "#3b3f49");
+    ground.addColorStop(0.6, "rgb(" + ar + "," + ag + "," + ab + ")"); ground.addColorStop(1, "rgb(" + br + "," + bg + "," + bb + ")");
+    g.fillStyle = "rgba(35,38,45,0.35)"; g.beginPath(); g.ellipse(0, gy, grx * 1.02, gry * 1.04, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = ground; g.beginPath(); g.ellipse(0, gy, grx, gry, 0, 0, Math.PI * 2); g.fill();
+    if (prism > 0.01) {
+      const cg = g.createConicGradient(t * 0.5, 0, 0);
+      PALETTE.forEach(([a, b, c], i) => cg.addColorStop(i / PALETTE.length, "rgb(" + a + "," + b + "," + c + ")"));
+      cg.addColorStop(1, "rgb(" + PALETTE[0] + ")");
+      g.globalCompositeOperation = "soft-light"; g.globalAlpha = 0.5 * prism;
+      g.fillStyle = cg; box();
+      g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
+    }
+    // Curvature: the surface turns away toward the edge, so it darkens there, and a thin
+    // rim catches the light behind it.
+    const ball = g.createRadialGradient(-R * 0.12, -R * 0.18, R * 0.1, 0, 0, R * 1.06);
+    ball.addColorStop(0, "rgba(255,255,255,0.12)"); ball.addColorStop(0.62, "rgba(16,18,26,0)");
+    ball.addColorStop(0.9, "rgba(16,18,26,0.5)"); ball.addColorStop(0.97, "rgba(16,18,26,0.35)"); ball.addColorStop(1, "rgba(255,255,255,0.35)");
+    g.fillStyle = ball; box();
+    // The sun: one sharp highlight up and to the left, and its faint twin low on the right.
+    g.save(); g.translate(-R * 0.34, -R * 0.52); g.rotate(-0.55); g.scale(1, 0.5);
+    const sun = g.createRadialGradient(0, 0, 0, 0, 0, R * 0.26);
+    sun.addColorStop(0, "rgba(255,255,255,1)"); sun.addColorStop(0.35, "rgba(255,255,255,0.85)"); sun.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = sun; g.beginPath(); g.arc(0, 0, R * 0.26, 0, Math.PI * 2); g.fill(); g.restore();
+    const twin = g.createRadialGradient(R * 0.42, R * 0.52, 0, R * 0.42, R * 0.52, R * 0.22);
+    twin.addColorStop(0, "rgba(255,255,255,0.45)"); twin.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = twin; g.fillRect(0, 0, R * 1.3, R * 1.3);
+  }
+  // A small drop at (x, y) of radius r, shaded the same way.
+  function droplet(x, y, r, t, prism) {
+    g.save(); g.translate(x, y);
+    g.beginPath(); g.ellipse(0, 0, r * 1.03, r * 0.97, 0, 0, Math.PI * 2); g.clip();
+    shade(r, t, prism);
+    g.restore();
+  }
+
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (document.hidden || !$("general").classList.contains("on") || now - last < 16) return;
+    const dt = Math.min(0.033, (now - (prev || now)) / 1000) || 0.016;
+    last = now; prev = now;
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;
+    const d = devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const t = reduce ? 0 : now / 1000;
+    busy += ((S.status === "working" ? 1 : 0) - busy) * 0.05;
+    voice += ((S.status === "listening" ? 1 : 0) - voice) * 0.12;
+    const R = h * 0.24, bob = reduce ? 0 : Math.sin(t * 1.1) * h * 0.03;
+    lx += ((pointer.over ? (pointer.x - w / 2) * 0.04 : 0) - lx) * 0.06;
+    ly += ((pointer.over ? (pointer.y - h / 2) * 0.04 : 0) - ly) * 0.06;
+    geo = { cx: w / 2 + lx, cy: h / 2 + ly - R * 0.1 + bob, R };
+    if (pointer.near && pointer.enteredAt !== splashedFor) { splashedFor = pointer.enteredAt; splash(pointerAngle(), 0.8); }
+
+    // The edge: each point springs back to its rest shape and pulls on its neighbours.
+    if (!reduce) {
+      const pa = pointerAngle(), pull = pointer.over ? Math.max(0, 1 - Math.hypot(pointer.x - geo.cx, pointer.y - geo.cy) / (R * 4)) : 0;
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2, dp = wrap(a - pa);
+        const rest = 0.012 * Math.sin(2 * a + t * 1.3) + 0.008 * Math.sin(3 * a - t * 0.9)
+          + 0.07 * pull * Math.pow(Math.max(0, Math.cos(dp)), 6)
+          + busy * 0.035 * Math.sin(4 * a - t * 7);
+        const acc = 140 * (rest - disp[i]) + 2600 * (disp[(i + N - 1) % N] + disp[(i + 1) % N] - 2 * disp[i]) / 36 - 5 * vel[i];
+        vel[i] += acc * dt;
+      }
+      for (let i = 0; i < N; i++) disp[i] += vel[i] * dt;
+      // Your voice: small quick pushes all round the edge.
+      if (voice > 0.05 && Math.random() < 0.5) poke(Math.random() * Math.PI * 2, (Math.random() - 0.3) * 0.5 * voice * (0.4 + (S.level || 0)));
+    }
+
+    // A soft halo in the theme's own colours, fading to nothing on every side.
+    const [hr, hg, hb] = paletteAt(t * 0.15), haloR = Math.min(R * (2.1 + 0.25 * voice + 0.3 * busy), h / 2 - Math.abs(bob) - 2);
+    const halo = g.createRadialGradient(geo.cx, geo.cy, R * 0.6, geo.cx, geo.cy, haloR);
+    halo.addColorStop(0, "rgba(" + hr + "," + hg + "," + hb + ",0.26)"); halo.addColorStop(1, "rgba(" + hr + "," + hg + "," + hb + ",0)");
+    g.fillStyle = halo; g.beginPath(); g.arc(geo.cx, geo.cy, haloR, 0, Math.PI * 2); g.fill();
+
+    const prism = 0.45 + busy * 0.35;
+    g.save(); g.translate(geo.cx, geo.cy);
+    // Droplets: thrown out, pulled down and back, merged with a ripple when they touch.
+    sats = sats.filter((s) => {
+      if (now < s.born) return true;
+      const age = (now - s.born) / 1000;
+      const dist = Math.hypot(s.x, s.y), ux = s.x / dist, uy = s.y / dist;
+      s.vy += 5.5 * dt;                                  // gravity (R per second²)
+      s.vx -= ux * 3.2 * dt * Math.min(1, age * 3);      // surface tension pulls it home
+      s.vy -= uy * 3.2 * dt * Math.min(1, age * 3);
+      s.vx *= 0.99; s.vy *= 0.99;
+      s.x += s.vx * dt; s.y += s.vy * dt;
+      const home = edge(Math.atan2(s.y, s.x));
+      if ((age > 0.15 && Math.hypot(s.x, s.y) < home + s.r * 0.2) || age > 2.2) {
+        poke(Math.atan2(s.y, s.x), -0.9 * s.r * 6);       // it lands: a ripple runs from there
+        return false;
+      }
+      return true;
+    });
+    // The neck: a droplet that has just left is still joined by a thread that thins and snaps.
+    for (const s of sats) {
+      if (now < s.born) continue;
+      const age = (now - s.born) / 1000, link = 1 - age / 0.22;
+      if (link <= 0) continue;
+      const ang = Math.atan2(s.y, s.x), [ex, ey] = at(ang, R);
+      const sx = s.x * R, sy = s.y * R, steps = 7;
+      for (let k = 1; k < steps; k++) {
+        const f = k / steps, waist = Math.sin(f * Math.PI);
+        const rr = R * s.r * (1 - waist * (0.55 + 0.4 * (1 - link))) * Math.max(0.25, link) + R * 0.02 * (1 - f);
+        droplet(ex + (sx - ex) * f, ey + (sy - ey) * f, Math.max(0.6, rr), t, prism);
+      }
+    }
+    // The drop itself.
+    g.save();
+    g.rotate(reduce ? 0 : 0.03 * Math.sin(t * 0.9));
+    outline(R); g.clip();
+    shade(R, t * (1 + busy * 2.5), prism);
+    // A sheen sweeping across every seven seconds.
+    if (!reduce) {
+      const k = ((t / 7) % 1) * 2.4 - 0.7;
+      const sw = g.createLinearGradient(-R + 2 * R * k, -R, -R + 2 * R * (k + 0.35), R);
+      sw.addColorStop(0, "rgba(255,255,255,0)"); sw.addColorStop(0.5, "rgba(255,255,255,0.32)"); sw.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = sw; g.fillRect(-R * 1.3, -R * 1.3, R * 2.6, R * 2.6);
+    }
+    g.restore();
+    for (const s of sats) if (now >= s.born) droplet(s.x * R, s.y * R, s.r * R, t, prism);
+    g.restore();
+  }
+  requestAnimationFrame(draw);
+})();
+
+// The wordmark's little drop, drawn once a second or so (it breathes in CSS).
+(function mark() {
+  const cv = $("mark"), g = cv.getContext("2d");
+  let last = 0;
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (document.hidden || now - last < 66) return;
+    last = now;
+    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 22, 22);
+    drawBead(g, 11, 11, 8.5, 0, now / 1000, 0, 0, 0.45);
+  }
+  requestAnimationFrame(draw);
+})();
+
+// ---- Talk ----
+const STATUS = { ready: "Ready", listening: "Listening…", working: "Writing it down…", paused: "Paused" };
+function showStatus(s) {
+  if (s === "listening" && S.status !== "listening" && window.heroSplash) window.heroSplash();
+  S.status = s;
+  document.body.dataset.status = s;
+  $("statustext").textContent = STATUS[s] || s;
+  $("paused").checked = s === "paused";
+}
+$("sounds").addEventListener("change", (e) => ask({ do: "sounds", on: e.target.checked }));
+$("pillwords").addEventListener("change", (e) => ask({ do: "pill_words", on: e.target.checked }));
+$("paused").addEventListener("change", (e) => ask({ do: "pause", on: e.target.checked }));
+
+// ---- History ----
+function when(iso) {
+  const t = new Date(iso), now = new Date(), mins = Math.round((now - t) / 60000);
+  if (isNaN(t)) return "";
+  if (mins < 1) return "just now";
+  if (mins < 60) return mins + " min ago";
+  const loc = i18n.lang === "en" ? [] : [i18n.lang], time = t.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" });
+  const days = Math.floor((new Date(now.toDateString()) - new Date(t.toDateString())) / 864e5);
+  if (days === 0) return "today " + time;
+  if (days === 1) return "yesterday " + time;
+  return t.toLocaleDateString(loc, { day: "numeric", month: "short" }) + " " + time;
+}
+function showHistory(freshId) {
+  const q = $("search").value.trim().toLowerCase(), list = $("history-list");
+  list.replaceChildren();
+  const rows = S.history.filter((h) => !q || h.text.toLowerCase().includes(q));
+  if (!rows.length) {
+    const li = el("li", "empty");
+    li.append(el("b", null, q ? "Nothing matches" : "Nothing yet"), q ? "Try another word." : "Hold " + HOTKEY + " and say something. It will show up here.");
+    list.append(li);
+    return;
+  }
+  for (const h of rows) {
+    const li = el("li", h.id === freshId ? "new" : "");
+    const bits = [when(h.at)];
+    if (h.app) bits.push(h.app);
+    if (h.secs) bits.push(h.secs.toFixed(1) + " s spoken");
+    const copy = el("button", "copy", "Copy");
+    copy.addEventListener("click", () => {
+      ask({ do: "copy", text: h.text });
+      copy.textContent = "Copied"; copy.classList.add("done");
+      setTimeout(() => { copy.textContent = "Copy"; copy.classList.remove("done"); }, 1400);
+    });
+    const acts = el("div", "acts");
+    if (h.audio) {
+      // Its sound, kept with it on this laptop: play it here, or save a copy to Downloads.
+      const play = el("button", "copy play", playing.id === h.id ? "Stop" : "Play");
+      play.dataset.id = h.id;
+      if (playing.id === h.id) play.classList.add("on");
+      play.addEventListener("click", () => (playing.id === h.id ? stopPlaying() : ask({ do: "play_recording", id: h.id })));
+      const save = el("button", "copy save", "Save");
+      save.dataset.id = h.id;
+      save.addEventListener("click", () => ask({ do: "save_recording", id: h.id }));
+      acts.append(play, save);
+    }
+    acts.append(copy);
+    const text = el("div", "text", h.text); text.dataset.raw = ""; // your words: never translated
+    li.append(text, acts, el("div", "meta", bits.join("  ·  ")));
+    list.append(li);
+  }
+}
+$("search").addEventListener("input", () => showHistory());
+// Playing a kept recording: one at a time; its button says Stop while it plays.
+const playing = { id: null, audio: null };
+function playIt(p) {
+  stopPlaying();
+  if (p.error) return;
+  playing.id = p.id; playing.audio = new Audio(p.data);
+  playing.audio.onended = stopPlaying;
+  playing.audio.play().catch(stopPlaying);
+  markPlaying();
+}
+function stopPlaying() {
+  if (playing.audio) { playing.audio.pause(); playing.audio = null; }
+  playing.id = null; markPlaying();
+}
+function markPlaying() {
+  document.querySelectorAll(".play").forEach((b) => {
+    const on = String(playing.id) === b.dataset.id;
+    b.textContent = on ? "Stop" : "Play"; b.classList.toggle("on", on);
+  });
+}
+setInterval(() => { if (!$("search").value) showHistory(); }, 60000);
+
+// ---- Words ----
+const current = () => JSON.stringify([S.words, S.fixes.filter(([a, b]) => a.trim() && b.trim())]);
+function markDirty() {
+  const dirty = current() !== S.saved;
+  $("save").disabled = !dirty;
+  $("savemsg").textContent = dirty ? "Not saved yet" : "";
+  const n = S.words.length + S.fixes.length;
+  document.querySelector('.qt-rail-item[data-id="words"] small').textContent = n || "";
+}
+function showWords() {
+  const chips = $("chips"), input = $("newword");
+  chips.querySelectorAll(".w").forEach((w) => w.remove());
+  S.words.forEach((w, i) => {
+    const chip = el("span", "w", w), x = el("button", null, "×");
+    x.setAttribute("aria-label", "Remove " + w);
+    x.addEventListener("click", () => { S.words.splice(i, 1); showWords(); markDirty(); });
+    chip.append(x);
+    chips.insertBefore(chip, input);
+  });
+  const list = $("fixlist");
+  list.replaceChildren();
+  S.fixes.forEach((pair, i) => {
+    const row = el("div", "fix"), a = el("input"), b = el("input"), x = el("button", "x", "×");
+    a.value = pair[0]; b.value = pair[1]; a.placeholder = "e.g. Aisha"; b.placeholder = "e.g. Ayesha";
+    a.addEventListener("input", () => { pair[0] = a.value; markDirty(); });
+    b.addEventListener("input", () => { pair[1] = b.value; markDirty(); });
+    x.setAttribute("aria-label", "Remove this fix");
+    x.addEventListener("click", () => { S.fixes.splice(i, 1); showWords(); markDirty(); });
+    row.append(a, el("span", "arrow", "→"), b, x);
+    list.append(row);
+  });
+}
+$("newword").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const w = e.target.value.trim().replace(/\s+/g, " ");
+  if (w && !S.words.some((x) => x.toLowerCase() === w.toLowerCase())) { S.words.push(w); showWords(); markDirty(); }
+  e.target.value = "";
+});
+$("chips").addEventListener("click", (e) => { if (e.target.id === "chips") $("newword").focus(); });
+$("addfix").addEventListener("click", () => { S.fixes.push(["", ""]); showWords(); $("fixlist").lastChild.querySelector("input").focus(); });
+$("save").addEventListener("click", () => ask({ do: "save_words", words: S.words, fixes: S.fixes.filter(([a, b]) => a.trim() && b.trim()) }));
+
+// ---- Voices and About ----
+function showModel(m, lang, installed) {
+  // No voice yet: just say so and point at the list below, instead of empty labels.
+  $("mfacts").hidden = $("minstalled").hidden = !m;
+  if (!m) {
+    $("mname").textContent = "No voice yet"; $("vname").textContent = "No voice yet"; $("statusmodel").textContent = "";
+    $("mblurb").textContent = "Pick one below. mello types once a voice is on this laptop.";
+    return;
+  }
+  $("mname").textContent = m.name; $("vname").textContent = m.name;
+  $("vdesc").textContent = lang.english + "  ·  " + (/graphics/.test(m.device) ? "runs on the graphics card" : "runs on the processor");
+  $("statusmodel").textContent = m.name;
+  // Separate pieces, so each is translated on its own.
+  $("mblurb").replaceChildren(m.blurb, ...(m.accuracy ? [" ", el("span", null, m.accuracy), "."] : []));
+  $("mlang").textContent = lang.english + (lang.native !== lang.english ? "  ·  " + lang.native : "");
+  $("mdevice").textContent = m.device;
+  $("mcredit").textContent = m.credit;
+  $("mlicence").textContent = m.licence;
+  $("msource").textContent = m.source.replace(/^https:\/\//, "");
+  $("msource").onclick = () => ask({ do: "open_link", url: m.source });
+  const list = $("installed");
+  list.replaceChildren();
+  for (const i of installed) {
+    const li = el("li");
+    li.append(el("span", null, i.name));
+    if (i.id === m.id) li.append(el("span", "tag", "in use"));
+    list.append(li);
+  }
+}
+// Change language or voice: the offered languages, each with its voices (the one that
+// suits this laptop first). Choosing one asks Rust to download (if needed), check and load
+// it; progress comes back as {voice: {stage, done, total, detail}}.
+const V = { busy: null };
+function showVoicePicker() {
+  if (!S.catalog) return;
+  const sel = $("vlang"), cur = sel.value || S.lang || "en";
+  sel.replaceChildren(...S.catalog.map((l) => { const o = el("option", null, l.english + (l.native !== l.english ? "  ·  " + l.native : "")); o.value = l.code; return o; }));
+  sel.value = S.catalog.some((l) => l.code === cur) ? cur : "en";
+  showLangName();
+  showVoiceList();
+}
+// The language picker's button shows the language; its list opens below with a search box.
+function showLangName() {
+  const l = S.catalog && S.catalog.find((x) => x.code === $("vlang").value);
+  $("vlangname").textContent = l ? T(l.english) + (l.native !== l.english ? "  ·  " + l.native : "") : "";
+}
+// ---- The app language: mello's own words (not the language you speak) ----
+function showAppLangs() {
+  for (const box of [$("applangs"), $("wapplangs")]) {
+    box.replaceChildren(...APP_LANGS.map(([code, name]) => {
+      const b = el("button", null, name); b.lang = code;
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(code === i18n.lang));
+      b.onclick = () => setAppLang(code);
+      return b;
+    }));
+  }
+  $("wapplangname").textContent = (APP_LANGS.find(([c]) => c === i18n.lang) || APP_LANGS[0])[1];
+}
+function setAppLang(code) {
+  i18n.use(code);
+  ask({ do: "app_language", code: i18n.lang });
+  showAppLangs(); showLangName(); showKeyLines();
+  $("wapplangs").hidden = true; $("wapplang").setAttribute("aria-expanded", "false");
+}
+$("wapplang").onclick = () => { const p = $("wapplangs"); p.hidden = !p.hidden; $("wapplang").setAttribute("aria-expanded", String(!p.hidden)); };
+document.addEventListener("mousedown", (e) => { if (!$("wapplangs").hidden && !e.target.closest(".w-applang")) $("wapplangs").hidden = true; });
+let lpActive = 0;
+function showLangList() {
+  const q = $("vlangq").value.trim().toLowerCase(), list = $("vlanglist");
+  const found = S.catalog.filter((l) => !q || l.english.toLowerCase().includes(q) || l.native.toLowerCase().includes(q) || l.code === q);
+  lpActive = Math.min(lpActive, Math.max(0, found.length - 1));
+  list.replaceChildren(...found.map((l, i) => {
+    const li = el("li"); li.setAttribute("role", "option"); li.dataset.code = l.code;
+    li.setAttribute("aria-selected", String(l.code === $("vlang").value));
+    if (i === lpActive) li.classList.add("active");
+    li.append(el("span", null, l.english), el("span", null, l.native === l.english ? "" : l.native));
+    li.onclick = () => pickLang(l.code);
+    return li;
+  }));
+  if (!found.length) list.append(el("li", "none", "No language matches"));
+  const a = list.querySelector(".active"); if (a) a.scrollIntoView({ block: "nearest" });
+}
+function openLangs(open) {
+  $("vlangpop").hidden = !open; $("vlangbtn").setAttribute("aria-expanded", String(open));
+  if (open) {
+    $("vlangq").value = "";
+    lpActive = Math.max(0, S.catalog.findIndex((l) => l.code === $("vlang").value));
+    showLangList(); $("vlangq").focus();
+  }
+}
+function pickLang(code) {
+  $("vlang").value = code; openLangs(false); showLangName(); showVoiceList(); $("vlangbtn").focus();
+}
+$("vlangbtn").onclick = () => openLangs($("vlangpop").hidden);
+$("vlangq").addEventListener("input", () => { lpActive = 0; showLangList(); });
+$("vlangq").addEventListener("keydown", (e) => {
+  const items = [...$("vlanglist").querySelectorAll("li[data-code]")];
+  if (e.key === "ArrowDown") { lpActive = Math.min(items.length - 1, lpActive + 1); showLangList(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { lpActive = Math.max(0, lpActive - 1); showLangList(); e.preventDefault(); }
+  else if (e.key === "Enter" && items[lpActive]) { pickLang(items[lpActive].dataset.code); e.preventDefault(); }
+  else if (e.key === "Escape") { openLangs(false); $("vlangbtn").focus(); e.preventDefault(); e.stopPropagation(); }
+});
+document.addEventListener("mousedown", (e) => { if (!$("vlangpop").hidden && !e.target.closest(".lpick")) openLangs(false); });
+function showVoiceList() {
+  const code = $("vlang").value, lang = S.catalog.find((l) => l.code === code), list = $("vlist");
+  list.replaceChildren();
+  for (const v of lang ? lang.voices : []) {
+    const li = el("li"), body = el("div", "vb"), name = el("span", null, v.name);
+    if (v.recommended) name.append(el("span", "tag", "Recommended"));
+    if (v.heavy) name.append(el("span", "tag", "slow here"));
+    body.append(name, el("small", null, v.blurb + "  ·  " + v.size + (v.installed ? ", downloaded" : "")));
+    if (v.accuracy) body.append(el("small", "vacc", v.accuracy));
+    const inUse = S.model && S.model.id === v.id && S.lang === code;
+    const b = el("button", "button" + (inUse ? " ghost" : ""), inUse ? "In use" : v.installed ? "Use" : "Download and use");
+    b.disabled = inUse || !!V.busy;
+    b.onclick = () => { V.busy = { code, id: v.id, name: v.name }; $("vmsg").textContent = "Setting up " + v.name + "…"; showVoiceList(); ask({ do: "use_voice", language: code, model: v.id }); };
+    if (V.busy && V.busy.id === v.id && V.busy.code === code) { const bar = el("div", "vbar"); bar.append(el("i")); bar.id = "vbar"; body.append(bar); }
+    li.append(body, b);
+    list.append(li);
+  }
+}
+$("vlang").addEventListener("change", showVoiceList);
+// Progress of a voice being set up, for the Voices page and the welcome alike.
+function onVoice(p) {
+  const mb = (n) => Math.round(n / 1e6) + " MB";
+  if (p.stage === "download") {
+    const k = p.done / Math.max(1, p.total);
+    if ($("vbar")) $("vbar").firstChild.style.width = Math.round(k * 100) + "%";
+    if (V.busy) $("vmsg").textContent = "Downloading " + V.busy.name + ": " + mb(p.done) + " of " + mb(p.total);
+  } else if (p.stage === "verify") {
+    if (V.busy) $("vmsg").textContent = "Making sure " + V.busy.name + " is the genuine file…";
+  } else if (p.stage === "load") {
+    if (V.busy) $("vmsg").textContent = "Setting up " + V.busy.name + " on this laptop…";
+  } else if (p.stage === "ready") {
+    if (V.busy) $("vmsg").textContent = V.busy.name + " is ready. mello uses it from now on.";
+    V.busy = null; W.downloading = false; $("wtrywait").hidden = true;
+  } else if (p.stage === "error") {
+    $("vmsg").textContent = "That didn't work: " + p.detail;
+    V.busy = null; W.downloading = false;
+  }
+  if (S.catalog) showVoiceList();
+  welcomeVoice(p);
+}
+
+function showCredits(credits) {
+  const list = $("credits");
+  list.replaceChildren();
+  for (const c of credits) {
+    const li = el("li"), name = el("button", "link", c.name);
+    name.onclick = () => ask({ do: "open_link", url: c.url });
+    li.append(name, el("span", "meta", c.what));
+    list.append(li);
+  }
+}
+$("folder").addEventListener("click", () => ask({ do: "open_folder" }));
+for (const card of document.querySelectorAll(".support .card[data-url]")) card.onclick = () => ask({ do: "open_link", url: card.dataset.url });
+// The coffee link, once there is one, comes from Rust (DONATE_URL in main.rs).
+function showDonate(url) {
+  const b = $("donate");
+  if (!url) return;
+  b.disabled = false; $("donatelabel").textContent = "Donate \u2197";
+  b.onclick = () => ask({ do: "open_link", url });
+}
+
+
+// ---- First start ----
+// Shown on mello's first start (Rust sends {"welcome": {...}}), or as a preview with
+// #welcome in the address. Each step waits for the person; nothing is chosen for them.
+const SAMPLE_WELCOME = {
+  laptop: "This laptop: Intel Core i7, 6 cores, 16 GB. Voices run on its processor.",
+  languages: [["en","English","English"],["ar","Arabic","العربية"],["bg","Bulgarian","Български"],["yue","Cantonese","粵語"],["zh","Chinese (Mandarin)","中文"],["hr","Croatian","Hrvatski"],["cs","Czech","Čeština"],["da","Danish","Dansk"],["nl","Dutch","Nederlands"],["et","Estonian","Eesti"],["fi","Finnish","Suomi"],["fr","French","Français"],["de","German","Deutsch"],["el","Greek","Ελληνικά"],["gu","Gujarati","ગુજરાતી"],["hi","Hindi","हिन्दी"],["hu","Hungarian","Magyar"],["id","Indonesian","Bahasa Indonesia"],["it","Italian","Italiano"],["ja","Japanese","日本語"],["ko","Korean","한국어"],["pl","Polish","Polski"],["pt","Portuguese","Português"],["ru","Russian","Русский"],["sk","Slovak","Slovenčina"],["sl","Slovenian","Slovenščina"],["es","Spanish","Español"],["te","Telugu","తెలుగు"],["th","Thai","ไทย"],["tr","Turkish","Türkçe"],["uk","Ukrainian","Українська"],["ur","Urdu","اردو"]],
+  voices: { en: [
+    { id: "parakeet", name: "Parakeet (English)", blurb: "Fast and accurate. The best choice for English on this laptop.", size: "661 MB", tag: "Recommended" },
+    { id: "whisper-small", name: "Whisper small (English)", blurb: "Careful with accents, but slower: about 6 seconds a sentence here.", size: "488 MB" },
+    { id: "whisper-base", name: "Whisper base (English)", blurb: "The smallest download. Quick, a little less accurate.", size: "148 MB" },
+  ] },
+};
+// The welcome's data from what Rust sends on a first start.
+function welcomeData(msg) {
+  return {
+    laptop: "This laptop: " + msg.laptop + ".",
+    languages: msg.catalog.map((l) => [l.code, l.english, l.native]),
+    voices: Object.fromEntries(msg.catalog.map((l) => [l.code, l.voices.map((v) => ({
+      id: v.id, name: v.name, blurb: v.blurb + (v.heavy ? " Slow on this laptop." : ""), size: v.size, accuracy: v.accuracy,
+      tag: v.recommended ? "Recommended" : v.installed ? "Downloaded" : "" }))])),
+  };
+}
+// The voices for the language picked in the welcome (the preview only has English's).
+const welcomeVoices = () => W.data.voices[W.lang] || (W.preview ? W.data.voices.en : []) || [];
+const W = { steps: ["hello", "language", "voice", "download", "try", "done"], at: 0, lang: "en", voice: null, data: null, preview: false };
+function startWelcome(data, preview) {
+  W.data = data; W.preview = preview; W.at = 0; W.voice = null;
+  $("wdots").replaceChildren(...W.steps.map(() => el("li")));
+  $("wlaptop").textContent = data.laptop;
+  showLangs("");
+  showVoices();
+  document.body.classList.add("welcoming");
+  $("welcome").hidden = false;
+  showStep();
+  if (!W.drawing) { W.drawing = true; requestAnimationFrame(drawWelcome); }
+}
+function showStep() {
+  const name = W.steps[W.at];
+  document.querySelectorAll(".w-step").forEach((s) => s.classList.toggle("on", s.dataset.step === name));
+  [...$("wdots").children].forEach((d, i) => { d.className = i === W.at ? "on" : i < W.at ? "done" : ""; });
+  if (name === "voice") {
+    const vs = welcomeVoices();
+    if (!vs.some((v) => v.id === W.voice)) W.voice = vs[0] && vs[0].id;
+    showVoices();
+  }
+  if (name === "download") runDownload();
+  $("wskip").hidden = name === "done";
+  if (name === "try") $("wtrywait").hidden = !W.downloading;
+  if (name === "language") setTimeout(() => $("wsearch").focus(), 50);
+  if (name === "try") setTimeout(() => $("wpad").focus(), 50);
+}
+function showLangs(q) {
+  const list = $("wlangs"); q = q.trim().toLowerCase();
+  list.replaceChildren();
+  for (const [code, english, native] of W.data.languages) {
+    if (q && !english.toLowerCase().includes(q) && !native.toLowerCase().includes(q)) continue;
+    const li = el("li"); li.setAttribute("role", "option"); li.setAttribute("aria-selected", String(code === W.lang));
+    li.append(el("span", null, english), el("span", null, native === english ? "" : native));
+    li.onclick = () => { W.lang = code; showLangs($("wsearch").value); };
+    li.ondblclick = () => { W.lang = code; W.at++; showStep(); };
+    list.append(li);
+  }
+}
+function showVoices() {
+  const box = $("wvoices"); box.replaceChildren();
+  for (const v of welcomeVoices()) {
+    const b = el("button", "w-voice"); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(v.id === W.voice));
+    const name = el("b", null, v.name); if (v.tag) name.append(el("span", "w-tag", v.tag));
+    b.append(name, el("span", "w-size", v.size), el("span", "w-blurb", v.blurb));
+    if (v.accuracy) b.append(el("span", "w-acc", v.accuracy));
+    b.onclick = () => { W.voice = v.id; showVoices(); };
+    box.append(b);
+  }
+}
+let wProgress = 0;
+function runDownload() {
+  // The preview fakes the download; on a real first start Rust sends the progress.
+  const vs = welcomeVoices(), checks = [...$("wchecks").children], v = vs.find((x) => x.id === W.voice) || vs[0];
+  if (!v) return;
+  W.voice = v.id; W.voiceName = v.name;
+  if (W.readyFor === W.lang + "/" + v.id) { checks.forEach((c) => (c.className = "done")); wProgress = 1; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet."; $("wdlgo").disabled = false; return; }
+  const total = parseFloat(v.size) || 600;
+  const key = W.lang + "/" + v.id;
+  if (W.downloading === key) return; // already on its way: just show its progress
+  checks.forEach((c) => { c.className = ""; c.querySelector(".st").textContent = ""; }); checks[0].className = "doing";
+  $("wdlgo").disabled = false; $("wdlgo").textContent = "Continue while it downloads"; W.failed = false;
+  $("wdlhead").textContent = "Getting your voice"; $("wdlline").textContent = v.name + ": starting…"; wProgress = 0;
+  if (!W.preview) {
+    // The Voices page follows it too, so it can keep going after the welcome is closed.
+    W.downloading = key; V.busy = { code: W.lang, id: v.id, name: v.name };
+    ask({ do: "use_voice", language: W.lang, model: v.id });
+    return;
+  }
+  const t0 = performance.now();
+  const tick = (now) => {
+    if (W.steps[W.at] !== "download") return;
+    wProgress = Math.min(1, (now - t0) / 5000);
+    $("wdlline").textContent = v.name + ": " + Math.round(total * wProgress) + " of " + v.size;
+    if (wProgress < 1) return requestAnimationFrame(tick);
+    checks[0].className = "done"; checks[1].className = "doing"; $("wdlline").textContent = "Making sure the file is exactly what its maker published.";
+    setTimeout(() => { checks[1].className = "done"; checks[2].className = "doing"; $("wdlline").textContent = "Trying it on the processor and the graphics card."; }, 1100);
+    setTimeout(() => { checks[2].className = "done"; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet."; $("wdlgo").disabled = false; }, 2400);
+  };
+  requestAnimationFrame(tick);
+}
+// Real progress from Rust during the welcome's download step: each step lights up only
+// when mello is really doing it, with what it has done so far on the right.
+function welcomeVoice(p) {
+  if ($("welcome").hidden || W.preview) return;
+  const checks = [...$("wchecks").children], mb = (n) => Math.round(n / 1e6) + " MB";
+  const set = (i, state, status) => { checks[i].className = state; checks[i].querySelector(".st").textContent = status; };
+  if (p.stage === "download") {
+    wProgress = p.done / Math.max(1, p.total);
+    if (p.detail === "already") set(0, "done", "already here");
+    else set(0, p.done >= p.total ? "done" : "doing", p.done >= p.total ? mb(p.total) : mb(p.done) + " of " + mb(p.total));
+    $("wdlline").textContent = W.voiceName + (p.detail === "already" ? " is already on this laptop." : ": downloading.");
+  } else if (p.stage === "verify") {
+    wProgress = 1;
+    if (checks[0].className !== "done") set(0, "done", "done");
+    set(1, p.done >= p.total ? "done" : "doing", p.done >= p.total ? "genuine" : Math.round(100 * p.done / Math.max(1, p.total)) + "%");
+    $("wdlline").textContent = "Comparing every file with the one its maker published.";
+  } else if (p.stage === "load") {
+    set(1, "done", "genuine"); set(2, "doing", "loading");
+    $("wdlline").textContent = "Loading it, and checking whether the processor or the graphics card runs it faster.";
+  } else if (p.stage === "ready") {
+    wProgress = 1; checks.forEach((c) => { if (c.className !== "done") set([...checks].indexOf(c), "done", "done"); });
+    checks[2].querySelector(".st").textContent = "ready";
+    W.readyFor = W.lang + "/" + W.voice; W.downloading = false;
+    $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet.";
+    $("wdlgo").disabled = false; $("wdlgo").textContent = "Continue";
+  } else if (p.stage === "error") {
+    W.downloading = false;
+    $("wdlhead").textContent = "That didn't work"; $("wdlline").textContent = p.detail + " Check your internet connection and try again.";
+    W.failed = true; $("wdlgo").textContent = "Try again"; $("wdlgo").disabled = false;
+  }
+}
+// The microphone test in "Try it": the bar follows your voice ({mic} while you speak), and
+// after you let go mello says how the level was ({heard}).
+const MIC_SAYS = {
+  very_quiet: "Your microphone is very quiet. mello turns it up, but for clearer words move closer or raise its level in Windows.",
+  quiet: "Your microphone is a little quiet. That's fine up close; to speak from further away, turn it up in Windows.",
+  good: "Your microphone sounds good.",
+  too_loud: "Your microphone is too loud, so your voice gets distorted. Turn it down a little in Windows.",
+};
+let micShown = 0;
+function showMic(level) {
+  micShown = Math.max(level, micShown * 0.85);
+  $("wmeter").firstChild.style.width = Math.round(Math.min(1, micShown) * 100) + "%";
+}
+function showHeard(h) {
+  if (!MIC_SAYS[h.verdict]) return;
+  micShown = 0; $("wmeter").firstChild.style.width = "0";
+  $("wheard").hidden = false; $("wheard").className = "w-heard " + h.verdict;
+  $("wheardtext").textContent = MIC_SAYS[h.verdict];
+  $("wsound").hidden = h.verdict === "good";
+  const quiet = h.verdict === "quiet" || h.verdict === "very_quiet";
+  $("wup").hidden = !(quiet && MIC.level != null && MIC.level < 0.995);
+}
+$("wup").onclick = () => {
+  ask({ do: "turn_mic_up" });
+  $("wup").hidden = true;
+  $("wheardtext").textContent = "Turned up. Try it again.";
+};
+// The talk key. Every "Right Ctrl" on the page (class "hk") follows the key you chose.
+let HOTKEY = "Right Ctrl", hkTimer = null;
+// Sentences with the talk key in the middle are translated whole, then the key is put
+// where that language puts it ({0}), so word order is right in every language.
+function showKeyLines() {
+  document.querySelectorAll("[data-key-line]").forEach((p) => {
+    p.dataset.raw = "";
+    const [before, after = ""] = T(p.dataset.keyLine).split("{0}");
+    const key = el(p.hasAttribute("data-key-plain") ? "span" : "kbd", "hk", HOTKEY);
+    p.replaceChildren(before, key, after);
+  });
+}
+function showHotkey(h) {
+  if (typeof h === "string") h = { name: h, default: h === "Right Ctrl" };
+  clearTimeout(hkTimer);
+  HOTKEY = h.name;
+  showKeyLines();
+  document.querySelectorAll(".hk").forEach((k) => { k.textContent = h.name; k.classList.remove("waiting"); });
+  $("hkchange").textContent = "Change"; $("hkchange").disabled = false;
+  $("hkdefault").hidden = h.default;
+  const note = h.problem || h.note || "";
+  $("hknote").textContent = note; $("hknote").hidden = !note;
+}
+// Picking a new talk key: this page catches the key you press and shows it at once; Rust
+// stands aside meanwhile (no dictation starts) and saves what the page sends.
+let picking = false, KEYS = {};
+function stopPicking(vk) {
+  picking = false; clearTimeout(hkTimer);
+  ask({ do: "set_key", vk });
+}
+$("hkchange").onclick = () => {
+  ask({ do: "pick_key" });
+  picking = true;
+  $("hotkey1").textContent = "Press a key…"; $("hotkey1").classList.add("waiting");
+  $("hkchange").textContent = "Waiting"; $("hkchange").disabled = true;
+  $("hknote").textContent = "Press the key you want to hold while you talk. Esc keeps " + HOTKEY + ".";
+  $("hknote").hidden = false;
+  // After 10 s without a key, keep the one you had (Rust gives up then too).
+  hkTimer = setTimeout(() => { stopPicking(27); showHotkey({ name: HOTKEY, default: $("hkdefault").hidden }); }, 10000);
+};
+// Windows' number for the key, as mello's keyboard hook sees it: keyCode is that number,
+// but says only "Ctrl", "Shift" or "Alt", so the side comes from e.code.
+function vkOf(e) {
+  const side = { ControlLeft: 0xA2, ControlRight: 0xA3, ShiftLeft: 0xA0, ShiftRight: 0xA1, AltLeft: 0xA4, AltRight: 0xA5 };
+  if (side[e.code]) return side[e.code];
+  // No code (some tools and remote desktops): the key's position says the side.
+  const pair = { 16: [0xA0, 0xA1], 17: [0xA2, 0xA3], 18: [0xA4, 0xA5] }[e.keyCode];
+  return pair ? pair[e.location === 2 ? 1 : 0] : e.keyCode;
+}
+window.addEventListener("keydown", (e) => {
+  if (!picking) return;
+  e.preventDefault(); e.stopPropagation();
+  const vk = vkOf(e), k = KEYS[vk];
+  if (!k) return; // a key mello can't use (no name): keep waiting
+  stopPicking(vk);
+  if (vk === 27 || k.problem) {
+    showHotkey({ name: HOTKEY, default: $("hkdefault").hidden, problem: vk === 27 ? null : k.problem });
+  } else {
+    showHotkey({ name: k.name, note: k.note, default: vk === 0xA3 });
+  }
+}, true);
+$("hkdefault").onclick = () => ask({ do: "default_key" });
+// How you talk: hold, tap, or press to start and stop.
+const TALK_HOW = {
+  either: "Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.",
+  hold: "Hold it while you speak and let go when you're done. Your words are typed where your cursor is.",
+  toggle: "Press it once to start, speak, and press it again to stop. Your words are typed where your cursor is.",
+};
+function showTalkMode(mode) {
+  if (!TALK_HOW[mode]) mode = "either";
+  S.talkMode = mode;
+  document.querySelectorAll("#talkmode button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === mode)));
+  $("talkhow").textContent = TALK_HOW[mode];
+}
+document.querySelectorAll("#talkmode button").forEach((b) => (b.onclick = () => { showTalkMode(b.dataset.id); ask({ do: "talk_mode", mode: b.dataset.id }); }));
+// Microphone settings. MIC is the last state mello sent: the list, the one chosen, its level.
+let MIC = { list: [] };
+function showMics(m) {
+  MIC = m;
+  const pick = $("micpick");
+  if (document.activeElement !== pick) {
+    pick.innerHTML = "";
+    const add = (value, label) => { const o = document.createElement("option"); o.value = value; o.textContent = label; pick.append(o); };
+    add("", "Windows' default" + (m.default ? " (" + m.default + ")" : ""));
+    for (const name of m.list || []) add(name, name);
+    if (m.chosen && !(m.list || []).includes(m.chosen)) add(m.chosen, m.chosen + " (not connected)");
+    pick.value = m.chosen || "";
+  }
+  const lvl = $("miclevel");
+  lvl.disabled = m.level == null;
+  if (m.level != null && document.activeElement !== lvl) lvl.value = Math.round(m.level * 100);
+  $("miclevelpct").textContent = m.level == null ? "" : Math.round((document.activeElement === lvl ? lvl.value / 100 : m.level) * 100) + "%";
+}
+$("micpick").addEventListener("change", (e) => ask({ do: "set_microphone", name: e.target.value || null }));
+$("miclevel").addEventListener("input", (e) => { $("miclevelpct").textContent = e.target.value + "%"; });
+$("miclevel").addEventListener("change", (e) => ask({ do: "set_mic_level", level: e.target.value / 100 }));
+$("mictipup").onclick = () => ask({ do: "turn_mic_up" });
+$("mictipno").onclick = () => { $("mictip").hidden = true; ask({ do: "dismiss_quiet_tip" }); };
+$("wsound").onclick = () => ask({ do: "open_sound_settings" });
+function demoTry() {
+  // Shows what happens: the key goes down, the pill listens, the words appear.
+  const key = $("wkey"), pill = $("wpill"), pad = $("wpad"), words = "Hi! This is my first note with mello, typed just by talking.";
+  pad.textContent = ""; key.classList.add("down"); pill.classList.add("on");
+  const wobble = setInterval(() => showMic(0.25 + Math.random() * 0.45), 50);
+  setTimeout(() => {
+    clearInterval(wobble); showMic(0);
+    key.classList.remove("down"); pill.classList.remove("on");
+    if (W.preview) showHeard({ verdict: "quiet" });
+    let i = 0; const type = () => { pad.textContent = words.slice(0, ++i); if (i < words.length) setTimeout(type, 18); };
+    setTimeout(type, 350);
+  }, 2200);
+}
+function drawWelcome(now) {
+  if ($("welcome").hidden) { W.drawing = false; return; }
+  requestAnimationFrame(drawWelcome);
+  const t = reduce ? 0 : now / 1000;
+  for (const [id, scale] of [["wdrop", 0.3], ["wfill", 0.36]]) {
+    const cv = $(id), w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) continue;
+    const d = devicePixelRatio || 1, g = cv.getContext("2d");
+    if (cv.width !== Math.round(w * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+    const R = h * scale, cx = w / 2, cy = h / 2 + Math.sin(t * 1.1) * h * 0.03;
+    const [hr, hg, hb] = paletteAt(t * 0.15), halo = g.createRadialGradient(cx, cy, R * 0.6, cx, cy, Math.min(R * 2.1, h / 2 - 4));
+    halo.addColorStop(0, "rgba(" + hr + "," + hg + "," + hb + ",0.3)"); halo.addColorStop(1, "rgba(" + hr + "," + hg + "," + hb + ",0)");
+    g.fillStyle = halo; g.fillRect(0, 0, w, h);
+    if (id === "wfill") {
+      // The drop fills as the download comes in.
+      g.save(); g.beginPath(); g.rect(0, cy + R - 2 * R * wProgress, w, h); g.clip();
+      drawBead(g, cx, cy, R, 0.15, t * 1.6, 0, 0, 0.9); g.restore();
+      g.save(); g.globalAlpha = 0.25; drawBead(g, cx, cy, R, 0, t, 0, 0, 0.2); g.restore();
+    } else drawBead(g, cx, cy, R, 0, t, 0, 0, 0.6);
+  }
+  for (const [id, r] of [["wmark", 8.5], ["wtray", 7]]) {
+    const cv = $(id), g = cv.getContext("2d"), half = cv.width / 2;
+    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, half, half);
+    drawBead(g, half / 2, half / 2, r, 0, t, 0, 0, 0.5);
+  }
+}
+document.querySelectorAll("#welcome [data-next]").forEach((b) => (b.onclick = () => { W.at = Math.min(W.steps.length - 1, W.at + 1); showStep(); }));
+document.querySelectorAll("#welcome [data-back]").forEach((b) => (b.onclick = () => { W.at = Math.max(0, W.at - 1); showStep(); }));
+$("wsearch").addEventListener("input", (e) => showLangs(e.target.value));
+$("wdlgo").onclick = () => { if (W.failed) runDownload(); else { W.at++; showStep(); } };
+$("wdemo").onclick = demoTry;
+// Skip really skips: nothing is downloaded that you didn't choose. Without a voice yet,
+// mello opens on Voices so you can pick one; a download already started keeps going there.
+$("wskip").onclick = () => finishWelcome();
+$("wlater").onclick = () => finishWelcome();
+$("wfinish").onclick = () => finishWelcome();
+function finishWelcome() {
+  $("welcome").hidden = true; document.body.classList.remove("welcoming");
+  if (!W.preview) ask({ do: "welcome_done" });
+  const hasVoice = !!(S.model || W.readyFor || W.downloading);
+  if (!hasVoice || W.downloading) {
+    // Voices opens on the language picked in the welcome, not on mello's default.
+    if (S.catalog && S.catalog.some((l) => l.code === W.lang)) { $("vlang").value = W.lang; showLangName(); showVoiceList(); }
+    go("models");
+  }
+}
+// Start in the app language mello chose (Windows' language, or the one you picked).
+i18n.use("START_APP_LANGUAGE"); showAppLangs(); showKeyLines();
+if (location.hash === "#welcome") startWelcome(SAMPLE_WELCOME, true);
+
+// ---- Answers from Rust ----
+window.app = {
+  receive(msg) {
+    if (msg.version) {
+      $("statusversion").textContent = "v" + msg.version;
+      $("aboutversion").textContent = msg.version + "  ·  offline voice typing for Windows";
+    }
+    if (msg.motion && msg.motion !== FX.choice) FX.choice = msg.motion;
+    if (msg.theme) applyTheme(msg.theme, false);
+    if (msg.motion) document.querySelectorAll("#motion button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === FX.choice)));
+    if (msg.app_language && msg.app_language !== i18n.lang) { i18n.use(msg.app_language); showAppLangs(); showLangName(); }
+    if (msg.keys) KEYS = Object.fromEntries(msg.keys.map((k) => [k.vk, k]));
+    if (msg.hotkey && !picking) showHotkey(msg.hotkey);
+    if (msg.talk_mode) showTalkMode(msg.talk_mode);
+    if (msg.status) showStatus(msg.status);
+    if (msg.sounds != null) $("sounds").checked = msg.sounds;
+    if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
+    if (msg.mics) showMics(msg.mics);
+    if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;
+    if (msg.count != null) $("count").textContent = "Your last 7 dictations, only on this laptop.";
+    if (msg.play) playIt(msg.play);
+    if (msg.saved_recording) {
+      const b = document.querySelector('.save[data-id="' + msg.saved_recording.id + '"]');
+      if (b) { b.textContent = msg.saved_recording.ok ? "Saved to Downloads" : "Couldn't save"; b.classList.add("done"); setTimeout(() => { b.textContent = "Save"; b.classList.remove("done"); }, 2200); }
+    }
+    if (msg.history) {
+      const fresh = !S.first && msg.history[0] && (!S.history[0] || msg.history[0].id !== S.history[0].id) ? msg.history[0].id : null;
+      S.history = msg.history; showHistory(fresh);
+    }
+    if (msg.words) {
+      S.words = msg.words.plain.slice(); S.fixes = msg.words.fixes.map((f) => f.slice());
+      S.saved = current(); $("wordsoff").hidden = msg.words.on; showWords(); markDirty();
+      // While the word list is parked its page is left out of the menu: nothing on it works yet.
+      document.querySelector('.qt-rail-item[data-id="words"]').parentElement.hidden = !msg.words.on;
+      numberRail();
+    }
+    if (msg.saved) { S.saved = current(); markDirty(); $("savemsg").textContent = "Saved"; }
+    if (msg.error) $("savemsg").textContent = msg.error;
+    if ("model" in msg) { S.model = msg.model; if (msg.language) S.lang = msg.language.code; showModel(msg.model, msg.language, msg.installed || []); }
+    if (msg.catalog) { S.catalog = msg.catalog; $("vlang").value = $("vlang").value || (S.model ? S.lang : W.lang) || "en"; showVoicePicker(); }
+    if (msg.welcome && msg.catalog && !W.started) { W.started = true; startWelcome(welcomeData(msg), false); }
+    if (msg.voice) onVoice(msg.voice);
+    if (msg.mic != null) showMic(msg.mic);
+    if (msg.heard) showHeard(msg.heard);
+    if (msg.credits) showCredits(msg.credits);
+    if ("donate" in msg) showDonate(msg.donate);
+    S.first = false;
+  },
+};
+applyTheme("prism", false);
+go("general");
+showHistory();
+ask({ do: "ready" });
+</script>
+</body>
+</html>

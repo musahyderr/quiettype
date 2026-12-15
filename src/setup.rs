@@ -9,9 +9,6 @@ use crate::catalog::{self, ModelInfo};
 use crate::db::repo::{self, Connection};
 use crate::download;
 
-/// Languages mello can offer right now: (code, name).
-pub const LANGUAGES: &[(&str, &str)] = &[("en", "English")];
-
 /// Turns what you typed into a list position. Empty (just Enter) means the first, recommended one.
 pub fn parse_choice(input: &str, count: usize) -> Option<usize> {
     let t = input.trim();
@@ -24,7 +21,18 @@ pub fn parse_choice(input: &str, count: usize) -> Option<usize> {
 
 /// The models to offer for a language: only ones this version can actually run.
 pub fn offered(lang: &str) -> Vec<&'static ModelInfo> {
-    catalog::for_language(lang).into_iter().filter(|m| crate::stt::can_run(m.family)).collect()
+    catalog::offered_for(lang).into_iter().filter(|m| crate::stt::can_run(m.family)).collect()
+}
+
+/// The models offered for `lang`, with the one that suits this laptop's power first.
+pub fn options_for_laptop(lang: &str, power: crate::hardware::Power) -> Vec<&'static ModelInfo> {
+    let mut options = offered(lang);
+    let best = catalog::recommended_for(lang, power);
+    if let Some(i) = best.and_then(|b| options.iter().position(|m| m.id == b.id)) {
+        let m = options.remove(i);
+        options.insert(0, m);
+    }
+    options
 }
 
 /// True if every file is already in place at the right size (a quick look; the full
@@ -67,6 +75,101 @@ pub fn fetch(info: &ModelInfo, conn: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The settings key remembering which device suits a model on this laptop.
+pub fn device_key(model_id: &str) -> String {
+    format!("device:{model_id}")
+}
+
+/// A real spoken sentence (8.8 s, from FLEURS, CC BY 4.0: see `assets/CREDITS.md`), for timing.
+/// Real speech matters: a synthetic tone makes Whisper invent long text, and the timing then
+/// says more about that than about the device.
+pub fn timing_clip() -> Vec<f32> {
+    const PCM: &[u8] = include_bytes!("../assets/timing-speech.pcm");
+    PCM.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect()
+}
+
+/// Milliseconds for one transcription, after one warm-up run (the graphics card prepares its
+/// programs on first use, which would make it look slower than it is).
+fn time_it(engine: &mut dyn crate::stt::Transcriber, clip: &[f32]) -> anyhow::Result<u128> {
+    engine.transcribe(clip)?;
+    let t = std::time::Instant::now();
+    engine.transcribe(clip)?;
+    Ok(t.elapsed().as_millis())
+}
+
+/// Loads the model on whichever is faster on this laptop: graphics card or processor.
+/// The first time, both are timed and the answer is saved (per model); afterwards it's just
+/// loaded. `MELLO_DEVICE=cpu|gpu` overrides. Parakeet and builds without `gpu` use the CPU.
+pub fn load_fastest(
+    info: &'static ModelInfo,
+    dir: &std::path::Path,
+    language: &str,
+    conn: &Connection,
+) -> anyhow::Result<(Box<dyn crate::stt::Transcriber>, crate::stt::Device)> {
+    crate::stt::verify_files(info, dir, &mut |_, _| {})?;
+    load_fastest_timed(info, dir, language, conn, &timing_clip())
+}
+
+/// `load_fastest` for files the caller has just checked with `stt::verify_files`.
+pub fn load_fastest_checked(
+    info: &'static ModelInfo,
+    dir: &std::path::Path,
+    language: &str,
+    conn: &Connection,
+) -> anyhow::Result<(Box<dyn crate::stt::Transcriber>, crate::stt::Device)> {
+    load_fastest_timed(info, dir, language, conn, &timing_clip())
+}
+
+/// `load_fastest`, timing with a given 16 kHz clip. The files must already be checked:
+/// they are read once, not once per try (CPU, then graphics card).
+pub fn load_fastest_timed(
+    info: &'static ModelInfo,
+    dir: &std::path::Path,
+    language: &str,
+    conn: &Connection,
+    clip: &[f32],
+) -> anyhow::Result<(Box<dyn crate::stt::Transcriber>, crate::stt::Device)> {
+    use crate::stt::{Device, can_use_gpu, device_override, faster, load_checked_on as load_engine_on};
+    if let Some(device) = device_override() {
+        return Ok((load_engine_on(info, dir, language, device)?, device));
+    }
+    if !can_use_gpu(info) {
+        return Ok((load_engine_on(info, dir, language, Device::Cpu)?, Device::Cpu));
+    }
+    let key = device_key(info.id);
+    if let Some(device) = repo::get_setting(conn, &key)?.and_then(|v| v.as_str().and_then(Device::parse)) {
+        return Ok((load_engine_on(info, dir, language, device)?, device));
+    }
+
+    println!("Checking once whether the graphics card is faster than the processor for this model...");
+    let cpu_ms = {
+        let mut cpu = load_engine_on(info, dir, language, Device::Cpu)?;
+        time_it(cpu.as_mut(), clip)?
+    }; // the CPU copy is freed here, before the graphics-card copy loads
+    let gpu = load_engine_on(info, dir, language, Device::Gpu).and_then(|mut e| {
+        let ms = time_it(e.as_mut(), clip)?;
+        Ok((e, ms))
+    });
+    let (engine, device) = match gpu {
+        Ok((engine, gpu_ms)) => {
+            let device = faster(gpu_ms, cpu_ms);
+            println!("  graphics card {gpu_ms} ms, processor {cpu_ms} ms: using the {}.", if device == Device::Gpu { "graphics card" } else { "processor" });
+            if device == Device::Gpu {
+                (engine, device)
+            } else {
+                drop(engine);
+                (load_engine_on(info, dir, language, Device::Cpu)?, device)
+            }
+        }
+        Err(e) => {
+            println!("  The graphics card couldn't run it ({e:#}); using the processor.");
+            (load_engine_on(info, dir, language, Device::Cpu)?, Device::Cpu)
+        }
+    };
+    repo::set_setting(conn, &key, &json!(device.as_str()))?;
+    Ok((engine, device))
+}
+
 /// Loads a model; if that fails (a file missing or damaged on disk), repairs it once and
 /// tries again. Without this, a damaged file would stop mello on every start.
 pub fn load_with_repair<T>(
@@ -83,44 +186,93 @@ pub fn load_with_repair<T>(
     }
 }
 
+/// The saved model, but only if it's installed and can transcribe `lang`. After switching
+/// language, the old model may not speak the new one, so it must not be reused.
+pub fn saved_model_if_it_serves(lang: &str, saved_id: Option<&str>, installed_ids: &[String]) -> Option<&'static ModelInfo> {
+    let id = saved_id?;
+    if !installed_ids.iter().any(|i| i == id) {
+        return None;
+    }
+    catalog::find(id).filter(|m| m.serves(lang))
+}
+
+/// The saved language, but only while it is still offered (a model for it passed the check).
+/// Otherwise mello asks again rather than starting with nothing to run.
+pub fn saved_language_if_offered(saved: Option<&str>) -> Option<String> {
+    saved.filter(|code| !offered(code).is_empty()).map(String::from)
+}
+
+/// Asks for a language from the tested list and returns its code.
+fn ask_language() -> anyhow::Result<String> {
+    let list = crate::languages::offered();
+    println!("
+Which language will you speak?");
+    for (i, l) in list.iter().enumerate() {
+        if l.native == l.english {
+            println!("  {:>2}. {}", i + 1, l.english);
+        } else {
+            println!("  {:>2}. {} ({})", i + 1, l.english, l.native);
+        }
+    }
+    let pick = loop {
+        if let Some(i) = parse_choice(&ask("Choose a number [1]:")?, list.len()) {
+            break i;
+        }
+        println!("Please type one of the numbers above.");
+    };
+    Ok(list[pick].code.to_string())
+}
+
+/// The saved language and model, if both are still usable; never asks. None means the
+/// welcome in the window should ask.
+pub fn saved(conn: &Connection) -> anyhow::Result<Option<(String, &'static ModelInfo)>> {
+    let saved_lang = repo::get_setting(conn, "language")?.and_then(|v| v.as_str().map(String::from));
+    let Some(language) = saved_language_if_offered(saved_lang.as_deref()) else { return Ok(None) };
+    let saved = repo::get_setting(conn, "model_id")?.and_then(|v| v.as_str().map(String::from));
+    let installed: Vec<String> = repo::installed_models(conn, &language)?.into_iter().map(|m| m.id).collect();
+    Ok(saved_model_if_it_serves(&language, saved.as_deref(), &installed).map(|info| (language, info)))
+}
+
+/// Is every file of this model on this laptop (a quick look by size)?
+pub fn is_downloaded(info: &ModelInfo) -> bool {
+    looks_downloaded(info)
+}
+
+/// Megabytes, rounded, for showing a download's size.
+pub fn megabytes(bytes: u64) -> String {
+    size_text(bytes)
+}
+
 /// Returns the language and model to use, asking (and downloading) only when needed.
 pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)> {
-    // 1. Language.
-    let language = match repo::get_setting(conn, "language")?.and_then(|v| v.as_str().map(String::from)) {
+    // 1. Language: the saved one, if it's still offered; otherwise ask.
+    let saved_lang = repo::get_setting(conn, "language")?.and_then(|v| v.as_str().map(String::from));
+    let language = match saved_language_if_offered(saved_lang.as_deref()) {
         Some(lang) => lang,
         None => {
-            println!("\nWhich language will you speak?");
-            for (i, (_, name)) in LANGUAGES.iter().enumerate() {
-                println!("  {}. {name}", i + 1);
-            }
-            let pick = loop {
-                if let Some(i) = parse_choice(&ask("Choose a number [1]:")?, LANGUAGES.len()) {
-                    break i;
-                }
-                println!("Please type one of the numbers above.");
-            };
-            let code = LANGUAGES[pick].0.to_string();
+            let code = ask_language()?;
             repo::set_setting(conn, "language", &json!(code))?;
             code
         }
     };
 
-    // 2. Model: the saved one if it's still installed, otherwise ask.
+    // 2. Model: the saved one if it's installed and speaks this language; otherwise ask.
     let saved = repo::get_setting(conn, "model_id")?.and_then(|v| v.as_str().map(String::from));
-    let installed = repo::installed_models(conn, &language)?;
-    if let Some(info) = saved
-        .as_deref()
-        .filter(|id| installed.iter().any(|m| m.id == *id))
-        .and_then(catalog::find)
-    {
+    let installed: Vec<String> = repo::installed_models(conn, &language)?.into_iter().map(|m| m.id).collect();
+    if let Some(info) = saved_model_if_it_serves(&language, saved.as_deref(), &installed) {
         return Ok((language, info));
     }
 
-    let options = offered(&language);
+    let laptop = crate::hardware::detect();
+    let options = options_for_laptop(&language, laptop.power());
     anyhow::ensure!(!options.is_empty(), "No models are available for language {language}");
-    println!("\nChoose a speech model (downloaded once, then mello works offline):");
+    println!("\nThis laptop: {}.", laptop.describe());
+    if !options[0].weight.suits(laptop.power()) {
+        println!("Note: every model for this language is heavy for this laptop, so expect a wait after you speak.");
+    }
+    println!("Choose a speech model (downloaded once, then mello works offline):");
     for (i, m) in options.iter().enumerate() {
-        let tag = if m.recommended { "  (recommended)" } else { "" };
+        let tag = if i == 0 { "  (recommended for this laptop)" } else { "" };
         let size = if looks_downloaded(m) { "already downloaded".to_string() } else { size_text(m.total_bytes()) };
         println!("  {}. {}, {size}{tag}\n     {}", i + 1, m.display_name, m.blurb);
     }
@@ -153,7 +305,7 @@ mod tests {
         let offered = offered("en");
         assert_eq!(offered.len(), 3);
         assert_eq!(offered[0].id, "parakeet-tdt-0.6b-v2-en");
-        assert!(offered[0].recommended);
+        assert!(offered[0].recommended_in("en"));
     }
 
     // Review finding: a damaged model used to lock you out until you found --choose-model.
@@ -184,6 +336,48 @@ mod tests {
         assert!(msg.contains("file missing") && msg.contains("no internet"), "{msg}");
     }
 
+    /// Review focus: switching to German must not keep using the English-only model.
+    #[test]
+    fn saved_model_for_other_language_is_not_reused() {
+        let installed = vec!["parakeet-tdt-0.6b-v2-en".to_string()];
+        assert!(saved_model_if_it_serves("de", Some("parakeet-tdt-0.6b-v2-en"), &installed).is_none());
+        let got = saved_model_if_it_serves("en", Some("parakeet-tdt-0.6b-v2-en"), &installed).unwrap();
+        assert_eq!(got.id, "parakeet-tdt-0.6b-v2-en");
+        assert!(saved_model_if_it_serves("en", Some("whisper-base-en"), &installed).is_none(), "not installed");
+        assert!(saved_model_if_it_serves("en", None, &installed).is_none());
+    }
+
+    #[test]
+    fn the_laptop_pick_is_listed_first() {
+        use crate::hardware::Power;
+        let low = options_for_laptop("ur", Power::Low);
+        assert_eq!(low[0].id, "whisper-large-v3-turbo-q5");
+        assert_eq!(low.len(), 2, "the other model is still offered");
+        assert_eq!(options_for_laptop("ur", Power::High)[0].id, "whisper-large-v3-turbo-q8");
+    }
+
+    /// Review finding: a saved language that is no longer offered crashed mello at start-up.
+    #[test]
+    fn saved_language_is_kept_only_while_offered() {
+        assert_eq!(saved_language_if_offered(Some("de")).as_deref(), Some("de"));
+        assert_eq!(saved_language_if_offered(Some("sv")), None, "Swedish failed the check: ask again");
+        assert_eq!(saved_language_if_offered(Some("xx")), None);
+        assert_eq!(saved_language_if_offered(None), None);
+    }
+
+    #[test]
+    fn device_choice_is_remembered_per_model() {
+        assert_eq!(device_key("whisper-large-v3-turbo-q8"), "device:whisper-large-v3-turbo-q8");
+        assert_ne!(device_key("a"), device_key("b"));
+    }
+
+    #[test]
+    fn timing_clip_is_real_speech_of_several_seconds() {
+        let clip = timing_clip();
+        assert_eq!(clip.len(), 140_160, "8.76 s at 16 kHz");
+        assert!(clip.iter().any(|s| s.abs() > 0.2), "loud enough not to be trimmed as silence");
+    }
+
     #[test]
     fn enter_alone_picks_the_recommended_first_option() {
         assert_eq!(parse_choice("\r\n", 3), Some(0));
@@ -208,9 +402,9 @@ mod tests {
         repo::upsert_model(
             &conn,
             &repo::ModelRow {
-                id: info.id.into(), family: info.family.into(), language: "en".into(),
+                id: info.id.into(), family: info.family.into(),
                 display_name: info.display_name.into(), licence: info.licence.into(),
-                source_url: info.source_url.into(), recommended: false,
+                source_url: info.source_url.into(), languages: vec!["en".into()],
             },
             &[],
         )
@@ -219,5 +413,41 @@ mod tests {
         let (lang, chosen) = choose(&conn).unwrap();
         assert_eq!(lang, "en");
         assert_eq!(chosen.id, "whisper-base-en");
+    }
+}
+
+#[cfg(test)]
+mod every_language {
+    use crate::hardware::Power;
+
+    /// Every offered language must have voices on every kind of laptop, exactly one
+    /// recommended, and a line saying what each voice is.
+    #[test]
+    fn every_offered_language_has_voices_a_pick_and_a_line_on_every_laptop() {
+        for lang in crate::languages::offered() {
+            for power in [Power::Low, Power::Medium, Power::High] {
+                let voices = super::options_for_laptop(lang.code, power);
+                assert!(!voices.is_empty(), "{} has no voice on a {power:?} laptop", lang.code);
+                let best = crate::catalog::recommended_for(lang.code, power).expect("a pick");
+                assert_eq!(voices[0].id, best.id, "{} {power:?}: the pick comes first", lang.code);
+                for v in &voices {
+                    assert!(v.blurb.len() > 20, "{}: {} has no line", lang.code, v.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "prints what each language offers; run with --nocapture"]
+    fn print_every_language() {
+        for lang in crate::languages::offered() {
+            for power in [Power::Low, Power::High] {
+                let voices: Vec<_> = super::options_for_laptop(lang.code, power).iter().map(|m| m.id).collect();
+                println!("{:4} {:7} {}", lang.code, format!("{power:?}"), voices.join(", "));
+            }
+        }
+        for m in crate::catalog::CATALOG {
+            println!("{}: {}", m.id, m.blurb);
+        }
     }
 }

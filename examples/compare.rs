@@ -46,6 +46,7 @@ fn compare(engines: &mut [Box<dyn Transcriber>], rec: &Recording) -> anyhow::Res
 }
 
 fn main() -> anyhow::Result<()> {
+    mello::console::use_utf8();
     let conn = db::open(&paths::db_path())?;
     let language = repo::get_setting(&conn, "language")?
         .and_then(|v| v.as_str().map(String::from))
@@ -55,7 +56,7 @@ fn main() -> anyhow::Result<()> {
     for row in repo::installed_models(&conn, &language)? {
         let Some(info) = catalog::find(&row.id) else { continue };
         let t = Instant::now();
-        match load_engine(info, &paths::models_dir().join(info.id)) {
+        match load_engine(info, &paths::models_dir().join(info.id), &language) {
             Ok(engine) => {
                 println!("Loaded {} in {} ms", info.display_name, t.elapsed().as_millis());
                 engines.push(engine);
@@ -79,11 +80,12 @@ fn main() -> anyhow::Result<()> {
 
     let mut recorder = Recorder::open_default()?;
     let (tx, rx) = mpsc::channel();
-    let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, tx)?;
+    let _listener = hotkey::spawn_listener(tx)?;
     println!("\nReady. Hold Right Ctrl, speak, let go. (Ctrl+C here to stop.)\n");
     for event in rx {
         match event {
             KeyEvent::Down => recorder.start(),
+            KeyEvent::Escape | KeyEvent::Chord => {}
             KeyEvent::Up => compare(&mut engines, &recorder.stop())?,
         }
     }
