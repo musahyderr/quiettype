@@ -2,7 +2,7 @@
 //! file comes from (pinned to one version) and its sha256 fingerprint.
 //!
 //! Sources are the original makers only: official whisper.cpp files, and NVIDIA's Parakeet,
-//! Alibaba's SenseVoice and DataoceanAI's Dolphin as exported by the sherpa-onnx project. Never Handy's copies.
+//! Alibaba's SenseVoice, DataoceanAI's Dolphin and Meta's Omnilingual ASR as exported by the sherpa-onnx project. Never Handy's copies.
 
 /// One file of a model.
 #[derive(Debug)]
@@ -40,7 +40,7 @@ impl Weight {
 pub struct ModelInfo {
     /// Our name for it; also the folder it's saved in under `models\`.
     pub id: &'static str,
-    /// Which engine runs it: "whisper", "parakeet", "sense_voice" or "dolphin".
+    /// Which engine runs it: "whisper", "parakeet", "sense_voice", "dolphin" or "omnilingual".
     pub family: &'static str,
     /// Every language it can transcribe (ISO codes, e.g. "en", "hi"). One download serves them all.
     pub languages: &'static [&'static str],
@@ -103,8 +103,11 @@ const SENSE_VOICE_FIRST: &[&str] = &["zh", "yue", "ja"];
 /// Vietnamese: the only model that passed.
 const DOLPHIN_FIRST: &[&str] = &["th", "vi"];
 
+/// Languages Omnilingual ASR is recommended for: the only model that passed them.
+const OMNILINGUAL_FIRST: &[&str] = &["tr", "fa"];
+
 /// Whisper turbo is recommended for the rest of the Whisper-only languages.
-const TURBO_FIRST: &[&str] = &["hi", "ur", "ar", "ko", "tr", "id", "fa", "bn"];
+const TURBO_FIRST: &[&str] = &["hi", "ur", "ar", "ko", "id", "bn"];
 
 /// Every language multilingual Whisper is offered for (the two lists above).
 const WHISPER_LANGS: &[&str] = &[
@@ -155,6 +158,18 @@ macro_rules! dolphin {
 
 /// Languages Dolphin is checked for (it knows 40; these are the ones mello has tested).
 const DOLPHIN_LANGS: &[&str] = &["hi", "ur", "bn", "ta", "te", "mr", "gu", "pa", "ko", "th", "vi", "fa"];
+
+macro_rules! omnilingual {
+    ($file:literal) => {
+        concat!(
+            "https://huggingface.co/csukuangfj/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/resolve/6abf1ece20cd2308bdb7d13cd78ec1c44fa4c094/",
+            $file
+        )
+    };
+}
+
+/// Languages Omnilingual ASR is checked for (it knows 1,600; these are the ones tested).
+const OMNILINGUAL_LANGS: &[&str] = &["hi", "ur", "bn", "ta", "te", "mr", "gu", "pa", "ko", "fa", "tr", "ar"];
 
 /// Every model, in the order they're offered.
 pub static CATALOG: &[ModelInfo] = &[
@@ -323,6 +338,32 @@ pub static CATALOG: &[ModelInfo] = &[
         ],
     },
     ModelInfo {
+        id: "omnilingual-300m",
+        family: "omnilingual",
+        languages: OMNILINGUAL_LANGS,
+        display_name: "Omnilingual",
+        blurb: "Meta's model for over 1,600 languages: a couple of seconds. Writes no punctuation or capitals.",
+        licence: "Apache 2.0",
+        credit: "Omnilingual ASR 300M by Meta; ONNX export by the sherpa-onnx project (k2-fsa).",
+        source_url: "https://github.com/facebookresearch/omnilingual-asr",
+        weight: Weight::Light,
+        recommended_for: OMNILINGUAL_FIRST,
+        files: &[
+            ModelFile {
+                name: "model.int8.onnx",
+                url: omnilingual!("model.int8.onnx"),
+                size_bytes: 365_352_120,
+                sha256: "e7c4e54ee4c4c47829cc6667d5d00ed8ea7bef1dcfeef0fce766f77752a2726c",
+            },
+            ModelFile {
+                name: "tokens.txt",
+                url: omnilingual!("tokens.txt"),
+                size_bytes: 86_423,
+                sha256: "a7a044c52cb29cbe8b0dc1953e92cefd4ca16b0ed968177b6beab21f9a7d0b31",
+            },
+        ],
+    },
+    ModelInfo {
         id: "whisper-large-v3-turbo-q5",
         family: "whisper",
         languages: WHISPER_LANGS,
@@ -422,6 +463,9 @@ pub const PASSED_CHECK: &[(&str, &str)] = &[
     ("ja", "sense-voice-small"),           // 10.5% character errors
     ("th", "dolphin-small"),               // 15.9% character errors, 0.7 s a clip
     ("vi", "dolphin-small"),               // 25.1%
+    ("tr", "omnilingual-300m"),            // 23.1%, 2.2 s a clip
+    ("fa", "omnilingual-300m"),            // 27.1%
+    ("ar", "omnilingual-300m"),            // 24.6%, 2.5 s (Whisper turbo: 19.7%, far slower)
     ("hi", "whisper-large-v3-turbo-q5"),   // 28.8%
     ("ur", "whisper-large-v3-turbo-q5"),   // 23.7%
     ("da", "whisper-large-v3-turbo-q5"),   // 24.5%
@@ -467,10 +511,10 @@ mod tests {
     }
 
     #[test]
-    fn every_language_has_one_to_five_models_one_recommended() {
+    fn every_language_has_one_to_six_models_one_recommended() {
         for lang in std::iter::once(&"en").chain(PARAKEET_V3_LANGS).chain(WHISPER_ONLY_LANGS).chain(&["yue"]) {
             let models = for_language(lang);
-            assert!((1..=5).contains(&models.len()), "{lang}: {} models", models.len());
+            assert!((1..=6).contains(&models.len()), "{lang}: {} models", models.len());
             let rec = models.iter().filter(|m| m.recommended_in(lang)).count();
             assert_eq!(rec, 1, "{lang}: exactly one recommended");
             assert!(models[0].recommended_in(lang), "{lang}: recommended comes first");
@@ -497,6 +541,12 @@ mod tests {
             assert_eq!(recommended_for(lang, Power::Low).unwrap().id, "dolphin-small", "{lang}");
         }
         assert!(offered_for("hi").iter().all(|m| m.id != "dolphin-small"), "Dolphin failed Hindi");
+        for lang in ["tr", "fa"] {
+            assert_eq!(recommended_for(lang, Power::High).unwrap().id, "omnilingual-300m", "{lang}");
+        }
+        // Arabic: Whisper turbo where the laptop can run it, Omnilingual (light) where it can't.
+        assert_eq!(recommended_for("ar", Power::High).unwrap().id, "whisper-large-v3-turbo-q8");
+        assert_eq!(recommended_for("ar", Power::Low).unwrap().id, "omnilingual-300m");
     }
 
     #[test]

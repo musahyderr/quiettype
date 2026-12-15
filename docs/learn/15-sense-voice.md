@@ -50,3 +50,10 @@ Bengali, Tamil, Telugu, Marathi, Gujarati, Punjabi, Korean and Persian. Unlike S
 can't be told the language, and close languages got mixed up: Urdu often came back in Hindi
 script. A model that guesses the language needs testing in exactly the languages that sit
 next to each other.
+
+## Omnilingual: three more languages
+
+Meta's Omnilingual ASR (`src/stt/omnilingual.rs`) knows over 1,600 languages. It passed
+Turkish and Persian (both new) and Arabic, at 2–3 s a clip. It writes no punctuation or
+capitals. For Hindi and Urdu it often heard the words right but wrote them in the other's
+script, since spoken Hindi and Urdu are nearly the same and it can't be told which you mean.
