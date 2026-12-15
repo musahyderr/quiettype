@@ -1,6 +1,6 @@
 # 25 · What if…? Six fixes from imagining things going wrong
 
-Before 1.0.2 we asked "what if…?" about real situations, and fixed the ones that would leave
+Before releasing 1.0.1 we asked "what if…?" about real situations, and fixed the ones that would leave
 someone stuck. Each fix is small; each one answers a question a user would otherwise have to
 ask.
 
