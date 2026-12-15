@@ -1,0 +1,26 @@
+// The program's own icon and name, as Windows shows them (Explorer, taskbar, Task Manager).
+1 ICON "logo/quiet-type.ico"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "ProductName", "Quiet Type"
+      VALUE "FileDescription", "Quiet Type"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "ProductVersion", "1.0.0"
+      VALUE "OriginalFilename", "mello.exe"
+      VALUE "LegalCopyright", "Quiet Type"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

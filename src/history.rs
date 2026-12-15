@@ -83,18 +83,52 @@ pub fn prune(conn: &Connection) -> anyhow::Result<usize> {
     Ok(gone)
 }
 
+/// Deletes one dictation, its text and its sound, for good.
+pub fn delete(conn: &Connection, id: i64) -> anyhow::Result<()> {
+    repo::delete_transcript(conn, id)?;
+    match std::fs::remove_file(wav_path(id)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    wipe_leftovers(conn)
+}
+
+/// Makes deleted dictations unreadable on disk. New deletes are overwritten as they happen
+/// (secure_delete, see db::open); this also rewrites space freed before that was switched on
+/// (VACUUM), and empties the write-ahead log, which can still hold old pages.
+pub fn wipe_leftovers(conn: &Connection) -> anyhow::Result<()> {
+    let free: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
+    if free > 0 {
+        conn.execute_batch("VACUUM")?;
+    }
+    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    Ok(())
+}
+
 /// The sound of dictation `id` as a data address the window can play.
 pub fn data_url(id: i64) -> anyhow::Result<String> {
     let bytes = std::fs::read(wav_path(id))?;
     Ok(format!("data:audio/wav;base64,{}", crate::app::window::base64(&bytes)))
 }
 
+/// Your Downloads folder, where Windows keeps it: people move it (to OneDrive, another drive),
+/// so it is asked for, not assumed to be in your user folder.
+fn downloads_folder() -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
+    // SAFETY: SHGetKnownFolderPath returns a string Windows allocated; it is read once and
+    // freed with CoTaskMemFree, as its documentation asks.
+    unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DONT_VERIFY, None).ok()?;
+        let text = path.to_string().ok();
+        CoTaskMemFree(Some(path.0 as *const _));
+        text.map(PathBuf::from)
+    }
+}
+
 /// Copies the sound of dictation `id` to your Downloads folder and returns where it went.
 pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<PathBuf> {
-    let folder = std::env::var_os("USERPROFILE")
-        .map(|home| PathBuf::from(home).join("Downloads"))
-        .filter(|p| p.is_dir())
-        .unwrap_or_else(crate::paths::data_dir);
+    let folder = downloads_folder().filter(|p| p.is_dir()).unwrap_or_else(crate::paths::data_dir);
     // "2026-12-15T16:50:02Z" becomes "Quiet Type 2026-12-15 16-50-02.wav".
     let stamp: String = created_at.trim_end_matches('Z').replace('T', " ").replace(':', "-");
     let mut to = folder.join(format!("Quiet Type {stamp}.wav"));
@@ -109,6 +143,39 @@ pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_deleted_dictation_cannot_be_read_back_out_of_the_file() {
+        use crate::db::repo::{self, NewTranscript};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mello.db");
+        let conn = crate::db::open(&path).unwrap();
+        let secret = "my bank PIN is purple-giraffe-4417";
+        let mut ids = Vec::new();
+        for text in [secret, "an ordinary note"] {
+            ids.push(repo::insert_transcript(&conn, &NewTranscript {
+                duration_ms: 1_000, language: "en".into(), model_id: None, text: text.into(), latency_ms: 500, app_name: None,
+            }).unwrap());
+        }
+        assert!(repo::delete_transcript(&conn, ids[0]).unwrap());
+        wipe_leftovers(&conn).unwrap();
+        drop(conn);
+        let mut bytes = std::fs::read(&path).unwrap();
+        if let Ok(wal) = std::fs::read(dir.path().join("mello.db-wal")) {
+            bytes.extend(wal);
+        }
+        let find = |needle: &str| bytes.windows(needle.len()).any(|w| w == needle.as_bytes());
+        assert!(!find("purple-giraffe"), "the deleted words are gone from the file");
+        assert!(find("an ordinary note"), "the other dictation is still there");
+    }
+
+    #[test]
+    fn saves_go_to_the_downloads_folder_windows_knows() {
+        // Where Windows says it is (this laptop keeps it on D:), not assumed under the user folder.
+        let folder = super::downloads_folder().expect("Windows names a Downloads folder");
+        assert!(folder.is_absolute(), "{folder:?}");
+        assert!(folder.ends_with("Downloads"), "{folder:?}");
+    }
+
     use super::*;
 
     #[test]

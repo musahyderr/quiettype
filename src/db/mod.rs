@@ -83,6 +83,9 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     // WAL: writing history never blocks reading it.
     conn.pragma_update(None, "journal_mode", "WAL")?;
+    // A deleted dictation is overwritten with zeros, not just marked free: it can't be read
+    // back out of the file later.
+    conn.pragma_update(None, "secure_delete", "ON")?;
     migrations().to_latest(&mut conn).context("upgrading mello.db")?;
     Ok(conn)
 }

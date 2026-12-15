@@ -59,6 +59,8 @@ pub enum Request {
     PlayRecording { id: i64 },
     /// Save a copy of a kept dictation's sound to the Downloads folder.
     SaveRecording { id: i64 },
+    /// Delete a kept dictation, its text and its sound.
+    DeleteRecording { id: i64 },
     /// How you use the talk key: "either", "hold" or "toggle".
     TalkMode { mode: String },
     /// How much the background moves: "auto", "full", "light" or "still".
@@ -240,6 +242,7 @@ mod tests {
         assert_eq!(Request::read(r#"{"do":"play_recording","id":3}"#), Some(Request::PlayRecording { id: 3 }));
         assert_eq!(Request::read(r#"{"do":"set_key","vk":81}"#), Some(Request::SetKey { vk: 81 }));
         assert_eq!(Request::read(r#"{"do":"save_recording","id":3}"#), Some(Request::SaveRecording { id: 3 }));
+        assert_eq!(Request::read(r#"{"do":"delete_recording","id":3}"#), Some(Request::DeleteRecording { id: 3 }));
         assert_eq!(
             Request::read(r#"{"do":"use_voice","language":"zh","model":"sense-voice-small"}"#),
             Some(Request::UseVoice { language: "zh".into(), model: "sense-voice-small".into() })

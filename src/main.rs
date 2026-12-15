@@ -101,6 +101,10 @@ fn main() -> anyhow::Result<()> {
         Ok(n) => println!("Deleted {n} older dictations: mello keeps your last {}.", mello::history::KEEP),
         Err(e) => println!("Couldn't tidy your history: {e:#}"),
     }
+    // Dictations deleted before deletes were overwritten on disk: overwrite their space now.
+    if let Err(e) = mello::history::wipe_leftovers(&history) {
+        println!("Couldn't wipe deleted dictations from the disk: {e:#}");
+    }
     let (job_tx, job_rx) = mpsc::channel::<Job>();
     // A newly chosen voice, loaded on another thread, goes to the worker this way.
     let (swap_tx, swap_rx) = mpsc::channel::<Box<dyn mello::stt::Transcriber>>();
@@ -425,6 +429,14 @@ fn main() -> anyhow::Result<()> {
                 }
                 if let Some(w) = &app_window {
                     w.send(&json!({ "saved_recording": { "id": id, "ok": saved.is_ok() } }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::DeleteRecording { id })) => {
+                if let Err(e) = mello::history::delete(&settings, id) {
+                    println!("Couldn't delete a dictation: {e:#}");
+                }
+                if let Some(w) = &app_window {
+                    w.send(&recent_history(&settings));
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::TalkMode { mode })) => {

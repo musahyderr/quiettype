@@ -20,7 +20,18 @@ const SOUND_WORDS: &[&str] = &[
 const FILLERS: &[&str] = &["uh", "uhh", "uhm", "uhmm", "erm", "ehm", "hmm", "hm", "mhm", "mm"];
 /// Sounds that are real words somewhere: "um" is "a" in Portuguese and "around" in German,
 /// "er" is "he" in German. Dropped only in the languages listed with them.
-const FILLERS_IN: &[(&str, &[&str])] = &[("um", &["en"]), ("umm", &["en"]), ("er", &["en"])];
+/// "eh" is a word in Italian and Catalan ("isn't it?"), "euh", "äh" and "ähm" only hesitations.
+const FILLERS_IN: &[(&str, &[&str])] = &[
+    ("um", &["en"]),
+    ("umm", &["en"]),
+    ("er", &["en"]),
+    ("eh", &["es"]),
+    ("ehh", &["es"]),
+    ("emm", &["es"]),
+    ("euh", &["fr"]),
+    ("äh", &["de"]),
+    ("ähm", &["de"]),
+];
 
 /// The language you dictate in (the chosen voice's), for the sounds that depend on it.
 static LANGUAGE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -145,8 +156,9 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
     if text.is_empty() {
         return Ok(());
     }
+    // Everything you had copied (text, a picture, files, formatted text), to put back after.
+    let saved = ClipboardSnapshot::take();
     let mut clipboard = arboard::Clipboard::new().context("Couldn't open the clipboard")?;
-    let saved = clipboard.get_text().ok(); // None if it held nothing, or a picture
 
     // A trailing space, so the next dictation doesn't glue onto this one.
     set_private_text(&mut clipboard, &format!("{text} ")).context("Couldn't put the text on the clipboard")?;
@@ -161,12 +173,132 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
     }
 
     sleep(Duration::from_millis(150)); // let the app read the clipboard before we restore it
-    match saved {
-        // Also private: your old text is already in history once; don't add a second copy.
-        Some(old) => set_private_text(&mut clipboard, &old)?,
-        None => clipboard.clear()?,
-    }
+    drop(clipboard);
+    saved.restore().context("Couldn't put your clipboard back")?;
     Ok(())
+}
+
+/// A copy of everything on the clipboard, in every format it was offered in, so a dictation
+/// can borrow the clipboard and give it back exactly: text stays formatted, a copied picture
+/// stays a picture, files copied in Explorer can still be pasted.
+struct ClipboardSnapshot {
+    formats: Vec<(u32, Vec<u8>)>,
+}
+
+impl ClipboardSnapshot {
+    /// The most it keeps. A huge copy (a whole spreadsheet as pictures) is skipped past this.
+    const MAX_BYTES: usize = 64 * 1024 * 1024;
+
+    fn take() -> Self {
+        use windows::Win32::Foundation::HGLOBAL;
+        use windows::Win32::System::DataExchange::{CloseClipboard, EnumClipboardFormats, GetClipboardData};
+        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        let mut formats = Vec::new();
+        if !open_clipboard() {
+            return Self { formats };
+        }
+        let mut total = 0usize;
+        let mut format = 0u32;
+        loop {
+            // SAFETY: the clipboard is open (above) until CloseClipboard below.
+            format = unsafe { EnumClipboardFormats(format) };
+            if format == 0 {
+                break;
+            }
+            if !is_memory_format(format) {
+                continue;
+            }
+            // SAFETY: the clipboard is open; a memory format's handle is an HGLOBAL, read
+            // under GlobalLock for exactly GlobalSize bytes and unlocked straight after.
+            unsafe {
+                let Ok(handle) = GetClipboardData(format) else { continue };
+                let global = HGLOBAL(handle.0);
+                let size = GlobalSize(global);
+                let ptr = GlobalLock(global) as *const u8;
+                if ptr.is_null() {
+                    continue;
+                }
+                if size > 0 && total + size <= Self::MAX_BYTES {
+                    formats.push((format, std::slice::from_raw_parts(ptr, size).to_vec()));
+                    total += size;
+                }
+                let _ = GlobalUnlock(global);
+            }
+        }
+        // SAFETY: opened above.
+        let _ = unsafe { CloseClipboard() };
+        Self { formats }
+    }
+
+    /// Puts it all back. An empty snapshot leaves the clipboard empty, as it was. The restored
+    /// copy is kept out of clipboard history (Win+V): it is already there once.
+    fn restore(&self) -> anyhow::Result<()> {
+        use windows::Win32::Foundation::{GlobalFree, HANDLE};
+        use windows::Win32::System::DataExchange::{
+            CloseClipboard, EmptyClipboard, RegisterClipboardFormatW, SetClipboardData,
+        };
+        use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+        use windows::core::w;
+        if !open_clipboard() {
+            anyhow::bail!("another app is holding the clipboard");
+        }
+        // SAFETY: the clipboard is open until CloseClipboard below. Each block is allocated
+        // movable, filled under GlobalLock, and handed to the clipboard, which then owns it
+        // (freed here only if SetClipboardData refuses it).
+        unsafe {
+            let _ = EmptyClipboard();
+            let put = |format: u32, bytes: &[u8]| {
+                let Ok(global) = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) else { return };
+                let ptr = GlobalLock(global) as *mut u8;
+                if ptr.is_null() {
+                    let _ = GlobalFree(Some(global));
+                    return;
+                }
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+                let _ = GlobalUnlock(global);
+                if SetClipboardData(format, Some(HANDLE(global.0))).is_err() {
+                    let _ = GlobalFree(Some(global));
+                }
+            };
+            if !self.formats.is_empty() {
+                let private = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+                for (format, bytes) in &self.formats {
+                    if *format != private {
+                        put(*format, bytes);
+                    }
+                }
+                if private != 0 {
+                    put(private, &[0]);
+                }
+            }
+            let _ = CloseClipboard();
+        }
+        Ok(())
+    }
+}
+
+/// Opens the clipboard, waiting up to half a second for another app to let go of it.
+fn open_clipboard() -> bool {
+    use windows::Win32::System::DataExchange::OpenClipboard;
+    for _ in 0..25 {
+        // SAFETY: a plain Win32 call; every successful open is closed by the caller.
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            return true;
+        }
+        sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+/// Formats whose data is a block of memory, which can be copied byte for byte. The others
+/// hold GDI handles (bitmaps, metafiles, palettes) or are drawn by their app on request;
+/// Windows rebuilds a bitmap from the DIB copy, which is kept.
+fn is_memory_format(format: u32) -> bool {
+    const BITMAP: u32 = 2;
+    const METAFILEPICT: u32 = 3;
+    const PALETTE: u32 = 9;
+    const ENHMETAFILE: u32 = 14;
+    !matches!(format, BITMAP | METAFILEPICT | PALETTE | ENHMETAFILE) && !(0x80..=0x8F).contains(&format) && !(0x200..=0x3FF).contains(&format)
 }
 
 #[cfg(test)]
@@ -213,6 +345,15 @@ mod filler_tests {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn spanish_french_and_german_hesitations_go_in_their_own_language() {
+        assert_eq!(drop_fillers_in("Eh, quiero un café, emm, con leche.", "es"), "Quiero un café, con leche.");
+        assert_eq!(drop_fillers_in("Je voudrais, euh, un café.", "fr"), "Je voudrais, un café.");
+        assert_eq!(drop_fillers_in("Ich hätte gern, äh, einen Kaffee. Ähm danke.", "de"), "Ich hätte gern, einen Kaffee. Danke.");
+        // "eh" is a word in Italian: kept there.
+        assert_eq!(drop_fillers_in("Bello, eh?", "it"), "Bello, eh?");
+    }
+
+    #[test]
     fn clean_text_keeps_other_scripts() {
         for text in ["नमस्ते दुनिया", "مرحبا بالعالم", "你好，世界。", "یہ اردو ہے۔"] {
             assert_eq!(clean_text(text), text, "must pass through unchanged");
@@ -247,6 +388,71 @@ mod tests {
     #[test]
     fn removes_known_sound_words_in_brackets() {
         assert_eq!(clean_text("(silence) hi (Laughs) there [Music]"), "hi there");
+    }
+
+    #[test]
+    #[ignore = "uses the real Windows clipboard"]
+    fn a_dictation_gives_back_everything_you_had_copied() {
+        use windows::Win32::System::DataExchange::{GetClipboardData, RegisterClipboardFormatW};
+        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        use windows::core::w;
+        let yours = ClipboardSnapshot::take();
+        // Something copied in two formats: plain text and an app's own (like formatted text).
+        let custom = unsafe { RegisterClipboardFormatW(w!("Quiet Type test format")) };
+        let copied = ClipboardSnapshot { formats: vec![(13, "hola\0".encode_utf16().flat_map(u16::to_le_bytes).collect()), (custom, vec![1, 2, 3, 250])] };
+        copied.restore().unwrap();
+        // A dictation borrows the clipboard and gives it back.
+        let before = ClipboardSnapshot::take();
+        let mut clipboard = arboard::Clipboard::new().unwrap();
+        set_private_text(&mut clipboard, "dictated words").unwrap();
+        drop(clipboard);
+        before.restore().unwrap();
+        // Both formats are back, byte for byte.
+        let read = |format: u32| -> Option<Vec<u8>> {
+            assert!(open_clipboard());
+            let out = unsafe {
+                GetClipboardData(format).ok().map(|h| {
+                    let g = windows::Win32::Foundation::HGLOBAL(h.0);
+                    let p = GlobalLock(g) as *const u8;
+                    let v = std::slice::from_raw_parts(p, GlobalSize(g)).to_vec();
+                    let _ = GlobalUnlock(g);
+                    v
+                })
+            };
+            let _ = unsafe { windows::Win32::System::DataExchange::CloseClipboard() };
+            out
+        };
+        let custom_back = read(custom);
+        let text_back = arboard::Clipboard::new().unwrap().get_text().ok();
+        yours.restore().unwrap();
+        assert_eq!(custom_back.as_deref(), Some(&[1u8, 2, 3, 250][..]));
+        assert_eq!(text_back.as_deref(), Some("hola"));
+    }
+
+    #[test]
+    #[ignore = "uses the real Windows clipboard"]
+    fn a_copied_picture_is_still_a_picture_after_a_dictation() {
+        use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
+        let yours = ClipboardSnapshot::take();
+        // A 2x2 picture, as apps copy it (CF_DIB: a BITMAPINFOHEADER, then 32-bit pixels).
+        let mut dib = Vec::new();
+        for v in [40u32, 2, 2] { dib.extend(v.to_le_bytes()); }
+        dib.extend(1u16.to_le_bytes()); // planes
+        dib.extend(32u16.to_le_bytes()); // bits per pixel
+        for v in [0u32, 16, 0, 0, 0, 0] { dib.extend(v.to_le_bytes()); }
+        dib.extend([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]);
+        ClipboardSnapshot { formats: vec![(8, dib)] }.restore().unwrap();
+        let before = ClipboardSnapshot::take();
+        let mut clipboard = arboard::Clipboard::new().unwrap();
+        set_private_text(&mut clipboard, "dictated words").unwrap();
+        drop(clipboard);
+        before.restore().unwrap();
+        // Paste-able as a picture again (Windows makes the bitmap from the DIB), and no text.
+        let picture = unsafe { IsClipboardFormatAvailable(2) }.is_ok() && unsafe { IsClipboardFormatAvailable(8) }.is_ok();
+        let text = unsafe { IsClipboardFormatAvailable(13) }.is_ok();
+        yours.restore().unwrap();
+        assert!(picture, "the picture came back");
+        assert!(!text, "no dictated text left behind");
     }
 
     #[test]

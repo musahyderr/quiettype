@@ -254,3 +254,30 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** the night-sky theme sent a thin shooting star across the window every 5–11 s. It passes in under a second, so in a screenshot it shows as a broken white line near the drop. Frames taken right after the page loaded caught it.
 - **Fix:** the night sky has no shooting star now. Stars and rising motes stay.
 - **Rule:** when a glitch can't be found in the code under suspicion, photograph the real window over time (several frames, including just after it opens) before changing anything. And a moving effect that only lasts a moment must still look right frozen in a screenshot.
+
+## The program carried the build computer's folders (2026-12-15)
+- **What happened:** before publishing the installer, a search of the program found `C:\Users\<name>\...` hundreds of times: paths to the Rust libraries and the C/C++ code.
+- **Root cause:** compilers record source paths for error messages. Rust's `--remap-path-prefix` fixes Rust's own paths, but the C/C++ parts (aws-lc, whisper.cpp) are compiled by other tools that ignore it, and aws-lc's build sees through folder links to the real path.
+- **Fix:** the installer build runs from neutral folders under `C:\Users\Public\qtb`, with the library sources unpacked into a real folder there, and Rust's paths remapped.
+- **Rule:** before publishing any build, search every shipped file for the user name, email and home folder. A clean setup file proves nothing: it's compressed, so search what's inside it.
+
+## A class name the page already used hid the logo's name (2026-12-15)
+- **What happened:** on the site, the new "Quiet Type" beside the logo was invisible.
+- **Root cause:** the class `qt-word` was already the demo pill's word, which starts at `opacity: 0`.
+- **Fix:** renamed it `qt-name`.
+- **Rule:** before naming a new class, search the stylesheets for it.
+
+## Dictating erased a copied picture (2026-12-16)
+- **What happened:** typing pastes through the clipboard and put back only text, so a copied picture, file or formatted text was lost after a dictation.
+- **Fix:** a snapshot of every clipboard format, restored byte for byte. Tested on the real clipboard with a custom format and a picture.
+- **Rule:** when borrowing something of the user's (clipboard, focus, volume), give back all of it, not the part that's easy to read.
+
+## "Downloads" was not the user's Downloads (2026-12-16)
+- **What happened:** saved recordings went to `%USERPROFILE%\Downloads`; this laptop's Downloads is `D:\Downloads`.
+- **Fix:** ask Windows (`SHGetKnownFolderPath(FOLDERID_Downloads)`).
+- **Rule:** never build a user folder's path by hand; ask Windows for known folders.
+
+## Deleted dictations were still in the database file (2026-12-16)
+- **What happened:** the last-7 rule deleted older dictations, but SQLite only marks deleted rows free; the words stayed readable in mello.db. A test that searched the raw file found them.
+- **Fix:** `secure_delete` on, the write-ahead log emptied after a delete, and old free space rewritten once at start.
+- **Rule:** "deleted" must mean unreadable on disk. Prove it by searching the raw file, and check the test fails without the fix.
