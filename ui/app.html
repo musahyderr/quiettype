@@ -104,6 +104,13 @@ kbd { white-space: nowrap; font: 500 13px var(--mono); padding: 6px 11px; border
 .vselect { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 0; border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--line); padding: 7px 10px; min-width: 200px; }
 .vselect option { color: #111; }
+/* Microphone settings: the level slider and the one-time quiet tip. */
+.mic-level { display: flex; align-items: center; gap: 10px; }
+.mic-level input { width: 160px; accent-color: var(--accent); }
+.mic-level span { width: 38px; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.mic-tip { margin: 6px 0 10px; padding: 14px 16px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--accent); }
+.mic-tip p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; }
+.mic-tip-actions { display: flex; gap: 8px; }
 .vlist li { align-items: center; }
 .vlist .vb { display: grid; gap: 3px; }
 .vlist .vb small { color: var(--muted, #8a8f9c); font-size: 13.5px; }
@@ -402,7 +409,7 @@ body.welcoming .app { visibility: hidden; }
         <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box"></div>
         <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
       </div>
-      <p class="w-heard" id="wheard" aria-live="polite" hidden><span id="wheardtext"></span> <button class="link" id="wsound" hidden>Open sound settings</button></p>
+      <p class="w-heard" id="wheard" aria-live="polite" hidden><span id="wheardtext"></span> <button class="link" id="wup" hidden>Turn it up for me</button> <button class="link" id="wsound" hidden>Open sound settings</button></p>
       <p class="w-fine">Prefer not to hold it? Tap Right Ctrl once, talk, and tap again. Esc cancels.</p>
       <div class="w-actions"><button class="w-back" id="wdemo">Show me</button><button class="w-go" data-next>It works</button></div>
     </section>
@@ -439,6 +446,14 @@ body.welcoming .app { visibility: hidden; }
           <div class="row"><div><div class="t" id="vname"></div><div class="d" id="vdesc"></div></div><button class="button ghost" data-go="models">Voices</button></div>
           <div class="qt-group-title">Sound</div>
           <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when mello starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
+          <div class="qt-group-title">Microphone</div>
+          <div class="mic-tip" id="mictip" hidden>
+            <p>Your last few dictations were quiet. mello turns quiet sound up, but a louder microphone hears you better from across the room.</p>
+            <div class="mic-tip-actions"><button class="button" id="mictipup">Turn it up for me</button><button class="button ghost" id="mictipno">Not now</button></div>
+          </div>
+          <div class="row"><div><div class="t">Microphone</div><div class="d">Which one mello listens to. Pick your headset here if you use one.</div></div><select class="vselect" id="micpick" aria-label="Microphone"></select></div>
+          <div class="row"><div><div class="t">Level in Windows</div><div class="d">How loud your microphone sends sound. Around 80% suits most laptops.</div></div>
+            <div class="mic-level"><input type="range" id="miclevel" min="0" max="100" step="1" aria-label="Microphone level in Windows"><span id="miclevelpct"></span></div></div>
           <div class="qt-group-title">The pill</div>
           <div class="row"><div><div class="t">Show your words</div><div class="d">On: your words appear in the pill as you speak. Off: just the drop, then Done.</div></div><input type="checkbox" class="switch" id="pillwords" aria-label="Show your words in the pill"></div>
         </section>
@@ -1680,7 +1695,37 @@ function showHeard(h) {
   $("wheard").hidden = false; $("wheard").className = "w-heard " + h.verdict;
   $("wheardtext").textContent = MIC_SAYS[h.verdict];
   $("wsound").hidden = h.verdict === "good";
+  const quiet = h.verdict === "quiet" || h.verdict === "very_quiet";
+  $("wup").hidden = !(quiet && MIC.level != null && MIC.level < 0.995);
 }
+$("wup").onclick = () => {
+  ask({ do: "turn_mic_up" });
+  $("wup").hidden = true;
+  $("wheardtext").textContent = "Turned up. Try it again.";
+};
+// Microphone settings. MIC is the last state mello sent: the list, the one chosen, its level.
+let MIC = { list: [] };
+function showMics(m) {
+  MIC = m;
+  const pick = $("micpick");
+  if (document.activeElement !== pick) {
+    pick.innerHTML = "";
+    const add = (value, label) => { const o = document.createElement("option"); o.value = value; o.textContent = label; pick.append(o); };
+    add("", "Windows' default" + (m.default ? " (" + m.default + ")" : ""));
+    for (const name of m.list || []) add(name, name);
+    if (m.chosen && !(m.list || []).includes(m.chosen)) add(m.chosen, m.chosen + " (not connected)");
+    pick.value = m.chosen || "";
+  }
+  const lvl = $("miclevel");
+  lvl.disabled = m.level == null;
+  if (m.level != null && document.activeElement !== lvl) lvl.value = Math.round(m.level * 100);
+  $("miclevelpct").textContent = m.level == null ? "" : Math.round((document.activeElement === lvl ? lvl.value / 100 : m.level) * 100) + "%";
+}
+$("micpick").addEventListener("change", (e) => ask({ do: "set_microphone", name: e.target.value || null }));
+$("miclevel").addEventListener("input", (e) => { $("miclevelpct").textContent = e.target.value + "%"; });
+$("miclevel").addEventListener("change", (e) => ask({ do: "set_mic_level", level: e.target.value / 100 }));
+$("mictipup").onclick = () => ask({ do: "turn_mic_up" });
+$("mictipno").onclick = () => { $("mictip").hidden = true; ask({ do: "dismiss_quiet_tip" }); };
 $("wsound").onclick = () => ask({ do: "open_sound_settings" });
 function demoTry() {
   // Shows what happens: the key goes down, the pill listens, the words appear.
@@ -1753,6 +1798,8 @@ window.app = {
     if (msg.status) showStatus(msg.status);
     if (msg.sounds != null) $("sounds").checked = msg.sounds;
     if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
+    if (msg.mics) showMics(msg.mics);
+    if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;
     if (msg.count != null) $("count").textContent = msg.count ? msg.count + (msg.count === 1 ? " dictation" : " dictations") : "";
     if (msg.history) {
       const fresh = !S.first && msg.history[0] && (!S.history[0] || msg.history[0].id !== S.history[0].id) ? msg.history[0].id : null;

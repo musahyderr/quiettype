@@ -53,6 +53,14 @@ pub enum Request {
     WelcomeDone,
     /// Open Windows' sound settings (to turn the microphone up or down).
     OpenSoundSettings,
+    /// Use this microphone (`None`: Windows' default).
+    SetMicrophone { name: Option<String> },
+    /// Set the microphone's level in Windows, 0.0 to 1.0 (the Settings slider).
+    SetMicLevel { level: f32 },
+    /// "Turn it up for me": raise a quiet microphone's level in Windows.
+    TurnMicUp,
+    /// Close the quiet-microphone tip.
+    DismissQuietTip,
 }
 
 impl Request {
@@ -210,6 +218,14 @@ mod tests {
         );
         assert_eq!(Request::read(r#"{"do":"welcome_done"}"#), Some(Request::WelcomeDone));
         assert_eq!(Request::read(r#"{"do":"open_sound_settings"}"#), Some(Request::OpenSoundSettings));
+        assert_eq!(Request::read(r#"{"do":"set_microphone","name":null}"#), Some(Request::SetMicrophone { name: None }));
+        assert_eq!(
+            Request::read(r#"{"do":"set_microphone","name":"Headset"}"#),
+            Some(Request::SetMicrophone { name: Some("Headset".into()) })
+        );
+        assert_eq!(Request::read(r#"{"do":"set_mic_level","level":0.5}"#), Some(Request::SetMicLevel { level: 0.5 }));
+        assert_eq!(Request::read(r#"{"do":"turn_mic_up"}"#), Some(Request::TurnMicUp));
+        assert_eq!(Request::read(r#"{"do":"dismiss_quiet_tip"}"#), Some(Request::DismissQuietTip));
         assert_eq!(Request::read(r#"{"do":"pill_words","on":false}"#), Some(Request::PillWords { on: false }));
         assert_eq!(Request::read(r#"{"do":"format_disk"}"#), None);
         assert_eq!(Request::read("not json"), None);

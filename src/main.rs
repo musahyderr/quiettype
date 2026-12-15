@@ -111,6 +111,10 @@ fn main() -> anyhow::Result<()> {
     sound::set_on(sounds_on);
     let words_on = repo::get_setting(&settings, mello::control::LIVE_WORDS_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
     mello::control::set_live_words(words_on);
+    let mic = repo::get_setting(&settings, mello::control::MIC_SETTING).ok().flatten().and_then(|v| v.as_str().map(str::to_string));
+    mello::control::set_mic_choice(mic);
+    let tip_given = repo::get_setting(&settings, mello::control::QUIET_TIP_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
+    mello::control::set_quiet_tip_given(tip_given);
     let _worker = pipeline::run_worker(job_rx, swap_rx, engine, move |outcome| {
         if !matches!(outcome, Outcome::Preview(_)) {
             worker_finishing.store(false, Ordering::Relaxed);
@@ -238,7 +242,42 @@ fn main() -> anyhow::Result<()> {
             }
             Event::UserEvent(AppEvent::Heard { peak, verdict }) => {
                 if let Some(w) = &app_window {
-                    w.send(&json!({ "heard": { "peak": peak, "verdict": verdict.name() } }));
+                    w.send(&json!({ "heard": { "peak": peak, "verdict": verdict.name() }, "mics": mic_state() }));
+                }
+            }
+            Event::UserEvent(AppEvent::QuietTip) => {
+                let _ = repo::set_setting(&settings, mello::control::QUIET_TIP_SETTING, &json!(true));
+                let _ = repo::set_setting(&settings, QUIET_TIP_OPEN, &json!(true));
+                println!("  tip: the microphone has been quiet for several dictations");
+                if let Some(p) = &pill {
+                    p.show_problem("Your microphone is quiet. Open mello from the tray to turn it up.");
+                }
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "quiet_tip": true, "mics": mic_state() }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::DismissQuietTip)) => {
+                let _ = repo::set_setting(&settings, QUIET_TIP_OPEN, &json!(false));
+            }
+            Event::UserEvent(AppEvent::Window(Request::SetMicrophone { name })) => {
+                println!("Microphone: {}", name.as_deref().unwrap_or("Windows' default"));
+                let _ = repo::set_setting(&settings, mello::control::MIC_SETTING, &json!(name));
+                mello::control::set_mic_choice(name);
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "mics": mic_state() }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::SetMicLevel { level })) => {
+                change_mic_level(move |_| level);
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "mics": mic_state() }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::TurnMicUp)) => {
+                change_mic_level(mello::audio::mute::turned_up);
+                let _ = repo::set_setting(&settings, QUIET_TIP_OPEN, &json!(false));
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "mics": mic_state(), "quiet_tip": false }));
                 }
             }
             Event::UserEvent(AppEvent::Partial(text)) => {
@@ -528,6 +567,46 @@ fn recent_history(conn: &db::Connection) -> serde_json::Value {
 /// says "Coming soon".
 const DONATE_URL: &str = "https://buymeacoffee.com/hydersyed";
 
+/// The quiet-microphone tip waits in the window until you turn the microphone up or close it.
+const QUIET_TIP_OPEN: &str = "quiet_tip_open";
+
+/// The microphones for the Settings picker, the one chosen, and its level in Windows.
+/// Asked on a thread of its own: Windows' audio calls want their own COM setup, which the
+/// window's thread has already set up differently.
+fn mic_state() -> serde_json::Value {
+    std::thread::spawn(|| {
+        let chosen = mello::control::mic_choice();
+        let (list, default) = mello::audio::capture::input_devices().unwrap_or_default();
+        let names: Vec<String> = list.into_iter().map(|(name, _)| name).collect();
+        // A chosen microphone that is unplugged falls back to the default, as recording does.
+        let in_use = chosen.clone().filter(|c| names.contains(c));
+        let level = mello::audio::mute::mic_level(in_use.as_deref()).ok();
+        json!({ "list": names, "chosen": chosen, "default": default, "level": level })
+    })
+    .join()
+    .unwrap_or_else(|_| json!({ "list": [] }))
+}
+
+/// Changes the level, in Windows, of the microphone mello uses. Only when you ask.
+fn change_mic_level(to: impl FnOnce(f32) -> f32 + Send + 'static) {
+    let _ = std::thread::spawn(move || {
+        let names: Vec<String> = mello::audio::capture::input_devices()
+            .map(|(list, _)| list.into_iter().map(|(name, _)| name).collect())
+            .unwrap_or_default();
+        let in_use = mello::control::mic_choice().filter(|c| names.contains(c));
+        let result = mello::audio::mute::mic_level(in_use.as_deref()).and_then(|now| {
+            let new = to(now);
+            mello::audio::mute::set_mic_level(in_use.as_deref(), new)?;
+            println!("Microphone level in Windows: {:.0}% -> {:.0}%", now * 100.0, new * 100.0);
+            Ok(())
+        });
+        if let Err(e) = result {
+            println!("  couldn't change the microphone level: {e:#}");
+        }
+    })
+    .join();
+}
+
 fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path, status: Status) -> serde_json::Value {
     let mut all = recent_history(conn);
     let text = std::fs::read_to_string(words_file).unwrap_or_default();
@@ -544,6 +623,8 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "status": status_name(status),
         "sounds": sound::is_on(),
         "pill_words": mello::control::live_words(),
+        "mics": mic_state(),
+        "quiet_tip": repo::get_setting(conn, QUIET_TIP_OPEN).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false),
         "theme": repo::get_setting(conn, mello::app::window::THEME_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "prism".into()),
         "words": { "plain": plain, "fixes": fixes, "on": mello::control::WORD_LIST_ON },

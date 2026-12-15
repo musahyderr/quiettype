@@ -69,6 +69,17 @@ impl Recorder {
         Self::open(device)
     }
 
+    /// Opens the microphone with this name (as `input_devices` lists it).
+    pub fn open_named(name: &str) -> anyhow::Result<Recorder> {
+        let (list, _) = input_devices()?;
+        let (_, device) = list
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .ok_or_else(|| anyhow::anyhow!("The microphone {name} isn't connected"))?;
+        println!("Microphone: {name}");
+        Self::open(device)
+    }
+
     /// Opens one particular microphone (see `input_devices`).
     pub fn open(device: cpal::Device) -> anyhow::Result<Recorder> {
         let supported = device

@@ -5,7 +5,7 @@
 //! for the windows and the tray (see `docs/learn/14-the-app.md`).
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use crate::app::sound::{self, Cue};
 use crate::app::{AppEvent, Notify, Status};
 use crate::audio::capture::{Recorder, needs_reopen};
-use crate::audio::mute::default_mic_muted;
+use crate::audio::capture::MicVerdict;
+use crate::audio::mute::mic_muted;
 use crate::foreground::foreground_app;
 use crate::hotkey::KeyEvent;
 use crate::audio::pieces;
@@ -75,6 +76,55 @@ pub fn set_live_words(on: bool) {
     LIVE_WORDS.store(on, Ordering::Relaxed);
 }
 
+/// The microphone you picked (by name); `None` is Windows' default.
+static MIC_CHOICE: Mutex<Option<String>> = Mutex::new(None);
+/// Set when you pick another microphone: it is opened at your next press.
+static MIC_CHANGED: AtomicBool = AtomicBool::new(false);
+/// The saved setting for the microphone choice.
+pub const MIC_SETTING: &str = "microphone";
+
+pub fn mic_choice() -> Option<String> {
+    MIC_CHOICE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub fn set_mic_choice(name: Option<String>) {
+    *MIC_CHOICE.lock().unwrap_or_else(|e| e.into_inner()) = name;
+    MIC_CHANGED.store(true, Ordering::Relaxed);
+}
+
+/// Saved once the quiet-microphone tip has been given, so it is never given twice.
+pub const QUIET_TIP_SETTING: &str = "quiet_tip_given";
+static QUIET_TIP_GIVEN: AtomicBool = AtomicBool::new(false);
+
+pub fn set_quiet_tip_given(given: bool) {
+    QUIET_TIP_GIVEN.store(given, Ordering::Relaxed);
+}
+
+/// Counts quiet dictations in a row. After `QUIET_IN_A_ROW` of them mello gives one tip,
+/// once ever. A loud enough dictation starts the count again; very short ones ("ok",
+/// "yes") say little about the microphone and are skipped.
+#[derive(Default)]
+pub struct QuietCount {
+    in_a_row: u32,
+}
+
+pub const QUIET_IN_A_ROW: u32 = 5;
+
+impl QuietCount {
+    /// Whether to give the tip now.
+    pub fn heard(&mut self, verdict: MicVerdict, seconds: f32, already_given: bool) -> bool {
+        if seconds < 1.0 {
+            return false;
+        }
+        if matches!(verdict, MicVerdict::Quiet | MicVerdict::VeryQuiet) {
+            self.in_a_row += 1;
+        } else {
+            self.in_a_row = 0;
+        }
+        !already_given && self.in_a_row >= QUIET_IN_A_ROW
+    }
+}
+
 /// What the control thread needs.
 pub struct Control {
     pub keys: Receiver<KeyEvent>,
@@ -98,6 +148,7 @@ impl Control {
         // mello says if part of what you said never arrived.
         let mut started_at = Instant::now();
         let mut glitches_at_start = 0u32;
+        let mut quiet = QuietCount::default();
         let mut recording_now = false;
         // Hands-free: a tap started it, and the next press finishes it.
         let mut hands_free = false;
@@ -203,6 +254,9 @@ impl Control {
                     skip_next_up = false;
                     pressed_at = Instant::now();
                     self.cancelled.store(false, Ordering::Relaxed);
+                    if MIC_CHANGED.swap(false, Ordering::Relaxed) {
+                        recorder = None; // you picked another microphone
+                    }
                     if recorder.as_ref().is_some_and(Recorder::failed) {
                         println!("The microphone was disconnected. Reopening it...");
                         recorder = None;
@@ -271,7 +325,12 @@ impl Control {
                     self.finishing.store(true, Ordering::Relaxed);
                     let spoken_secs = recording.seconds();
                     let loudest = crate::audio::capture::peak(&recording.samples);
-                    (self.notify)(AppEvent::Heard { peak: loudest, verdict: crate::audio::capture::MicVerdict::of(loudest) });
+                    let verdict = MicVerdict::of(loudest);
+                    (self.notify)(AppEvent::Heard { peak: loudest, verdict });
+                    if quiet.heard(verdict, spoken_secs, QUIET_TIP_GIVEN.load(Ordering::Relaxed)) {
+                        QUIET_TIP_GIVEN.store(true, Ordering::Relaxed);
+                        (self.notify)(AppEvent::QuietTip);
+                    }
                     report_lost_sound(spoken_secs, started_at.elapsed().as_secs_f32(), crate::audio::capture::glitches() - glitches_at_start);
                     keep_for_checking(&recording);
                     let ch = recording.channels.max(1) as usize;
@@ -339,6 +398,29 @@ mod tap_tests {
     use super::*;
 
     #[test]
+    fn the_quiet_tip_comes_after_five_quiet_dictations_in_a_row() {
+        let mut q = QuietCount::default();
+        for _ in 0..4 {
+            assert!(!q.heard(MicVerdict::Quiet, 3.0, false));
+        }
+        assert!(q.heard(MicVerdict::VeryQuiet, 3.0, false), "the fifth");
+        assert!(!QuietCount { in_a_row: 9 }.heard(MicVerdict::Quiet, 3.0, true), "never twice");
+    }
+
+    #[test]
+    fn a_good_dictation_starts_the_count_again_and_short_ones_dont_count() {
+        let mut q = QuietCount::default();
+        for _ in 0..4 {
+            q.heard(MicVerdict::Quiet, 3.0, false);
+        }
+        assert!(!q.heard(MicVerdict::Quiet, 0.5, false), "a short 'ok' says little");
+        assert!(!q.heard(MicVerdict::Good, 3.0, false));
+        for _ in 0..4 {
+            assert!(!q.heard(MicVerdict::Quiet, 3.0, false));
+        }
+    }
+
+    #[test]
     fn a_quick_tap_keeps_listening() {
         assert_eq!(on_release(Duration::from_millis(150), false), Release::KeepListening);
     }
@@ -372,9 +454,18 @@ impl Control {
 
 /// Opens the default microphone, warning if Windows has it muted.
 fn open_microphone(notify: &Notify) -> Option<Recorder> {
-    match Recorder::open_default() {
+    let choice = mic_choice();
+    let opened = match &choice {
+        Some(name) => Recorder::open_named(name).or_else(|e| {
+            // Unplugged headset: use Windows' default until it is back.
+            println!("  {e:#}; using Windows' default microphone");
+            Recorder::open_default()
+        }),
+        None => Recorder::open_default(),
+    };
+    match opened {
         Ok(rec) => {
-            if matches!(default_mic_muted(), Ok(true)) {
+            if matches!(mic_muted(choice.as_deref()), Ok(true)) {
                 tell(notify, "Your microphone is muted in Windows. Unmute it, or mello will hear nothing.");
             }
             Some(rec)
@@ -387,7 +478,7 @@ fn open_microphone(notify: &Notify) -> Option<Recorder> {
 }
 
 fn explain_silence(notify: &Notify) {
-    match default_mic_muted() {
+    match mic_muted(mic_choice().as_deref()) {
         Ok(true) => tell(notify, "Heard nothing: your microphone is muted in Windows. Unmute it and try again."),
         _ => tell(notify, "Heard nothing at all: the microphone stopped sending sound. Reopening it..."),
     }
