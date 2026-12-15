@@ -12,3 +12,13 @@ long text, which made a slow graphics chip look three times faster than it is.
 - **Changes:** volume raised to a peak of 0.5, stored as raw 16-bit 16 kHz mono (8.76 s).
 - **Words:** "All nouns, alongside the word Sie for you, always begin with a capital letter,
   even in the middle of a sentence."
+
+## opencc/
+
+OpenCC's Simplified → Traditional Chinese tables, used to write Cantonese in Traditional
+characters (`stt::traditional`).
+
+- **Source:** https://github.com/BYVoid/OpenCC, `data/dictionary/STCharacters.txt` and
+  `STPhrases.txt`, pinned commit `4a864b33bb70ebd3254a05e332e8a8c64d3895b5`.
+- **Licence:** Apache 2.0 (`opencc/LICENSE`). Copyright Carbo Kuo and the OpenCC contributors.
+- **Changes:** none.

@@ -140,3 +140,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** each preview transcribed only the last 4 s of what wasn't in a finished piece yet. That window started mid-word and left out the speech between the last piece and it, so whole stretches vanished from the pill and the cut-off start was misheard. Separately, the pill's word-by-word reveal could queue 1.2 s behind, on top of a once-a-second preview.
 - **Fix:** previews cover everything not yet in a piece; to keep that short, a piece is cut between two words (the quietest slice) once about 7 s is waiting with no pause (`pieces::find_cut_within`). Previews every 0.6 s; the reveal never queues more than 0.32 s.
 - **Rule:** a live preview must be built from the same audio the final uses, never a clipped window of it. Replay a real recording (`examples/preview_check`) and compare every preview with the final text.
+
+## Cantonese "failed" though it was heard right (2026-12-15)
+- **What happened:** SenseVoice scored 35% character errors on Cantonese.
+- **Root cause:** it writes Simplified characters; the test sentences (and Hong Kong) use Traditional. The words were right, the script was not.
+- **Fix:** Cantonese output goes through OpenCC's Simplified → Traditional tables (`stt::traditional`): 3.4%.
+- **Rule:** before accepting a failing score, read a few said/heard pairs. Fix a systematic difference only when users would want the fix too (Hong Kong users do write Traditional); never loosen the scorer to make a number pass.

@@ -10,8 +10,8 @@ every result, including the failures. The code's copy of the passes is `catalog:
 - **Tool:** `cargo run --release --example language_check -- <lang>`, plus `--all-models`
   or `--model <id>`. Clips are cached in `%LOCALAPPDATA%\mello\debug\fleurs\`, never in git.
 - **Score:** word error rate (WER), the share of words wrong, missing or extra, after removing
-  punctuation and capitals. For Chinese, Japanese and Thai, which don't put spaces between
-  words, character error rate (CER) is used instead.
+  punctuation and capitals. For Chinese, Cantonese, Japanese and Thai, which don't put spaces
+  between words, character error rate (CER) is used instead.
 - **Pass:** WER ≤ 30%, or CER ≤ 20%. The same bar for every language.
 - **Fairness:** every clip is brought to a normal volume first. A few FLEURS recordings are
   so quiet that mello's silence trimmer would throw them away, and that would test the
@@ -21,7 +21,7 @@ every result, including the failures. The code's copy of the passes is `catalog:
 
 ## Results (December 2026)
 
-### Offered: 27 languages
+### Offered: 30 languages
 
 | Language | Model | Error | Time per clip |
 |---|---|---|---|
@@ -49,6 +49,9 @@ every result, including the failures. The code's copy of the passes is `catalog:
 | Hungarian | Whisper turbo | 23.2% | 21.5 s |
 | Danish | Whisper turbo | 24.5% | 17.5 s |
 | Thai | Whisper turbo (high precision) | 12.1% CER | 12.7 s |
+| Cantonese | SenseVoice | 3.4% CER | 0.5 s |
+| Chinese (Mandarin) | SenseVoice | 6.4% CER | 0.5 s |
+| Japanese | SenseVoice | 10.5% CER | 0.5 s |
 | Korean | Whisper turbo (high precision) | 18.8% | 25.4 s* |
 | Arabic | Whisper turbo (high precision) | 19.7% | 35.5 s* |
 | Indonesian | Whisper turbo (high precision) | 20.3% | 9.7 s |
@@ -60,7 +63,7 @@ every result, including the failures. The code's copy of the passes is `catalog:
 \* Measured while something else was using the laptop. Hindi's time on an idle laptop was
 about a third of its time on a busy one.
 
-### Not offered: 10 languages
+### Not offered: 8 languages
 
 | Language | Best result | Why it's hidden |
 |---|---|---|
@@ -68,14 +71,12 @@ about a third of its time on a busy one.
 | Lithuanian | 32.3% (Parakeet v3), 55.3% (Whisper turbo) | over 30% |
 | Maltese | 39.9% (Parakeet v3), 74.9% (Whisper turbo) | over 30% |
 | Swedish | 31.1% (Parakeet v3), 44.3% (Whisper turbo) | over 30% |
-| Chinese | 20.5% CER (Whisper turbo) | just over 20% |
-| Japanese | 27.9% CER (Whisper turbo) | over 20% |
 | Turkish | 30.3% (Whisper turbo) | just over 30% |
 | Vietnamese | 30.1% (Whisper turbo) | just over 30% |
 | Persian | 30.2% (Whisper turbo) | just over 30% |
 | Bengali | 87.7% (Whisper turbo) | far over 30% |
 
-Chinese, Turkish, Vietnamese and Persian missed by under a point. They stay hidden, because
+Turkish, Vietnamese and Persian missed by under a point. They stay hidden, because
 the bar is the same for every language. A test on more clips, or on a speaker's own
 recordings, could bring them in.
 
@@ -84,6 +85,9 @@ recordings, could bring them in.
 | Language | Model | Error |
 |---|---|---|
 | Hindi | Whisper small | 65.0% |
+| Chinese | Whisper turbo | 20.5% CER |
+| Japanese | Whisper turbo | 27.9% CER |
+| Korean | SenseVoice | 38.9% (doubles syllables, 를를; spaces words differently) |
 | Urdu | Whisper small | 35.1% |
 | Danish, Greek, Hungarian, Slovenian | Parakeet v3 | 31.8%, 43.0%, 31.6%, 41.5% |
 
@@ -92,6 +96,17 @@ words in three wrong in Hindi.
 
 Whisper small was never checked for the European languages, so it isn't offered for them.
 A model is offered only for the languages it has passed.
+
+## SenseVoice and Cantonese
+
+SenseVoice (Alibaba) writes a clip in about half a second, where Whisper turbo takes 10–35 s.
+It passed Chinese, Cantonese and Japanese, and is recommended for them. For Korean it failed,
+so Korean stays on Whisper turbo.
+
+Cantonese first scored 35.3%, though almost every sentence was heard right: SenseVoice writes
+Simplified characters (两周), and Hong Kong writes Traditional (兩週). mello now rewrites its
+Cantonese in Traditional characters with OpenCC's tables (`stt::traditional`), which brought it
+to 3.4%. Mandarin stays in Simplified.
 
 ## Speed findings
 

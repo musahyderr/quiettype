@@ -50,7 +50,7 @@ const RUNTIME_DLL: &str = "sherpa-onnx-c-api.dll";
 /// Tells Windows where to load the sherpa-onnx DLLs from: next to mello.exe when they're
 /// there (an installed mello), otherwise the build folder (tests while developing).
 /// Must run before the first sherpa-onnx call (see build.rs).
-fn point_windows_at_runtime() -> anyhow::Result<()> {
+pub(super) fn point_windows_at_runtime() -> anyhow::Result<()> {
     use windows::Win32::System::LibraryLoader::SetDllDirectoryW;
     use windows::core::HSTRING;
 

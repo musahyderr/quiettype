@@ -1,8 +1,8 @@
 //! Block 8a: the model catalog. Every speech model mello can offer, with exactly where each
 //! file comes from (pinned to one version) and its sha256 fingerprint.
 //!
-//! Sources are the original makers only: official whisper.cpp files, and NVIDIA's Parakeet as
-//! exported by the sherpa-onnx project. Never Handy's copies.
+//! Sources are the original makers only: official whisper.cpp files, and NVIDIA's Parakeet and
+//! Alibaba's SenseVoice as exported by the sherpa-onnx project. Never Handy's copies.
 
 /// One file of a model.
 #[derive(Debug)]
@@ -40,7 +40,7 @@ impl Weight {
 pub struct ModelInfo {
     /// Our name for it; also the folder it's saved in under `models\`.
     pub id: &'static str,
-    /// Which engine runs it: "whisper" or "parakeet".
+    /// Which engine runs it: "whisper", "parakeet" or "sense_voice".
     pub family: &'static str,
     /// Every language it can transcribe (ISO codes, e.g. "en", "hi"). One download serves them all.
     pub languages: &'static [&'static str],
@@ -94,6 +94,13 @@ pub const PARAKEET_V3_LANGS: &[&str] = &[
 /// Languages served only by multilingual Whisper.
 pub const WHISPER_ONLY_LANGS: &[&str] = &["hi", "ur", "ar", "zh", "ja", "ko", "tr", "id", "vi", "fa", "th", "bn"];
 
+/// Languages SenseVoice is recommended for: it passed, and writes in about half a second
+/// where Whisper turbo takes many.
+const SENSE_VOICE_FIRST: &[&str] = &["zh", "yue", "ja"];
+
+/// Whisper turbo is recommended for the rest of the Whisper-only languages.
+const TURBO_FIRST: &[&str] = &["hi", "ur", "ar", "ko", "tr", "id", "vi", "fa", "th", "bn"];
+
 /// Every language multilingual Whisper is offered for (the two lists above).
 const WHISPER_LANGS: &[&str] = &[
     "bg", "hr", "cs", "da", "nl", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl",
@@ -122,6 +129,15 @@ macro_rules! whisper_cpp {
 }
 
 const WHISPER_CREDIT: &str = "Whisper by OpenAI; GGML file from the whisper.cpp project.";
+
+macro_rules! sense_voice {
+    ($file:literal) => {
+        concat!(
+            "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/",
+            $file
+        )
+    };
+}
 
 /// Every model, in the order they're offered.
 pub static CATALOG: &[ModelInfo] = &[
@@ -238,6 +254,32 @@ pub static CATALOG: &[ModelInfo] = &[
         ],
     },
     ModelInfo {
+        id: "sense-voice-small",
+        family: "sense_voice",
+        languages: &["zh", "yue", "ja", "ko"],
+        display_name: "SenseVoice",
+        blurb: "Fast for Chinese, Cantonese, Japanese and Korean: about a second, where Whisper takes many.",
+        licence: "FunASR Model License 1.1",
+        credit: "SenseVoice Small by Alibaba (FunAudioLLM); ONNX export by the sherpa-onnx project (k2-fsa).",
+        source_url: "https://github.com/FunAudioLLM/SenseVoice",
+        weight: Weight::Light,
+        recommended_for: SENSE_VOICE_FIRST,
+        files: &[
+            ModelFile {
+                name: "model.int8.onnx",
+                url: sense_voice!("model.int8.onnx"),
+                size_bytes: 239_233_841,
+                sha256: "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+            },
+            ModelFile {
+                name: "tokens.txt",
+                url: sense_voice!("tokens.txt"),
+                size_bytes: 315_894,
+                sha256: "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+            },
+        ],
+    },
+    ModelInfo {
         id: "whisper-large-v3-turbo-q5",
         family: "whisper",
         languages: WHISPER_LANGS,
@@ -265,7 +307,7 @@ pub static CATALOG: &[ModelInfo] = &[
         credit: WHISPER_CREDIT,
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
         weight: Weight::Heavy,
-        recommended_for: WHISPER_ONLY_LANGS,
+        recommended_for: TURBO_FIRST,
         files: &[ModelFile {
             name: "ggml-large-v3-turbo-q8_0.bin",
             url: whisper_cpp!("ggml-large-v3-turbo-q8_0.bin"),
@@ -302,7 +344,8 @@ pub fn for_language(lang: &str) -> Vec<&'static ModelInfo> {
 }
 
 /// (language, model) pairs that PASSED the real-speech check (`examples/language_check.rs`):
-/// at most 30% of words wrong (20% of characters for Thai), on 10 FLEURS clips.
+/// at most 30% of words wrong (20% of characters for Chinese, Cantonese, Japanese and Thai),
+/// on 10 FLEURS clips.
 /// Only these are offered. A pair that failed, or was never checked, stays hidden (fail closed).
 /// Full results, including the failures: `docs/languages.md`.
 pub const PASSED_CHECK: &[(&str, &str)] = &[
@@ -331,6 +374,9 @@ pub const PASSED_CHECK: &[(&str, &str)] = &[
     ("ko", "whisper-large-v3-turbo-q8"),   // 18.8%
     ("id", "whisper-large-v3-turbo-q8"),   // 20.3%
     ("th", "whisper-large-v3-turbo-q8"),   // 12.1% character errors
+    ("zh", "sense-voice-small"),           // 6.4% character errors, 0.5 s a clip
+    ("yue", "sense-voice-small"),          // 3.4% character errors (written in Traditional)
+    ("ja", "sense-voice-small"),           // 10.5% character errors
     ("hi", "whisper-large-v3-turbo-q5"),   // 28.8%
     ("ur", "whisper-large-v3-turbo-q5"),   // 23.7%
     ("da", "whisper-large-v3-turbo-q5"),   // 24.5%
@@ -376,10 +422,10 @@ mod tests {
     }
 
     #[test]
-    fn every_language_has_one_to_three_models_one_recommended() {
-        for lang in std::iter::once(&"en").chain(PARAKEET_V3_LANGS).chain(WHISPER_ONLY_LANGS) {
+    fn every_language_has_one_to_four_models_one_recommended() {
+        for lang in std::iter::once(&"en").chain(PARAKEET_V3_LANGS).chain(WHISPER_ONLY_LANGS).chain(&["yue"]) {
             let models = for_language(lang);
-            assert!((1..=3).contains(&models.len()), "{lang}: {} models", models.len());
+            assert!((1..=4).contains(&models.len()), "{lang}: {} models", models.len());
             let rec = models.iter().filter(|m| m.recommended_in(lang)).count();
             assert_eq!(rec, 1, "{lang}: exactly one recommended");
             assert!(models[0].recommended_in(lang), "{lang}: recommended comes first");
@@ -392,6 +438,16 @@ mod tests {
             assert_eq!(m.languages, &["en"], "{}", m.id);
         }
         assert!(!ids("hi").iter().any(|id| id.ends_with("-en")));
+    }
+
+    #[test]
+    fn sense_voice_first_for_chinese_cantonese_japanese_even_on_a_low_laptop() {
+        use crate::hardware::Power;
+        for lang in ["zh", "yue", "ja"] {
+            assert_eq!(recommended_for(lang, Power::Low).unwrap().id, "sense-voice-small", "{lang}");
+            assert_eq!(recommended_for(lang, Power::High).unwrap().id, "sense-voice-small", "{lang}");
+        }
+        assert_eq!(recommended_for("ko", Power::High).unwrap().id, "whisper-large-v3-turbo-q8", "Korean failed SenseVoice");
     }
 
     #[test]

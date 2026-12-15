@@ -12,7 +12,7 @@ pub struct Language {
     pub native: &'static str,
 }
 
-/// Every language the catalog has models for (37).
+/// Every language the catalog has models for (38).
 pub static LANGUAGES: &[Language] = &[
     Language { code: "en", english: "English", native: "English" },
     Language { code: "ar", english: "Arabic", native: "العربية" },
@@ -51,6 +51,7 @@ pub static LANGUAGES: &[Language] = &[
     Language { code: "uk", english: "Ukrainian", native: "Українська" },
     Language { code: "ur", english: "Urdu", native: "اردو" },
     Language { code: "vi", english: "Vietnamese", native: "Tiếng Việt" },
+    Language { code: "yue", english: "Cantonese", native: "粵語" },
 ];
 
 /// A language by its code.
@@ -85,7 +86,7 @@ mod tests {
         for l in LANGUAGES {
             assert!(!catalog::for_language(l.code).is_empty(), "{} has no model", l.code);
         }
-        assert_eq!(LANGUAGES.len(), 37);
+        assert_eq!(LANGUAGES.len(), 38);
     }
 
     #[test]
@@ -102,11 +103,11 @@ mod tests {
     fn untested_languages_are_hidden() {
         assert!(offered().iter().all(|l| !catalog::offered_for(l.code).is_empty()));
         let codes: Vec<_> = offered().iter().map(|l| l.code).collect();
-        assert_eq!(codes.len(), 27, "{codes:?}");
-        for hidden in ["lv", "lt", "mt", "sv", "zh", "ja", "tr", "vi", "fa", "bn"] {
+        assert_eq!(codes.len(), 30, "{codes:?}");
+        for hidden in ["lv", "lt", "mt", "sv", "tr", "vi", "fa", "bn"] {
             assert!(!codes.contains(&hidden), "{hidden} failed the check");
         }
-        for shown in ["en", "hi", "ur", "de", "da", "ar", "th"] {
+        for shown in ["en", "hi", "ur", "de", "da", "ar", "th", "zh", "yue", "ja"] {
             assert!(codes.contains(&shown), "{shown} passed the check");
         }
     }
