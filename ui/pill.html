@@ -13,7 +13,7 @@
     pill.listen()       the mercury drop, moving with your voice
     pill.level(v)       how loud you are right now, 0..1
     pill.partial(t)     what you've said so far, while you speak
-    pill.work()         while the model finishes (the bead alone; no words)
+    pill.work()         "Transcribing…", "Pondering…"… while the model finishes
     pill.typed(t)       done: says so, folds back into the drop and fades (the text is
                         already in your app, so it isn't shown again)
     pill.problem(t)     a short problem, then fades away
@@ -106,8 +106,8 @@
     to { -webkit-mask-position: 0 0; mask-position: 0 0; }
   }
 
-  /* Done, after the text is typed: plain text. In the small capsule it sits beside the bead;
-     in an open card, under the words. (While it writes, the bead alone shows it's working.) */
+  /* While it finishes: a word that changes now and then, with light running through it.
+     In the small capsule it sits beside the bead; in an open card, under the words. */
   .label { position: absolute; left: 40px; top: 0; bottom: 0; z-index: 2; display: grid; align-items: center;
     font: 400 12px var(--ui); letter-spacing: 0.01em; opacity: 0; pointer-events: none; transition: opacity 300ms ease 150ms; }
   .card.working .label { opacity: 1; }
@@ -118,9 +118,13 @@
     font: 500 11px var(--ui); font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
     color: rgba(236, 236, 238, 0.55); opacity: 0; pointer-events: none; transition: opacity 260ms ease 200ms; }
   .card.open .timer { opacity: 1; }
-  .label span { grid-area: 1 / 1; display: inline-block; white-space: nowrap; color: var(--word);
-    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7)); animation: word-in 520ms var(--ease) both; }
-  .label span.going { animation: word-out 320ms ease both; }
+  .label span { grid-area: 1 / 1; display: inline-block; white-space: nowrap;
+    background: linear-gradient(90deg, #b9bcc5 0%, #ffffff 45%, #b9bcc5 60%) 0 0 / 220% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
+    animation: shimmer 2.4s ease-in-out infinite, word-in 520ms var(--ease) both; }
+  .label span.going { animation: shimmer 2.4s ease-in-out infinite, word-out 320ms ease both; }
+  @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -100% 0; } }
   @keyframes word-in { from { opacity: 0; transform: translateY(5px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
   @keyframes word-out { to { opacity: 0; transform: translateY(-5px); filter: blur(3px); } }
 
@@ -329,12 +333,14 @@ I18N_JS
   const S = { mode: "hidden", voice: 0, calm: false, live: false, leaving: false, lastPreview: [] };
   let hideTimer = 0;
 
-  // ---- While it finishes: no words, just the bead; Done when it's typed ----
+  // ---- While it finishes: one word, picked at random each time, held until Done ----
+  const BUSY = ["Transcribing", "Pondering", "Slithering"];
   const label = $(".label");
   let busyTimer = 0;
   function startBusy() {
     stopBusy();
-    label.replaceChildren();
+    const word = BUSY[Math.floor(Math.random() * BUSY.length)];
+    label.replaceChildren(Object.assign(document.createElement("span"), { textContent: T(word) + "…" }));
   }
   function stopBusy() { clearInterval(busyTimer); busyTimer = 0; }
 
@@ -712,13 +718,13 @@ I18N_JS
   }
   requestAnimationFrame(frame);
 
-  // Warm-up: the first time the Done label (shadow, blur) is drawn, the graphics card
-  // prepares those effects, which cost one visible hitch the first time mello finished a
-  // sentence. Draw them once now, nearly invisible, and throw them away.
+  // Warm-up: the first time the shimmering word (gradient text, shadow, blur) is drawn, the
+  // graphics card prepares those effects, which cost one visible 80 ms hitch the first time
+  // mello finished a sentence. Draw them once now, nearly invisible, and throw them away.
   const warm = document.createElement("div");
   warm.className = "label";
   warm.style.cssText = "opacity:0.01;position:fixed;left:0;top:0;";
-  warm.innerHTML = "<span>Done</span><span class='going'>Done</span>";
+  warm.innerHTML = "<span>Transcribing…</span><span class='going'>Pondering…</span>";
   document.body.appendChild(warm);
   setTimeout(() => warm.remove(), 1500);
 })();

@@ -8,8 +8,8 @@
 [hidden] { display: none !important; }
 /* mello's window, ported from the owner's own Quiet Type settings design (quiet-type's
    qt.css, theme.css, qtTheme.ts, QtHero.tsx, SceneBackground.tsx, qtShaders.ts; no Handy
-   code): a quiet left column with numbered sections, a thin page heading with one italic
-   serif word in the page's accent, mono group titles over a hairline, the living mercury
+   code): a quiet left column with numbered sections, a thin plain page heading (one font,
+   one colour), mono group titles over a hairline, the living mercury
    drop that splashes when the pointer arrives, and the colour-theme scenes painted behind
    one even veil. Fonts and scenes are filled in by Rust (src/app/window.rs). */
 @font-face { font-family: "Manrope"; src: FONT_MANROPE; font-weight: 200 800; }
@@ -96,7 +96,8 @@ button { cursor: pointer; }
 .qt-page > section.on { display: block; animation: qt-in .32s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes qt-in { from { opacity: 0; transform: translateY(6px); } }
 .qt-page-head h1 { margin: 0 0 20px; font-weight: 300; font-size: 42px; line-height: 1.1; letter-spacing: -.025em; }
-.qt-page-head em { font: italic 400 1em var(--serif); letter-spacing: 0; color: var(--accent); }
+/* The heading is one plain phrase: no italic word, no second colour. */
+.qt-page-head em { font: inherit; letter-spacing: inherit; color: inherit; }
 .qt-group-title { display: flex; align-items: center; gap: 12px; margin: 26px 0 4px; font: 400 12px var(--mono);
   letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
 .qt-group-title::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -187,7 +188,7 @@ body[data-status="paused"] .qt-statusbar .dot { background: var(--mid); }
 .copy:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
 .copy.done { color: var(--accent); }
 .empty { padding: 40px 0; text-align: center; color: var(--ink-3); border: 0 !important; display: block !important; }
-.empty b { display: block; font: italic 400 24px var(--serif); color: var(--text); margin-bottom: 4px; }
+.empty b { display: block; font: 400 22px "Manrope", sans-serif; letter-spacing: -.01em; color: var(--text); margin-bottom: 4px; }
 
 /* Words */
 .note { padding: 12px 16px; border-radius: 10px; background: var(--wash); color: var(--ink-2); font-size: 13px; margin: 0 0 6px; }
@@ -209,7 +210,7 @@ body[data-status="paused"] .qt-statusbar .dot { background: var(--mid); }
 .savebar span { font-size: 13px; color: var(--ink-3); }
 
 /* Voices and About */
-.model-name { font: italic 400 36px/1.15 var(--serif); margin: 10px 0 4px; }
+.model-name { font: 300 32px/1.15 "Manrope", sans-serif; letter-spacing: -.02em; margin: 10px 0 4px; }
 dl { display: grid; grid-template-columns: 130px 1fr; gap: 10px 20px; margin: 14px 0 0; }
 dt { font: 11.5px/24px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--ink-3); }
 dd { margin: 0; }
