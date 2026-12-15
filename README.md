@@ -14,6 +14,26 @@ words are typed wherever your cursor is: in any app.
 **Download:** [quiet-type.pages.dev](https://quiet-type.pages.dev) or the
 [latest release](https://github.com/musahyderr/quiettype/releases/latest) (Windows 10 and 11, 64-bit).
 
+## Languages and voices
+
+**32 languages:** Arabic, Bulgarian, Cantonese, Chinese (Mandarin), Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Gujarati, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Slovak, Slovenian, Spanish, Telugu, Thai, Turkish, Ukrainian, Urdu.
+
+Each voice was tested on real speech before it was offered, and the app shows how it scored.
+You pick a voice in the app; it downloads once from its makers' published files and is checked
+by fingerprint. The voices are not part of this repository and keep their own licences:
+
+| Voice | Made by | Languages | Licence |
+|---|---|---|---|
+| [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | NVIDIA | English and 15 European languages | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Whisper](https://github.com/openai/whisper) | OpenAI | English, Arabic, Danish, Greek, Hungarian, Indonesian, Korean, Slovenian, Thai, Urdu | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) |
+| [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) | Alibaba (FunAudioLLM) | Chinese, Cantonese, Japanese | [FunASR Model License 1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE) |
+| [Dolphin](https://github.com/DataoceanAI/Dolphin) | DataoceanAI and Tsinghua University | Thai | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [Omnilingual ASR](https://github.com/facebookresearch/omnilingual-asr) | Meta | Arabic, Gujarati, Hindi, Telugu, Turkish | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+
+Voice files are converted by the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) projects. The full list, with every file's
+address and fingerprint, is in [`src/catalog.rs`](src/catalog.rs).
+
 ## How it's built
 
 Quiet Type (code name *mello*) is written from scratch in Rust. Speech recognition runs through
