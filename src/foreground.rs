@@ -51,3 +51,40 @@ mod tests {
         let _ = foreground_app(); // may be None in a test runner; must not crash
     }
 }
+
+/// True when the app in front runs as administrator and Quiet Type doesn't. Windows then
+/// silently drops the keys Quiet Type sends it (a protection called UIPI), so the words must
+/// be pasted by you instead. Windows also refuses to show us such an app's details: that
+/// refusal is the sign.
+pub fn front_app_is_admin() -> bool {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    // SAFETY: plain Win32 calls; every handle opened here is closed before returning.
+    unsafe {
+        let elevated = |process: HANDLE| -> Option<bool> {
+            let mut token = HANDLE::default();
+            OpenProcessToken(process, TOKEN_QUERY, &mut token).ok()?;
+            let mut info = TOKEN_ELEVATION::default();
+            let mut len = 0u32;
+            let ok = GetTokenInformation(token, TokenElevation, Some((&mut info as *mut TOKEN_ELEVATION).cast()), std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut len);
+            let _ = CloseHandle(token);
+            ok.ok()?;
+            Some(info.TokenIsElevated != 0)
+        };
+        if elevated(GetCurrentProcess()) == Some(true) {
+            return false; // Quiet Type itself runs as administrator: nothing is blocked
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        if pid == 0 {
+            return false;
+        }
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        // Can't read its token: it runs above us (administrator). Can read it: ask directly.
+        let answer = elevated(process).unwrap_or(true);
+        let _ = CloseHandle(process);
+        answer
+    }
+}

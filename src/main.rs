@@ -172,7 +172,16 @@ fn run() -> anyhow::Result<()> {
         }
         match outcome {
             Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name, session } => {
-                match typing::type_text(&text) {
+                if mello::foreground::front_app_is_admin() {
+                    // Windows would silently drop our keys: leave the words for you to paste.
+                    match typing::copy_for_you(&text) {
+                        Ok(()) => {
+                            println!("  copied (the app in front runs as administrator): {text}");
+                            worker_notify(AppEvent::Problem(mello::i18n::t("That app runs as administrator, so Windows won't let Quiet Type type into it. Your words are copied: press Ctrl+V.")));
+                        }
+                        Err(e) => worker_notify(AppEvent::Problem(format!("Couldn't copy it: {e:#}"))),
+                    }
+                } else { match typing::type_text(&text) {
                     Ok(()) => {
                         println!("  typed in {latency_ms} ms: {text}");
                         worker_notify(AppEvent::Typed(text.clone()));
@@ -181,7 +190,7 @@ fn run() -> anyhow::Result<()> {
                         println!("  couldn't type it ({e:#}). The text was: {text}");
                         worker_notify(AppEvent::Problem(format!("Couldn't type it: {e:#}")));
                     }
-                }
+                } }
                 let row = repo::NewTranscript {
                     duration_ms,
                     language: worker_language.lock().map(|l| l.clone()).unwrap_or_default(),

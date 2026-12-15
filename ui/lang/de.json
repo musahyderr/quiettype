@@ -343,5 +343,6 @@
   "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "Deine Version, Windows, Stimme und Einstellungen, bereit zum Einfügen in eine E-Mail oder ein GitHub-Issue. Nichts wird gesendet, und deine Diktate sind nie dabei.",
   "Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and \"Let desktop apps access your microphone\", in Windows' privacy settings.": "Windows blockiert das Mikrofon, daher hört Quiet Type nur Stille. Schalte in den Datenschutzeinstellungen von Windows den Mikrofonzugriff und „Desktop-Apps den Zugriff auf das Mikrofon erlauben“ ein.",
   "Open privacy settings": "Datenschutzeinstellungen öffnen",
-  "Windows is blocking the microphone.": "Windows blockiert das Mikrofon."
+  "Windows is blocking the microphone.": "Windows blockiert das Mikrofon.",
+  "That app runs as administrator, so Windows won't let Quiet Type type into it. Your words are copied: press Ctrl+V.": "Diese App läuft als Administrator, daher lässt Windows Quiet Type nicht hineinschreiben. Deine Worte sind kopiert: drücke Ctrl+V."
 }

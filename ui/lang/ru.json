@@ -343,5 +343,6 @@
   "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "Ваша версия, Windows, голос и настройки — готово для вставки в письмо или задачу на GitHub. Ничего не отправляется, и ваши диктовки никогда не включаются.",
   "Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and \"Let desktop apps access your microphone\", in Windows' privacy settings.": "Windows блокирует микрофон, поэтому Quiet Type слышит только тишину. Включите доступ к микрофону и «Разрешить классическим приложениям доступ к микрофону» в параметрах конфиденциальности Windows.",
   "Open privacy settings": "Открыть параметры конфиденциальности",
-  "Windows is blocking the microphone.": "Windows блокирует микрофон."
+  "Windows is blocking the microphone.": "Windows блокирует микрофон.",
+  "That app runs as administrator, so Windows won't let Quiet Type type into it. Your words are copied: press Ctrl+V.": "Это приложение запущено от имени администратора, поэтому Windows не даёт Quiet Type печатать в нём. Ваши слова скопированы: нажмите Ctrl+V."
 }

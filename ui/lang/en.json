@@ -343,5 +343,6 @@
   "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "Under Copy details for a bug report.",
   "Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and \"Let desktop apps access your microphone\", in Windows' privacy settings.": "Talk page, microphone: shown when Windows' privacy settings block the microphone. Quote Windows' own wording for the switch in your language.",
   "Open privacy settings": "Button: opens Windows' microphone privacy page.",
-  "Windows is blocking the microphone.": "Welcome, try step: before the Open privacy settings link."
+  "Windows is blocking the microphone.": "Welcome, try step: before the Open privacy settings link.",
+  "That app runs as administrator, so Windows won't let Quiet Type type into it. Your words are copied: press Ctrl+V.": "Shown after a dictation into an app running as administrator (Task Manager, an admin terminal). Keep Ctrl+V as it is."
 }

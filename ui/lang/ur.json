@@ -343,5 +343,6 @@
   "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "آپ کا ورژن، Windows، آواز اور ترتیبات، ای میل یا GitHub issue میں چسپاں کرنے کے لیے تیار۔ کچھ نہیں بھیجا جاتا، اور آپ کی املا کبھی شامل نہیں ہوتی۔",
   "Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and \"Let desktop apps access your microphone\", in Windows' privacy settings.": "Windows مائیکروفون کو روک رہا ہے، اس لیے Quiet Type کو صرف خاموشی سنائی دیتی ہے۔ Windows کی رازداری کی ترتیبات میں مائیکروفون تک رسائی اور \"ڈیسک ٹاپ ایپس کو مائیکروفون تک رسائی دیں\" آن کریں۔",
   "Open privacy settings": "رازداری کی ترتیبات کھولیں",
-  "Windows is blocking the microphone.": "Windows مائیکروفون کو روک رہا ہے۔"
+  "Windows is blocking the microphone.": "Windows مائیکروفون کو روک رہا ہے۔",
+  "That app runs as administrator, so Windows won't let Quiet Type type into it. Your words are copied: press Ctrl+V.": "یہ ایپ ایڈمنسٹریٹر کے طور پر چل رہی ہے، اس لیے Windows Quiet Type کو اس میں ٹائپ نہیں کرنے دیتا۔ آپ کے الفاظ کاپی ہو گئے ہیں: Ctrl+V دبائیں۔"
 }
