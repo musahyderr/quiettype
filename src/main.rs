@@ -809,7 +809,8 @@ const MOTION_SETTING: &str = "motion";
 /// What the pill says when a recording gave nothing to type.
 fn skipped_message(why: &str) -> String {
     match why {
-        "too short" => format!("I didn't hear speech. Hold {} while you speak, a little closer to the mic.", hotkey::key_name(hotkey::talk_key())),
+        // True for every talk mode (hold, tap, press to start): it says what to change, not how to press.
+        "too short" => "I didn't hear speech. Try a little closer to the microphone.".into(),
         "silent" => "Heard nothing: check that your microphone isn't muted.".into(),
         _ => "I didn't catch any words. Try again.".into(),
     }
