@@ -331,5 +331,10 @@
   "Quiet Type waits by the clock when you sign in, ready for your key.": "ينتظر Quiet Type بجوار الساعة عند تسجيل الدخول، جاهزًا لمفتاحك.",
   "Minimise": "تصغير",
   "Maximise": "تكبير",
-  "Close": "إغلاق"
+  "Close": "إغلاق",
+  "Text size": "حجم النص",
+  "How big Quiet Type's words and buttons are.": "حجم كلمات Quiet Type وأزراره.",
+  "Small": "صغير",
+  "Medium": "متوسط",
+  "Large": "كبير"
 }

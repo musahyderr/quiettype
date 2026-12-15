@@ -331,5 +331,10 @@
   "Quiet Type waits by the clock when you sign in, ready for your key.": "登录后，Quiet Type 在时钟旁待命，随时响应你的按键。",
   "Minimise": "最小化",
   "Maximise": "最大化",
-  "Close": "关闭"
+  "Close": "关闭",
+  "Text size": "文字大小",
+  "How big Quiet Type's words and buttons are.": "Quiet Type 的文字和按钮的大小。",
+  "Small": "小",
+  "Medium": "中",
+  "Large": "大"
 }

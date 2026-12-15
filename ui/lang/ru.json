@@ -331,5 +331,10 @@
   "Quiet Type waits by the clock when you sign in, ready for your key.": "Quiet Type ждёт у часов после входа в систему, готовый к вашей клавише.",
   "Minimise": "Свернуть",
   "Maximise": "Развернуть",
-  "Close": "Закрыть"
+  "Close": "Закрыть",
+  "Text size": "Размер текста",
+  "How big Quiet Type's words and buttons are.": "Насколько крупные слова и кнопки в Quiet Type.",
+  "Small": "Мелкий",
+  "Medium": "Средний",
+  "Large": "Крупный"
 }

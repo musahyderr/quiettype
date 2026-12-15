@@ -331,5 +331,10 @@
   "Quiet Type waits by the clock when you sign in, ready for your key.": "Under Start with Windows. 'By the clock' means the taskbar corner.",
   "Minimise": "Title bar button.",
   "Maximise": "Title bar button.",
-  "Close": "Title bar button: closes the window; Quiet Type keeps running by the clock."
+  "Close": "Title bar button: closes the window; Quiet Type keeps running by the clock.",
+  "Text size": "Settings row.",
+  "How big Quiet Type's words and buttons are.": "Under Text size.",
+  "Small": "Text size choice.",
+  "Medium": "Text size choice.",
+  "Large": "Text size choice."
 }

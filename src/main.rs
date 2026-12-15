@@ -475,6 +475,11 @@ fn run() -> anyhow::Result<()> {
                     let _ = repo::set_setting(&settings, MOTION_SETTING, &json!(choice));
                 }
             }
+            Event::UserEvent(AppEvent::Window(Request::TextSize { size })) => {
+                if ["small", "medium", "large"].contains(&size.as_str()) {
+                    let _ = repo::set_setting(&settings, TEXT_SIZE_SETTING, &json!(size));
+                }
+            }
             Event::UserEvent(AppEvent::Window(Request::Theme { name })) => {
                 if mello::app::window::THEMES.contains(&name.as_str()) {
                     if let Some(p) = &pill {
@@ -828,6 +833,8 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
             .collect::<Vec<_>>(),
         "motion": repo::get_setting(conn, MOTION_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto".into()),
+        "text_size": repo::get_setting(conn, TEXT_SIZE_SETTING).ok().flatten()
+            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "medium".into()),
         "status": status_name(status),
         "sounds": sound::is_on(),
         "start_with_windows": mello::autostart::is_on(),
@@ -876,6 +883,8 @@ fn talk_key_state(problem: Option<&str>) -> serde_json::Value {
 
 /// The saved background-motion choice (see FX in ui/app.html).
 const MOTION_SETTING: &str = "motion";
+/// How big the window's text is: "small", "medium" or "large".
+const TEXT_SIZE_SETTING: &str = "text_size";
 
 /// What the pill says when a recording gave nothing to type.
 fn skipped_message(why: &str) -> String {

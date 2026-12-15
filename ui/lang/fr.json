@@ -331,5 +331,10 @@
   "Quiet Type waits by the clock when you sign in, ready for your key.": "Quiet Type attend près de l'horloge dès votre connexion, prêt pour votre touche.",
   "Minimise": "Réduire",
   "Maximise": "Agrandir",
-  "Close": "Fermer"
+  "Close": "Fermer",
+  "Text size": "Taille du texte",
+  "How big Quiet Type's words and buttons are.": "La taille des mots et des boutons de Quiet Type.",
+  "Small": "Petit",
+  "Medium": "Moyen",
+  "Large": "Grand"
 }

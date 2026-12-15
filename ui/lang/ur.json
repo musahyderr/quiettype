@@ -331,5 +331,10 @@
   "Quiet Type waits by the clock when you sign in, ready for your key.": "سائن ان کرتے ہی Quiet Type گھڑی کے پاس آپ کی کلید کے لیے تیار رہتا ہے۔",
   "Minimise": "چھوٹا کریں",
   "Maximise": "بڑا کریں",
-  "Close": "بند کریں"
+  "Close": "بند کریں",
+  "Text size": "متن کا سائز",
+  "How big Quiet Type's words and buttons are.": "Quiet Type کے الفاظ اور بٹن کتنے بڑے ہوں۔",
+  "Small": "چھوٹا",
+  "Medium": "درمیانہ",
+  "Large": "بڑا"
 }
