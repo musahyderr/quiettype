@@ -28,3 +28,11 @@ own.
 
 Some apps mark a drag area with CSS (`app-region: drag`). That needs a WebView2 setting our
 wry version doesn't switch on, so a plain message is simpler and works everywhere.
+
+## A big window, a bigger page
+
+Maximised on a large screen, the page used to stay its normal size, with wide empty margins.
+Now a small script sets `--z` from the window's size (1 for a normal window, up to 1.4 on a
+full screen), and the CSS `zoom` property scales the side menu, the page and the status line
+by it. The side margin (`--gutter`) is worked out in the scaled page's own pixels, so
+everything stays centred.
