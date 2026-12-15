@@ -106,10 +106,22 @@ pub fn load_fastest(
     language: &str,
     conn: &Connection,
 ) -> anyhow::Result<(Box<dyn crate::stt::Transcriber>, crate::stt::Device)> {
+    crate::stt::verify_files(info, dir, &mut |_, _| {})?;
     load_fastest_timed(info, dir, language, conn, &timing_clip())
 }
 
-/// `load_fastest`, timing with a given 16 kHz clip.
+/// `load_fastest` for files the caller has just checked with `stt::verify_files`.
+pub fn load_fastest_checked(
+    info: &'static ModelInfo,
+    dir: &std::path::Path,
+    language: &str,
+    conn: &Connection,
+) -> anyhow::Result<(Box<dyn crate::stt::Transcriber>, crate::stt::Device)> {
+    load_fastest_timed(info, dir, language, conn, &timing_clip())
+}
+
+/// `load_fastest`, timing with a given 16 kHz clip. The files must already be checked:
+/// they are read once, not once per try (CPU, then graphics card).
 pub fn load_fastest_timed(
     info: &'static ModelInfo,
     dir: &std::path::Path,
@@ -117,7 +129,7 @@ pub fn load_fastest_timed(
     conn: &Connection,
     clip: &[f32],
 ) -> anyhow::Result<(Box<dyn crate::stt::Transcriber>, crate::stt::Device)> {
-    use crate::stt::{Device, can_use_gpu, device_override, faster, load_engine_on};
+    use crate::stt::{Device, can_use_gpu, device_override, faster, load_checked_on as load_engine_on};
     if let Some(device) = device_override() {
         return Ok((load_engine_on(info, dir, language, device)?, device));
     }

@@ -201,3 +201,15 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** the lines were written per model, while the lists are shown per language and filtered by the test results.
 - **Fix:** every line stands alone and claims only what passed; each voice now also shows its tested accuracy for the chosen language.
 - **Rule:** text shown in a filtered list must make sense with any of its neighbours missing; check it against the list each language really gets.
+
+## The setup checklist ticked steps it wasn't doing (2026-12-15)
+- **What happened:** the welcome's "Check its fingerprint" and "Find the fastest way to run it" lit up together, and setting up a voice that was already downloaded took about 17 seconds.
+- **Root cause:** Rust sent one "check" message for two steps. The files were also fingerprinted four times: by the download, by the check, and once for each of the two timing loads (processor, then graphics card).
+- **Fix:** separate download, verify and load messages, with bytes checked as progress. The files are read once with visible progress, and the timing loads reuse that check. About 6 seconds now.
+- **Rule:** a progress step must map to one piece of real work that reports its own progress; if two steps tick together, one of them is a label, not a step. Before adding a check, look for the same check further down the call chain.
+
+## Filler sounds were removed only for English-only voices (2026-12-15)
+- **What happened:** Parakeet v3, set to Spanish, typed "Uh it's really bad. Uh just make sure…".
+- **Root cause:** hesitation sounds were dropped only when the model's id ended in "-en".
+- **Fix:** sounds no language writes (uh, hmm, erm…) go for every voice; "um" and "er" go only in English, because they are words in German and Portuguese.
+- **Rule:** clean-up rules belong to the language spoken, not to the model's name.

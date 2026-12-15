@@ -61,6 +61,10 @@ pub enum Request {
     TurnMicUp,
     /// Close the quiet-microphone tip.
     DismissQuietTip,
+    /// Wait for the next key pressed: it becomes the talk key.
+    PickKey,
+    /// Go back to Right Ctrl as the talk key.
+    DefaultKey,
 }
 
 impl Request {
@@ -226,6 +230,8 @@ mod tests {
         assert_eq!(Request::read(r#"{"do":"set_mic_level","level":0.5}"#), Some(Request::SetMicLevel { level: 0.5 }));
         assert_eq!(Request::read(r#"{"do":"turn_mic_up"}"#), Some(Request::TurnMicUp));
         assert_eq!(Request::read(r#"{"do":"dismiss_quiet_tip"}"#), Some(Request::DismissQuietTip));
+        assert_eq!(Request::read(r#"{"do":"pick_key"}"#), Some(Request::PickKey));
+        assert_eq!(Request::read(r#"{"do":"default_key"}"#), Some(Request::DefaultKey));
         assert_eq!(Request::read(r#"{"do":"pill_words","on":false}"#), Some(Request::PillWords { on: false }));
         assert_eq!(Request::read(r#"{"do":"format_disk"}"#), None);
         assert_eq!(Request::read("not json"), None);

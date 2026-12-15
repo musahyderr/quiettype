@@ -104,8 +104,27 @@ kbd { white-space: nowrap; font: 500 13px var(--mono); padding: 6px 11px; border
 .vselect { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 0; border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--line); padding: 7px 10px; min-width: 200px; }
 .vselect option { color: #111; }
+/* The language picker: mello's own list, in the theme's colours, with a search box. */
+.lpick { position: relative; }
+.lpick-btn { display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; text-align: left; }
+.lpick-arrow { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); opacity: .6; }
+.lpick-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 300px; padding: 8px; border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 92%, var(--text) 8%); color: var(--text); box-shadow: 0 12px 32px rgba(0,0,0,.28), inset 0 0 0 1px var(--line); }
+.lpick-q { width: 100%; box-sizing: border-box; padding: 8px 10px; margin-bottom: 6px; border: 0; border-radius: 8px; outline: none; font: inherit; font-size: 14px;
+  color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); user-select: text; }
+.lpick-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.lpick-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.lpick-list li span + span { color: var(--ink-3); }
+.lpick-list li:hover, .lpick-list li.active { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.lpick-list li[aria-selected="true"] { font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
+.lpick-list .none { cursor: default; color: var(--ink-3); }
 /* Microphone settings: the level slider and the one-time quiet tip. */
 .mic-level { display: flex; align-items: center; gap: 10px; }
+/* Choosing the talk key. */
+.hk-pick { display: flex; align-items: center; gap: 10px; flex: none; }
+.hk-pick kbd.waiting { animation: hk-wait 1s ease-in-out infinite alternate; }
+@keyframes hk-wait { from { opacity: .45; } to { opacity: 1; } }
+.hk-note { margin-top: 4px; color: var(--accent) !important; }
 .mic-level input { width: 160px; accent-color: var(--accent); }
 .mic-level span { width: 38px; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
 .mic-tip { margin: 6px 0 10px; padding: 14px 16px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--accent); }
@@ -318,8 +337,12 @@ body.welcoming .app { visibility: hidden; }
 .w-voice .w-tag { margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--accent); }
 .w-voice[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .w-fill { width: 150px; height: 150px; }
-.w-checks { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; text-align: left; font-size: 15px; color: var(--ink-3); }
-.w-checks li::before { content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 10px; vertical-align: -3px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
+.w-checks { list-style: none; margin: 4px 0 0; padding: 0; width: min(380px, 100%); display: flex; flex-direction: column; gap: 10px; text-align: left; font-size: 15px; color: var(--ink-3); }
+.w-checks li { display: flex; align-items: center; }
+.w-checks li .st { margin-left: auto; padding-left: 16px; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.w-checks li.doing .st { color: var(--accent); }
+.w-wait { margin: 0; font-size: 14px; color: var(--accent); }
+.w-checks li::before { flex: none; content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 10px; vertical-align: -3px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
 .w-checks li.doing { color: var(--text); }
 .w-checks li.doing::before { box-shadow: inset 0 0 0 2px var(--accent); animation: w-pulse 1s infinite; }
 .w-checks li.done { color: var(--ink-2); }
@@ -387,7 +410,8 @@ body.welcoming .app { visibility: hidden; }
       <h1 class="w-h">Pick a voice for this laptop.</h1>
       <p class="w-p" id="wlaptop"></p>
       <div class="w-voices" id="wvoices" role="radiogroup" aria-label="Voices"></div>
-      <div class="w-actions"><button class="w-back" data-back>Back</button><button class="w-go" data-next id="wvoicego">Download</button></div>
+      <p class="w-fine">You can switch to another voice, or add more, any time in Voices.</p>
+      <div class="w-actions"><button class="w-back" data-back>Back</button><button class="w-back" id="wlater">Choose later</button><button class="w-go" data-next id="wvoicego">Download</button></div>
     </section>
 
     <section class="w-step" data-step="download">
@@ -395,24 +419,26 @@ body.welcoming .app { visibility: hidden; }
       <h1 class="w-h" id="wdlhead">Downloading your voice</h1>
       <p class="w-p" id="wdlline"></p>
       <ol class="w-checks" id="wchecks">
-        <li data-k="get">Download it from its maker</li>
-        <li data-k="check">Check its fingerprint</li>
-        <li data-k="fast">Find the fastest way to run it here</li>
+        <li data-k="get"><span>Download the voice</span><span class="st"></span></li>
+        <li data-k="check"><span>Make sure it's the genuine file</span><span class="st"></span></li>
+        <li data-k="fast"><span>Set it up on this laptop</span><span class="st"></span></li>
       </ol>
-      <div class="w-actions"><button class="w-go" data-next id="wdlgo" disabled>Continue</button></div>
+      <p class="w-fine" id="wdlfine">It keeps going if you move on: look around while it downloads.</p>
+      <div class="w-actions"><button class="w-go" data-next id="wdlgo">Continue while it downloads</button></div>
     </section>
 
     <section class="w-step" data-step="try">
       <h1 class="w-h">Now try it.</h1>
-      <p class="w-p">Click in the box, hold <kbd>Right Ctrl</kbd>, say something, and let go.</p>
+      <p class="w-p">Click in the box, hold <kbd class="hk">Right Ctrl</kbd>, say something, and let go.</p>
+      <p class="w-wait" id="wtrywait" hidden>Your voice is still getting ready. Try it once it's done; you can watch it in Voices.</p>
       <div class="w-try">
-        <div class="w-keys"><kbd class="w-key" id="wkey">Right Ctrl</kbd></div>
+        <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd></div>
         <div class="w-mic" aria-label="Microphone level"><span>Microphone</span><div class="w-meter" id="wmeter"><i></i></div></div>
         <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box"></div>
         <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
       </div>
       <p class="w-heard" id="wheard" aria-live="polite" hidden><span id="wheardtext"></span> <button class="link" id="wup" hidden>Turn it up for me</button> <button class="link" id="wsound" hidden>Open sound settings</button></p>
-      <p class="w-fine">Prefer not to hold it? Tap Right Ctrl once, talk, and tap again. Esc cancels.</p>
+      <p class="w-fine">Prefer not to hold it? Tap <span class="hk">Right Ctrl</span> once, talk, and tap again. Esc cancels. You can choose another key in Talk.</p>
       <div class="w-actions"><button class="w-back" id="wdemo">Show me</button><button class="w-go" data-next>It works</button></div>
     </section>
 
@@ -442,7 +468,9 @@ body.welcoming .app { visibility: hidden; }
         <section id="general" class="on">
           <div class="qt-hero"><canvas class="qt-hero-drop" id="hero" aria-hidden="true"></canvas></div>
           <div class="qt-group-title">Shortcuts</div>
-          <div class="row"><div><div class="t">Talk</div><div class="d">Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.</div></div><kbd id="hotkey1">Right Ctrl</kbd></div>
+          <div class="row"><div><div class="t">Talk</div><div class="d">Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.</div>
+            <div class="d hk-note" id="hknote" hidden></div></div>
+            <div class="hk-pick"><kbd id="hotkey1" class="hk">Right Ctrl</kbd><button class="button ghost" id="hkchange">Change</button><button class="link" id="hkdefault" hidden>Use Right Ctrl</button></div></div>
           <div class="row"><div><div class="t">Cancel</div><div class="d">While you speak or while it writes. Nothing is typed.</div></div><kbd>Esc</kbd></div>
           <div class="qt-group-title">Voice</div>
           <div class="row"><div><div class="t" id="vname"></div><div class="d" id="vdesc"></div></div><button class="button ghost" data-go="models">Voices</button></div>
@@ -481,7 +509,14 @@ body.welcoming .app { visibility: hidden; }
           <ul class="list" id="installed"></ul>
           <div class="qt-group-title">Change language or voice</div>
           <div class="row"><div><div class="t">Language</div><div class="d">The language you'll speak. Each has its own voices.</div></div>
-            <select class="vselect" id="vlang" aria-label="Language"></select></div>
+            <div class="lpick">
+              <select id="vlang" hidden aria-hidden="true"></select>
+              <button class="vselect lpick-btn" id="vlangbtn" aria-haspopup="listbox" aria-expanded="false"><span id="vlangname">English</span><span class="lpick-arrow" aria-hidden="true"></span></button>
+              <div class="lpick-pop" id="vlangpop" hidden>
+                <input class="lpick-q" id="vlangq" type="search" placeholder="Search languages" aria-label="Search languages" autocomplete="off">
+                <ul class="lpick-list" id="vlanglist" role="listbox" aria-label="Language"></ul>
+              </div>
+            </div></div>
           <ul class="list vlist" id="vlist"></ul>
           <p class="muted" id="vmsg" aria-live="polite"></p>
         </section>
@@ -522,7 +557,7 @@ body.welcoming .app { visibility: hidden; }
 
           <div class="qt-group-title">How it works</div>
           <ol class="steps">
-            <li><span class="n">01</span><b>You speak</b><span>Hold or tap Right Ctrl and talk. The microphone listens only while you ask it to.</span></li>
+            <li><span class="n">01</span><b>You speak</b><span>Hold or tap <span class="hk">Right Ctrl</span> and talk. The microphone listens only while you ask it to.</span></li>
             <li><span class="n">02</span><b>Your laptop listens</b><span>A voice model on your own processor turns the sound into words. Nothing is uploaded.</span></li>
             <li><span class="n">03</span><b>The words appear</b><span>Right where your cursor is: Word, Google Docs, WhatsApp, your code editor, anywhere you type.</span></li>
           </ol>
@@ -1412,7 +1447,7 @@ function showHistory(freshId) {
   const rows = S.history.filter((h) => !q || h.text.toLowerCase().includes(q));
   if (!rows.length) {
     const li = el("li", "empty");
-    li.append(el("b", null, q ? "Nothing matches" : "Nothing yet"), q ? "Try another word." : "Hold Right Ctrl and say something. It will show up here.");
+    li.append(el("b", null, q ? "Nothing matches" : "Nothing yet"), q ? "Try another word." : "Hold " + HOTKEY + " and say something. It will show up here.");
     list.append(li);
     return;
   }
@@ -1507,8 +1542,51 @@ function showVoicePicker() {
   const sel = $("vlang"), cur = sel.value || S.lang || "en";
   sel.replaceChildren(...S.catalog.map((l) => { const o = el("option", null, l.english + (l.native !== l.english ? "  ·  " + l.native : "")); o.value = l.code; return o; }));
   sel.value = S.catalog.some((l) => l.code === cur) ? cur : "en";
+  showLangName();
   showVoiceList();
 }
+// The language picker's button shows the language; its list opens below with a search box.
+function showLangName() {
+  const l = S.catalog && S.catalog.find((x) => x.code === $("vlang").value);
+  $("vlangname").textContent = l ? l.english + (l.native !== l.english ? "  ·  " + l.native : "") : "";
+}
+let lpActive = 0;
+function showLangList() {
+  const q = $("vlangq").value.trim().toLowerCase(), list = $("vlanglist");
+  const found = S.catalog.filter((l) => !q || l.english.toLowerCase().includes(q) || l.native.toLowerCase().includes(q) || l.code === q);
+  lpActive = Math.min(lpActive, Math.max(0, found.length - 1));
+  list.replaceChildren(...found.map((l, i) => {
+    const li = el("li"); li.setAttribute("role", "option"); li.dataset.code = l.code;
+    li.setAttribute("aria-selected", String(l.code === $("vlang").value));
+    if (i === lpActive) li.classList.add("active");
+    li.append(el("span", null, l.english), el("span", null, l.native === l.english ? "" : l.native));
+    li.onclick = () => pickLang(l.code);
+    return li;
+  }));
+  if (!found.length) list.append(el("li", "none", "No language matches"));
+  const a = list.querySelector(".active"); if (a) a.scrollIntoView({ block: "nearest" });
+}
+function openLangs(open) {
+  $("vlangpop").hidden = !open; $("vlangbtn").setAttribute("aria-expanded", String(open));
+  if (open) {
+    $("vlangq").value = "";
+    lpActive = Math.max(0, S.catalog.findIndex((l) => l.code === $("vlang").value));
+    showLangList(); $("vlangq").focus();
+  }
+}
+function pickLang(code) {
+  $("vlang").value = code; openLangs(false); showLangName(); showVoiceList(); $("vlangbtn").focus();
+}
+$("vlangbtn").onclick = () => openLangs($("vlangpop").hidden);
+$("vlangq").addEventListener("input", () => { lpActive = 0; showLangList(); });
+$("vlangq").addEventListener("keydown", (e) => {
+  const items = [...$("vlanglist").querySelectorAll("li[data-code]")];
+  if (e.key === "ArrowDown") { lpActive = Math.min(items.length - 1, lpActive + 1); showLangList(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { lpActive = Math.max(0, lpActive - 1); showLangList(); e.preventDefault(); }
+  else if (e.key === "Enter" && items[lpActive]) { pickLang(items[lpActive].dataset.code); e.preventDefault(); }
+  else if (e.key === "Escape") { openLangs(false); $("vlangbtn").focus(); e.preventDefault(); e.stopPropagation(); }
+});
+document.addEventListener("mousedown", (e) => { if (!$("vlangpop").hidden && !e.target.closest(".lpick")) openLangs(false); });
 function showVoiceList() {
   const code = $("vlang").value, lang = S.catalog.find((l) => l.code === code), list = $("vlist");
   list.replaceChildren();
@@ -1535,14 +1613,16 @@ function onVoice(p) {
     const k = p.done / Math.max(1, p.total);
     if ($("vbar")) $("vbar").firstChild.style.width = Math.round(k * 100) + "%";
     if (V.busy) $("vmsg").textContent = "Downloading " + V.busy.name + ": " + mb(p.done) + " of " + mb(p.total);
-  } else if (p.stage === "check") {
-    if (V.busy) $("vmsg").textContent = "Checking its fingerprint and finding the fastest way to run it…";
+  } else if (p.stage === "verify") {
+    if (V.busy) $("vmsg").textContent = "Making sure " + V.busy.name + " is the genuine file…";
+  } else if (p.stage === "load") {
+    if (V.busy) $("vmsg").textContent = "Setting up " + V.busy.name + " on this laptop…";
   } else if (p.stage === "ready") {
     if (V.busy) $("vmsg").textContent = V.busy.name + " is ready. mello uses it from now on.";
-    V.busy = null;
+    V.busy = null; W.downloading = false; $("wtrywait").hidden = true;
   } else if (p.stage === "error") {
     $("vmsg").textContent = "That didn't work: " + p.detail;
-    V.busy = null;
+    V.busy = null; W.downloading = false;
   }
   if (S.catalog) showVoiceList();
   welcomeVoice(p);
@@ -1615,7 +1695,8 @@ function showStep() {
     showVoices();
   }
   if (name === "download") runDownload();
-  $("wskip").hidden = name === "download" || name === "done";
+  $("wskip").hidden = name === "done";
+  if (name === "try") $("wtrywait").hidden = !W.downloading;
   if (name === "language") setTimeout(() => $("wsearch").focus(), 50);
   if (name === "try") setTimeout(() => $("wpad").focus(), 50);
 }
@@ -1650,10 +1731,17 @@ function runDownload() {
   W.voice = v.id; W.voiceName = v.name;
   if (W.readyFor === W.lang + "/" + v.id) { checks.forEach((c) => (c.className = "done")); wProgress = 1; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet."; $("wdlgo").disabled = false; return; }
   const total = parseFloat(v.size) || 600;
-  checks.forEach((c) => (c.className = "")); checks[0].className = "doing";
-  $("wdlgo").disabled = true; $("wdlgo").textContent = "Continue"; W.failed = false;
-  $("wdlhead").textContent = "Downloading your voice"; $("wdlline").textContent = v.name + ": starting…"; wProgress = 0;
-  if (!W.preview) { ask({ do: "use_voice", language: W.lang, model: v.id }); return; }
+  const key = W.lang + "/" + v.id;
+  if (W.downloading === key) return; // already on its way: just show its progress
+  checks.forEach((c) => { c.className = ""; c.querySelector(".st").textContent = ""; }); checks[0].className = "doing";
+  $("wdlgo").disabled = false; $("wdlgo").textContent = "Continue while it downloads"; W.failed = false;
+  $("wdlhead").textContent = "Getting your voice"; $("wdlline").textContent = v.name + ": starting…"; wProgress = 0;
+  if (!W.preview) {
+    // The Voices page follows it too, so it can keep going after the welcome is closed.
+    W.downloading = key; V.busy = { code: W.lang, id: v.id, name: v.name };
+    ask({ do: "use_voice", language: W.lang, model: v.id });
+    return;
+  }
   const t0 = performance.now();
   const tick = (now) => {
     if (W.steps[W.at] !== "download") return;
@@ -1666,22 +1754,33 @@ function runDownload() {
   };
   requestAnimationFrame(tick);
 }
-// Real progress from Rust during the welcome's download step.
+// Real progress from Rust during the welcome's download step: each step lights up only
+// when mello is really doing it, with what it has done so far on the right.
 function welcomeVoice(p) {
-  if ($("welcome").hidden || W.preview || W.steps[W.at] !== "download") return;
+  if ($("welcome").hidden || W.preview) return;
   const checks = [...$("wchecks").children], mb = (n) => Math.round(n / 1e6) + " MB";
+  const set = (i, state, status) => { checks[i].className = state; checks[i].querySelector(".st").textContent = status; };
   if (p.stage === "download") {
     wProgress = p.done / Math.max(1, p.total);
-    checks[0].className = "doing";
-    $("wdlline").textContent = W.voiceName + ": " + mb(p.done) + " of " + mb(p.total);
-  } else if (p.stage === "check") {
-    wProgress = 1; checks[0].className = "done"; checks[1].className = "doing"; checks[2].className = "doing";
-    $("wdlline").textContent = "Making sure the file is exactly what its maker published, then finding the fastest way to run it.";
+    if (p.detail === "already") set(0, "done", "already here");
+    else set(0, p.done >= p.total ? "done" : "doing", p.done >= p.total ? mb(p.total) : mb(p.done) + " of " + mb(p.total));
+    $("wdlline").textContent = W.voiceName + (p.detail === "already" ? " is already on this laptop." : ": downloading.");
+  } else if (p.stage === "verify") {
+    wProgress = 1;
+    if (checks[0].className !== "done") set(0, "done", "done");
+    set(1, p.done >= p.total ? "done" : "doing", p.done >= p.total ? "genuine" : Math.round(100 * p.done / Math.max(1, p.total)) + "%");
+    $("wdlline").textContent = "Comparing every file with the one its maker published.";
+  } else if (p.stage === "load") {
+    set(1, "done", "genuine"); set(2, "doing", "loading");
+    $("wdlline").textContent = "Loading it, and checking whether the processor or the graphics card runs it faster.";
   } else if (p.stage === "ready") {
-    wProgress = 1; checks.forEach((c) => (c.className = "done")); W.readyFor = W.lang + "/" + W.voice;
+    wProgress = 1; checks.forEach((c) => { if (c.className !== "done") set([...checks].indexOf(c), "done", "done"); });
+    checks[2].querySelector(".st").textContent = "ready";
+    W.readyFor = W.lang + "/" + W.voice; W.downloading = false;
     $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet.";
-    $("wdlgo").disabled = false;
+    $("wdlgo").disabled = false; $("wdlgo").textContent = "Continue";
   } else if (p.stage === "error") {
+    W.downloading = false;
     $("wdlhead").textContent = "That didn't work"; $("wdlline").textContent = p.detail + " Check your internet connection and try again.";
     W.failed = true; $("wdlgo").textContent = "Try again"; $("wdlgo").disabled = false;
   }
@@ -1713,6 +1812,28 @@ $("wup").onclick = () => {
   $("wup").hidden = true;
   $("wheardtext").textContent = "Turned up. Try it again.";
 };
+// The talk key. Every "Right Ctrl" on the page (class "hk") follows the key you chose.
+let HOTKEY = "Right Ctrl", hkTimer = null;
+function showHotkey(h) {
+  if (typeof h === "string") h = { name: h, default: h === "Right Ctrl" };
+  clearTimeout(hkTimer);
+  HOTKEY = h.name;
+  document.querySelectorAll(".hk").forEach((k) => { k.textContent = h.name; k.classList.remove("waiting"); });
+  $("hkchange").textContent = "Change"; $("hkchange").disabled = false;
+  $("hkdefault").hidden = h.default;
+  const note = h.problem || h.note || "";
+  $("hknote").textContent = note; $("hknote").hidden = !note;
+}
+$("hkchange").onclick = () => {
+  ask({ do: "pick_key" });
+  $("hotkey1").textContent = "Press a key…"; $("hotkey1").classList.add("waiting");
+  $("hkchange").textContent = "Waiting"; $("hkchange").disabled = true;
+  $("hknote").textContent = "Press the key you want to hold while you talk. Esc keeps " + HOTKEY + ".";
+  $("hknote").hidden = false;
+  // mello stops waiting after 10 s; so does the page.
+  hkTimer = setTimeout(() => showHotkey({ name: HOTKEY, default: $("hkdefault").hidden }), 10000);
+};
+$("hkdefault").onclick = () => ask({ do: "default_key" });
 // Microphone settings. MIC is the last state mello sent: the list, the one chosen, its level.
 let MIC = { list: [] };
 function showMics(m) {
@@ -1782,18 +1903,17 @@ document.querySelectorAll("#welcome [data-back]").forEach((b) => (b.onclick = ()
 $("wsearch").addEventListener("input", (e) => showLangs(e.target.value));
 $("wdlgo").onclick = () => { if (W.failed) runDownload(); else { W.at++; showStep(); } };
 $("wdemo").onclick = demoTry;
-$("wskip").onclick = () => {
-  const name = W.steps[W.at];
-  // Before a voice is downloaded, mello can't type anything, so Skip takes the
-  // recommended voice for the language and goes straight to the download.
-  if (["hello", "language", "voice"].includes(name)) { const vs = welcomeVoices(); W.voice = vs[0] && vs[0].id; W.at = W.steps.indexOf("download"); showStep(); return; }
-  if (name === "download") return; // the download has to finish first
-  $("wfinish").onclick();
-};
-$("wfinish").onclick = () => {
+// Skip really skips: nothing is downloaded that you didn't choose. Without a voice yet,
+// mello opens on Voices so you can pick one; a download already started keeps going there.
+$("wskip").onclick = () => finishWelcome();
+$("wlater").onclick = () => finishWelcome();
+$("wfinish").onclick = () => finishWelcome();
+function finishWelcome() {
   $("welcome").hidden = true; document.body.classList.remove("welcoming");
   if (!W.preview) ask({ do: "welcome_done" });
-};
+  const hasVoice = !!(S.model || W.readyFor || W.downloading);
+  if (!hasVoice || W.downloading) go("models");
+}
 if (location.hash === "#welcome") startWelcome(SAMPLE_WELCOME, true);
 
 // ---- Answers from Rust ----
@@ -1804,7 +1924,7 @@ window.app = {
       $("aboutversion").textContent = msg.version + "  ·  offline voice typing for Windows";
     }
     if (msg.theme) applyTheme(msg.theme, false);
-    if (msg.hotkey) $("hotkey1").textContent = msg.hotkey;
+    if (msg.hotkey) showHotkey(msg.hotkey);
     if (msg.status) showStatus(msg.status);
     if (msg.sounds != null) $("sounds").checked = msg.sounds;
     if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;

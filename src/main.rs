@@ -80,6 +80,7 @@ fn main() -> anyhow::Result<()> {
     };
     // The language dictations are saved under; changes when you choose another voice.
     let language = Arc::new(Mutex::new(about.language.clone()));
+    mello::typing::set_language(&about.language);
     let laptop = mello::hardware::detect();
 
     // 4. The window event loop. It must be made on the main thread, before anything that
@@ -182,11 +183,16 @@ fn main() -> anyhow::Result<()> {
 
     // 6. The hotkey, and the control thread that turns key presses into recordings.
     let (key_tx, key_rx) = mpsc::channel();
-    let _listener = hotkey::spawn_listener(hotkey::VK_RCONTROL, key_tx)
-        .context("Couldn't listen for Right Ctrl")?;
+    let saved_key = repo::get_setting(&settings, hotkey::TALK_KEY_SETTING).ok().flatten()
+        .and_then(|v| v.as_u64()).map(|v| v as u32)
+        .filter(|&vk| hotkey::cannot_be_talk_key(vk).is_none());
+    hotkey::set_talk_key(saved_key.unwrap_or(hotkey::VK_RCONTROL));
+    let pick_notify = notify.clone();
+    hotkey::on_pick(move |vk| pick_notify(AppEvent::KeyPicked(vk)));
+    let _listener = hotkey::spawn_listener(key_tx).context("Couldn't listen for the talk key")?;
     let control = Control { keys: key_rx, jobs: job_tx, words_file: words_file.clone(), paused: paused.clone(), cancelled: cancelled.clone(), finishing, notify: notify.clone() };
     std::thread::Builder::new().name("control".into()).spawn(move || control.run())?;
-    println!("Ready. Hold Right Ctrl in any app, speak, and let go. (Quit from the tray icon by the clock.)");
+    println!("Ready. Hold {} in any app, speak, and let go. (Quit from the tray icon by the clock.)", hotkey::key_name(hotkey::talk_key()));
 
     // 7. The tray menu's clicks arrive as events too.
     let menu_notify = notify.clone();
@@ -396,6 +402,7 @@ fn main() -> anyhow::Result<()> {
                     if let Ok(mut l) = language.lock() {
                         *l = lang.clone();
                     }
+                    mello::typing::set_language(&lang);
                     about = About { language: lang, model: Some(info), device };
                     println!("Now using {} ({}).", info.display_name, about.language);
                 }
@@ -407,6 +414,29 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => println!("Welcome finished."),
+            Event::UserEvent(AppEvent::Window(Request::PickKey)) => {
+                hotkey::pick_next_key();
+            }
+            Event::UserEvent(AppEvent::Window(Request::DefaultKey)) => {
+                hotkey::set_talk_key(hotkey::VK_RCONTROL);
+                let _ = repo::set_setting(&settings, hotkey::TALK_KEY_SETTING, &json!(hotkey::VK_RCONTROL));
+                println!("Talk key: Right Ctrl");
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "hotkey": talk_key_state(None) }));
+                }
+            }
+            Event::UserEvent(AppEvent::KeyPicked(vk)) => {
+                // Esc while picking keeps the key you had.
+                let problem = if vk == 0x1B { None } else { hotkey::cannot_be_talk_key(vk) };
+                if vk != 0x1B && problem.is_none() {
+                    hotkey::set_talk_key(vk);
+                    let _ = repo::set_setting(&settings, hotkey::TALK_KEY_SETTING, &json!(vk));
+                    println!("Talk key: {}", hotkey::key_name(vk));
+                }
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "hotkey": talk_key_state(problem) }));
+                }
+            }
             Event::UserEvent(AppEvent::Window(Request::OpenFolder)) => {
                 let _ = std::process::Command::new("explorer.exe").arg(paths::data_dir()).spawn();
             }
@@ -483,16 +513,40 @@ fn switch_voice(
     let mut shown = u64::MAX;
     // Already on this laptop: the files are only re-checked, so don't say "Downloading".
     let already = setup::is_downloaded(info);
-    mello::download::download(info, &paths::models_dir(), &conn, &mut |done, total| {
-        let pct = done * 100 / total.max(1);
-        if !already && pct != shown {
-            shown = pct;
-            notify(AppEvent::Voice { stage: "download", done, total, detail: String::new() });
-        }
-    })?;
-    notify(AppEvent::Voice { stage: "check", done: total, total, detail: String::new() });
     let dir = paths::models_dir().join(info.id);
-    let (engine, device) = setup::load_fastest(info, &dir, language, &conn)?;
+    // Step 1 of 3: download (or say it's already here). A file is fingerprinted as it arrives.
+    if already {
+        notify(AppEvent::Voice { stage: "download", done: total, total, detail: "already".into() });
+        mello::download::record_model(&conn, info)?;
+    } else {
+        mello::download::download(info, &paths::models_dir(), &conn, &mut |done, total| {
+            let pct = done * 100 / total.max(1);
+            if pct != shown {
+                shown = pct;
+                notify(AppEvent::Voice { stage: "download", done, total, detail: String::new() });
+            }
+        })?;
+    }
+    // Step 2 of 3: re-read every file and check it is exactly the one its maker published,
+    // the same check made before every load. A file damaged on disk is fetched again.
+    let mut shown = u64::MAX;
+    let mut check = |done: u64, total: u64| {
+        let pct = done * 100 / total.max(1);
+        if pct != shown {
+            shown = pct;
+            notify(AppEvent::Voice { stage: "verify", done, total, detail: String::new() });
+        }
+    };
+    if mello::stt::verify_files(info, &dir, &mut check).is_err() {
+        println!("A file of {} is damaged; fetching it again.", info.display_name);
+        mello::download::download(info, &paths::models_dir(), &conn, &mut |done, total| {
+            notify(AppEvent::Voice { stage: "download", done, total, detail: String::new() });
+        })?;
+        mello::stt::verify_files(info, &dir, &mut check)?;
+    }
+    // Step 3 of 3: load it, on the processor or the graphics card, whichever is faster.
+    notify(AppEvent::Voice { stage: "load", done: 0, total, detail: String::new() });
+    let (engine, device) = setup::load_fastest_checked(info, &dir, language, &conn)?;
     swap.send(engine).map_err(|_| anyhow::anyhow!("mello's worker has stopped"))?;
     repo::set_setting(&conn, "language", &json!(language))?;
     repo::set_setting(&conn, "model_id", &json!(info.id))?;
@@ -625,7 +679,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         .collect();
     let extra = json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "hotkey": "Right Ctrl",
+        "hotkey": talk_key_state(None),
         "status": status_name(status),
         "sounds": sound::is_on(),
         "pill_words": mello::control::live_words(),
@@ -661,11 +715,18 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
     all
 }
 
+/// The talk key for the window: its name, a note if it normally types, and why a key you
+/// just pressed couldn't be used.
+fn talk_key_state(problem: Option<&str>) -> serde_json::Value {
+    let vk = hotkey::talk_key();
+    json!({ "name": hotkey::key_name(vk), "note": hotkey::talk_key_note(vk), "problem": problem, "default": vk == hotkey::VK_RCONTROL })
+}
+
 /// What the pill says when a recording gave nothing to type.
-fn skipped_message(why: &str) -> &'static str {
+fn skipped_message(why: &str) -> String {
     match why {
-        "too short" => "I didn't hear speech. Hold Right Ctrl while you speak, a little closer to the mic.",
-        "silent" => "Heard nothing: check that your microphone isn't muted.",
-        _ => "I didn't catch any words. Try again.",
+        "too short" => format!("I didn't hear speech. Hold {} while you speak, a little closer to the mic.", hotkey::key_name(hotkey::talk_key())),
+        "silent" => "Heard nothing: check that your microphone isn't muted.".into(),
+        _ => "I didn't catch any words. Try again.".into(),
     }
 }

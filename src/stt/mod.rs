@@ -37,7 +37,6 @@ pub trait Transcriber: Send {
 use std::path::Path;
 
 use crate::catalog::ModelInfo;
-use crate::download::verify;
 
 /// How many CPU threads an engine uses. `MELLO_THREADS` overrides it (for measuring).
 pub fn thread_count() -> i32 {
@@ -125,6 +124,29 @@ pub fn load_engine(info: &ModelInfo, dir: &Path, language: &str) -> anyhow::Resu
 
 /// Loads a model on a chosen device (`Gpu` is ignored where `can_use_gpu` is false).
 pub fn load_engine_on(info: &ModelInfo, dir: &Path, language: &str, device: Device) -> anyhow::Result<Box<dyn Transcriber>> {
+    // Checked first: an English-only model given Hindi would quietly type English instead.
+    anyhow::ensure!(
+        info.serves(language),
+        "{} can't transcribe the language '{language}'. Pick another model with --choose-model.",
+        info.display_name
+    );
+    verify_files(info, dir, &mut |_, _| {})?;
+    load_checked_on(info, dir, language, device)
+}
+
+/// Checks every file of a model against its fingerprint, reporting bytes checked of the total.
+pub fn verify_files(info: &ModelInfo, dir: &Path, progress: &mut dyn FnMut(u64, u64)) -> anyhow::Result<()> {
+    let total = info.total_bytes();
+    let mut before = 0u64;
+    for f in info.files {
+        crate::download::verify_counting(&dir.join(f.name), f.sha256, &mut |n| progress(before + n, total))?;
+        before += f.size_bytes;
+    }
+    Ok(())
+}
+
+/// Loads a model whose files `verify_files` checked moments ago (by the same caller).
+pub fn load_checked_on(info: &ModelInfo, dir: &Path, language: &str, device: Device) -> anyhow::Result<Box<dyn Transcriber>> {
     let gpu = device == Device::Gpu && can_use_gpu(info);
     // Checked first: an English-only model given Hindi would quietly type English instead.
     anyhow::ensure!(
@@ -132,9 +154,6 @@ pub fn load_engine_on(info: &ModelInfo, dir: &Path, language: &str, device: Devi
         "{} can't transcribe the language '{language}'. Pick another model with --choose-model.",
         info.display_name
     );
-    for f in info.files {
-        verify(&dir.join(f.name), f.sha256)?;
-    }
     match info.family {
         "whisper" => {
             let file = info.files[0].name;

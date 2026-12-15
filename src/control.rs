@@ -294,7 +294,7 @@ impl Control {
                         Release::Finish => finish = true,
                         Release::KeepListening => {
                             hands_free = true;
-                            println!("  hands-free: tap Right Ctrl again to finish, Esc to cancel");
+                            println!("  hands-free: tap {} again to finish, Esc to cancel", crate::hotkey::key_name(crate::hotkey::talk_key()));
                         }
                         Release::Shortcut => {
                             // Right Ctrl+C and friends: not a dictation. Drop it quietly.
@@ -471,7 +471,7 @@ fn open_microphone(notify: &Notify) -> Option<Recorder> {
             Some(rec)
         }
         Err(e) => {
-            tell(notify, &format!("Microphone problem: {e:#}. I'll try again when you press Right Ctrl."));
+            tell(notify, &format!("Microphone problem: {e:#}. I'll try again when you press {}.", crate::hotkey::key_name(crate::hotkey::talk_key())));
             None
         }
     }

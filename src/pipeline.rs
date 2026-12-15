@@ -174,11 +174,9 @@ impl Dictation {
     }
 }
 
-/// The model's text, tidied: tags removed, and for English-only models ("…-en") the
-/// hesitation sounds ("uh", "um") too.
-fn tidy(model_id: &str, raw: &str) -> String {
-    let text = clean_text(raw);
-    if model_id.ends_with("-en") { crate::typing::drop_fillers(&text) } else { text }
+/// The model's text, tidied: tags and hesitation sounds ("uh", "um") removed.
+fn tidy(_model_id: &str, raw: &str) -> String {
+    crate::typing::drop_fillers(&clean_text(raw))
 }
 
 /// A piece or a preview: just its words (or nothing), no messages.
