@@ -512,7 +512,7 @@ fn recent_history(conn: &db::Connection) -> serde_json::Value {
 /// Everything the app window shows, sent when its page has loaded.
 /// The "Buy me a coffee" link on the About page. Empty until there is one; the card then
 /// says "Coming soon".
-const DONATE_URL: &str = "";
+const DONATE_URL: &str = "https://buymeacoffee.com/hydersyed";
 
 fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path, status: Status) -> serde_json::Value {
     let mut all = recent_history(conn);

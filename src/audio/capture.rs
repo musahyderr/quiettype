@@ -1,6 +1,6 @@
 //! Block 2: the microphone. Records while the talk key is held.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 
 use anyhow::Context;
@@ -74,7 +74,16 @@ impl Recorder {
         let supported = device
             .default_input_config()
             .context("The microphone didn't say which format it records in")?;
-        let config = supported.config();
+        let mut config = supported.config();
+        // Windows' ring buffer for the microphone. Left at the default it is the smallest
+        // possible (about 10 ms), so whenever the capture thread is a moment late Windows
+        // throws sound away ("buffer underrun or overrun", lost words). 100 ms gives room to
+        // spare; sound is still collected every 10 ms, so nothing waits longer.
+        // `MELLO_MIC_BUFFER_MS=0` goes back to the default (for comparing).
+        let ms: u32 = std::env::var("MELLO_MIC_BUFFER_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
+        if ms > 0 {
+            config.buffer_size = cpal::BufferSize::Fixed(config.sample_rate * ms / 1000);
+        }
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let recording = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
@@ -188,12 +197,21 @@ pub fn needs_reopen(rec: &Recording, held: std::time::Duration, stream_failed: b
     stream_failed || nothing_arrived || all_zero
 }
 
+/// How many times Windows has said sound was lost ("underrun or overrun") since mello started.
+static GLITCHES: AtomicU32 = AtomicU32::new(0);
+
+pub fn glitches() -> u32 {
+    GLITCHES.load(Ordering::Relaxed)
+}
+
 fn error_reporter(failed: Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + 'static {
     let mut last_print: Option<std::time::Instant> = None;
     let mut unprinted = 0u32;
     move |err| {
         if is_fatal(err.kind()) {
             failed.store(true, Ordering::SeqCst);
+        } else {
+            GLITCHES.fetch_add(1, Ordering::Relaxed);
         }
         unprinted += 1;
         let due = last_print.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(10));

@@ -70,7 +70,7 @@
   .card.glass .gloss { opacity: 1; }
 
   /* Words: clean sans, top-left; the newest line stays in view. */
-  .cap { position: relative; z-index: 2; margin: 12px 40px 0 18px; max-height: 100px; overflow: hidden; opacity: 0;
+  .cap { position: relative; z-index: 2; margin: 12px 18px 0 18px; max-height: 100px; overflow: hidden; opacity: 0;
     font: 400 14px/1.42 var(--ui); letter-spacing: -0.005em; color: var(--word);
     text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
     /* Going: the words drift up and soften away quickly, before the card folds. */
@@ -100,7 +100,13 @@
   .label { position: absolute; left: 40px; top: 0; bottom: 0; z-index: 2; display: grid; align-items: center;
     font: 400 12px var(--ui); letter-spacing: 0.01em; opacity: 0; pointer-events: none; transition: opacity 300ms ease 150ms; }
   .card.working .label { opacity: 1; }
-  .card.open.calm .label { opacity: 1; left: 18px; top: auto; bottom: 7px; font-size: 11.5px; }
+  .card.open.calm .label { opacity: 1; left: 56px; top: auto; bottom: 7px; height: 15px; font-size: 11.5px; }
+
+  /* How long you've been speaking, bottom left of the open card; stops when you let go. */
+  .timer { position: absolute; z-index: 2; left: 18px; bottom: 7px; height: 15px; display: grid; align-items: center;
+    font: 500 11px var(--ui); font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
+    color: rgba(236, 236, 238, 0.55); opacity: 0; pointer-events: none; transition: opacity 260ms ease 200ms; }
+  .card.open .timer { opacity: 1; }
   .label span { grid-area: 1 / 1; display: inline-block; white-space: nowrap;
     background: linear-gradient(90deg, #b9bcc5 0%, #ffffff 45%, #b9bcc5 60%) 0 0 / 220% 100%;
     -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -114,11 +120,13 @@
   /* The ×: cancels while you speak or while it finishes; closes the pill afterwards. */
   .x { position: absolute; z-index: 3; top: 9px; right: 9px; width: 20px; height: 20px; border-radius: 50%;
     border: 0; padding: 0; background: rgba(255, 255, 255, 0.1); opacity: 0; pointer-events: none; cursor: pointer;
-    transition: opacity 260ms ease 200ms, background 160ms ease, transform 160ms ease, top 600ms var(--ease); }
+    transition: opacity 260ms ease 200ms, background 160ms ease, transform 160ms ease; }
   .x::before, .x::after { content: ""; position: absolute; left: 6px; top: 9.25px; width: 8px; height: 1.5px;
     border-radius: 1px; background: rgba(236, 236, 238, 0.82); transform: rotate(45deg); }
   .x::after { transform: rotate(-45deg); }
   .card.glass .x { opacity: 1; pointer-events: auto; }
+  /* In the open card it sits bottom right, under the words; in the small capsule, centred. */
+  .card.open .x { top: auto; bottom: 5px; }
   .card.working .x { top: 10px; }
   .x:hover { background: rgba(255, 255, 255, 0.2); }
   .x:hover::before, .x:hover::after { background: #fff; }
@@ -134,6 +142,7 @@
     <span class="gloss"></span>
     <div class="cap"><p class="text"></p></div>
     <div class="label"><span>Transcribing…</span></div>
+    <div class="timer" aria-hidden="true">0:00</div>
     <button class="x" aria-label="Cancel"></button>
   </div>
 </div>
@@ -369,6 +378,7 @@
   }
   function leave() {
     clearTimeout(hideTimer);
+    stopTimer();
     stopBusy();
     S.finishing = false;
     S.leaving = true;
@@ -422,9 +432,20 @@
   // A word without case or punctuation, for comparing two guesses.
   const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
 
+  // ---- The timer: counts while you speak, stops when you let go ----
+  const timerEl = $(".timer");
+  let timerFrom = 0, timerTick = 0;
+  const showTime = () => {
+    const secs = Math.floor((performance.now() - timerFrom) / 1000);
+    timerEl.textContent = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
+  };
+  function startTimer() { stopTimer(); timerFrom = performance.now(); showTime(); timerTick = setInterval(showTime, 250); }
+  function stopTimer() { clearInterval(timerTick); timerTick = 0; }
+
   window.pill = {
     listen() {
       clearTimeout(hideTimer);
+      startTimer();
       Object.assign(S, { calm: false, live: false, leaving: false, finishing: false, voice: 0, lastPreview: [], shownN: 0 });
       stopBusy();
       card.classList.remove("wide", "calm");
@@ -456,6 +477,7 @@
     },
     work() {
       clearTimeout(hideTimer);
+      stopTimer();
       S.calm = true; S.voice = 0;
       startBusy();
       // With words showing, the card stays open, calms down and says what it's doing

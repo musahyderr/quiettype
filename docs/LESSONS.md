@@ -165,3 +165,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** a guess was asked for every 0.6 s, and each took up to 1.1 s, so the model was always busy. When you let go, your text waited for the running guess to finish.
 - **Fix:** a new guess is asked for only once the last one has finished (`pipeline::guessing`). Tried and dropped: cutting the pill's text into short stretches between words so each guess is quick. Guesses fell to a few ms, but one bad cut fixed "No, hello well" in the pill for good.
 - **Rule:** anything that runs on the same model as the final text must leave the model free when the user lets go. Count how busy it keeps the model, not just how long one run takes.
+
+## The microphone dropped bits of speech (2026-12-15)
+- **What happened:** the console printed "buffer underrun or overrun" warnings all the time, even with mello idle.
+- **Root cause:** cpal asks Windows for the smallest microphone buffer (about 10 ms) unless told otherwise. When the capture thread was a moment late, Windows threw sound away (the warning is its "data discontinuity" flag). `mic_check`, 8 s with the model busy: 98.2–99.6% of the sound arrived, in 4–17 dropouts. Each dropout is a small hole cut out of a word.
+- **Fix:** ask for a 100 ms buffer (`MELLO_MIC_BUFFER_MS`, default 100). Sound is still collected every 10 ms, so nothing waits longer. Same test: 100% arrived and no warnings in all five runs.
+- **Rule:** a warning printed "all the time" is not harmless until it is measured. Count what actually arrives against what should have.
