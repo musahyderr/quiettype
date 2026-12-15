@@ -1489,7 +1489,8 @@ function showHistory(freshId) {
     const li = el("li", h.id === freshId ? "new" : "");
     const bits = [when(h.at)];
     if (h.app) bits.push(h.app);
-    if (h.secs) bits.push(h.secs.toFixed(1) + " s spoken");
+    // 4.2 in English, 4,2 in Spanish: the number in the app language's own style.
+    if (h.secs) bits.push(h.secs.toLocaleString(i18n.lang === "en" ? "en" : i18n.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " s spoken");
     const copy = el("button", "copy", "Copy");
     copy.addEventListener("click", () => {
       ask({ do: "copy", text: h.text });
@@ -1508,7 +1509,13 @@ function showHistory(freshId) {
       save.addEventListener("click", () => ask({ do: "save_recording", id: h.id }));
       acts.append(play, save);
     }
-    acts.append(copy);
+    // Gone for good: its text and its sound, from this laptop.
+    const del = el("button", "copy delete", "Delete");
+    del.addEventListener("click", () => {
+      if (playing.id === h.id) stopPlaying();
+      ask({ do: "delete_recording", id: h.id });
+    });
+    acts.append(copy, del);
     const text = el("div", "text", h.text); text.dataset.raw = ""; // your words: never translated
     li.append(text, acts, el("div", "meta", bits.join("  ·  ")));
     list.append(li);

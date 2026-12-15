@@ -88,6 +88,11 @@ pub fn delete_all_but_newest(conn: &Connection, keep: usize) -> anyhow::Result<u
     Ok(n)
 }
 
+/// Deletes one dictation. Returns whether it was there.
+pub fn delete_transcript(conn: &Connection, id: i64) -> anyhow::Result<bool> {
+    Ok(conn.execute("DELETE FROM transcripts WHERE id = ?1", [id])? > 0)
+}
+
 /// One dictation, by id.
 pub fn transcript(conn: &Connection, id: i64) -> anyhow::Result<Option<Transcript>> {
     Ok(recent_transcripts(conn, u32::MAX)?.into_iter().find(|t| t.id == id))

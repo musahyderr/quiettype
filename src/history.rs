@@ -83,6 +83,28 @@ pub fn prune(conn: &Connection) -> anyhow::Result<usize> {
     Ok(gone)
 }
 
+/// Deletes one dictation, its text and its sound, for good.
+pub fn delete(conn: &Connection, id: i64) -> anyhow::Result<()> {
+    repo::delete_transcript(conn, id)?;
+    match std::fs::remove_file(wav_path(id)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    wipe_leftovers(conn)
+}
+
+/// Makes deleted dictations unreadable on disk. New deletes are overwritten as they happen
+/// (secure_delete, see db::open); this also rewrites space freed before that was switched on
+/// (VACUUM), and empties the write-ahead log, which can still hold old pages.
+pub fn wipe_leftovers(conn: &Connection) -> anyhow::Result<()> {
+    let free: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
+    if free > 0 {
+        conn.execute_batch("VACUUM")?;
+    }
+    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    Ok(())
+}
+
 /// The sound of dictation `id` as a data address the window can play.
 pub fn data_url(id: i64) -> anyhow::Result<String> {
     let bytes = std::fs::read(wav_path(id))?;
@@ -121,7 +143,30 @@ pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[test]
+    fn a_deleted_dictation_cannot_be_read_back_out_of_the_file() {
+        use crate::db::repo::{self, NewTranscript};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mello.db");
+        let conn = crate::db::open(&path).unwrap();
+        let secret = "my bank PIN is purple-giraffe-4417";
+        let mut ids = Vec::new();
+        for text in [secret, "an ordinary note"] {
+            ids.push(repo::insert_transcript(&conn, &NewTranscript {
+                duration_ms: 1_000, language: "en".into(), model_id: None, text: text.into(), latency_ms: 500, app_name: None,
+            }).unwrap());
+        }
+        assert!(repo::delete_transcript(&conn, ids[0]).unwrap());
+        wipe_leftovers(&conn).unwrap();
+        drop(conn);
+        let mut bytes = std::fs::read(&path).unwrap();
+        if let Ok(wal) = std::fs::read(dir.path().join("mello.db-wal")) {
+            bytes.extend(wal);
+        }
+        let find = |needle: &str| bytes.windows(needle.len()).any(|w| w == needle.as_bytes());
+        assert!(!find("purple-giraffe"), "the deleted words are gone from the file");
+        assert!(find("an ordinary note"), "the other dictation is still there");
+    }
 
     #[test]
     fn saves_go_to_the_downloads_folder_windows_knows() {
