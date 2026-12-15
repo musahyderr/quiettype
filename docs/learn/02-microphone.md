@@ -110,7 +110,7 @@ Right Ctrl Up   ──► recorder.stop()       switch off, take the samples
 1. Close the old Quiet Type and Handy if they're running again.
 2. `cargo run --example record_demo`
 3. Click into Notepad, hold Right Ctrl, say a sentence, let go. The terminal prints something
-   like `Saved 3.2 s (48000 Hz, 2 channel(s)) to C:\Users\Dell\AppData\Local\mello\debug\last.wav`.
+   like `Saved 3.2 s (48000 Hz, 2 channel(s)) to %LOCALAPPDATA%\mello\debug\last.wav`.
 4. Open that file (paste the path into File Explorer's address bar) and listen. Your voice should
    be clear and at normal speed.
 5. Work it out: if it says 3.2 s at 48 000 Hz in stereo, how many numbers did we save?

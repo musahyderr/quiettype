@@ -110,7 +110,7 @@ Both are written up in `docs/LESSONS.md`.
 ## Try it yourself
 
 ```powershell
-cd C:\Users\Dell\mello
+cd mello
 cargo run --release --example transcribe_file
 ```
 

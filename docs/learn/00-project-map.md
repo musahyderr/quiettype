@@ -43,7 +43,7 @@ mello/
 Not in the code folder. Everything the app saves goes in:
 
 ```
-C:\Users\Dell\AppData\Local\mello\
+%LOCALAPPDATA%\mello\
 ├── mello.db      the database (your dictation history)
 ├── models\       downloaded speech models (hundreds of MB)
 └── debug\        test recordings
@@ -95,7 +95,7 @@ powershell -File scripts/install-hooks.ps1
 ## Try it yourself
 
 ```powershell
-cd C:\Users\Dell\mello
+cd mello
 cargo test        # runs every test; look for "test result: ok"
 cargo run         # prints where the data folder is
 ```

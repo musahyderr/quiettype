@@ -34,7 +34,7 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 
 ## 2026-12-13: a download "succeeded" but the app couldn't find it
 - **What happened:** the Whisper model was downloaded and its fingerprint checked from Claude's tools, yet `transcribe_file` in the owner's terminal said "Model file not found".
-- **Why:** Claude's commands run in a sandbox that keeps its own private copy of `AppData\Local` for writes. Files written there never reached the real folder. Files inside the repo folder, `C:\Users\Dell\tools` and `~/.cargo` were real.
+- **Why:** Claude's commands run in a sandbox that keeps its own private copy of `AppData\Local` for writes. Files written there never reached the real folder. Files inside the repo folder, a tools folder in the home folder and `~/.cargo` were real.
 - **Fix:** downloaded again through the owner's own terminal (`target\get-whisper-base-en.ps1`).
 - **Rule:** anything mello's data folder must hold is written by mello itself or from the owner's terminal, then checked from the owner's terminal, not only from Claude's.
 
@@ -273,7 +273,7 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Rule:** when borrowing something of the user's (clipboard, focus, volume), give back all of it, not the part that's easy to read.
 
 ## "Downloads" was not the user's Downloads (2026-12-16)
-- **What happened:** saved recordings went to `%USERPROFILE%\Downloads`; this laptop's Downloads is `D:\Downloads`.
+- **What happened:** saved recordings went to `%USERPROFILE%\Downloads`; on the build laptop Downloads had been moved to another drive.
 - **Fix:** ask Windows (`SHGetKnownFolderPath(FOLDERID_Downloads)`).
 - **Rule:** never build a user folder's path by hand; ask Windows for known folders.
 
