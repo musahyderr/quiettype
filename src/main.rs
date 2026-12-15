@@ -584,6 +584,12 @@ fn run() -> anyhow::Result<()> {
             Event::UserEvent(AppEvent::Window(Request::OpenFolder)) => {
                 let _ = std::process::Command::new("explorer.exe").arg(paths::data_dir()).spawn();
             }
+            Event::UserEvent(AppEvent::Window(Request::MicCheck)) => {
+                if let Some(w) = &app_window { w.send(&json!({ "mic_blocked": mello::mic_access::blocked() })); }
+            }
+            Event::UserEvent(AppEvent::Window(Request::OpenMicPrivacy)) => {
+                let _ = std::process::Command::new("explorer.exe").arg("ms-settings:privacy-microphone").spawn();
+            }
             Event::UserEvent(AppEvent::Window(Request::OpenSoundSettings)) => {
                 let _ = std::process::Command::new("explorer.exe").arg("ms-settings:sound").spawn();
             }
@@ -840,6 +846,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "start_with_windows": mello::autostart::is_on(),
         "pill_words": mello::control::live_words(),
         "mics": mic_state(),
+        "mic_blocked": mello::mic_access::blocked(),
         "quiet_tip": repo::get_setting(conn, QUIET_TIP_OPEN).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false),
         "theme": repo::get_setting(conn, mello::app::window::THEME_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "prism".into()),

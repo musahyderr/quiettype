@@ -340,5 +340,8 @@
   "No Right Ctrl on your keyboard? Pick another key": "Seu teclado não tem Ctrl direito? Escolha outra tecla",
   "Something wrong?": "Algo deu errado?",
   "Copy details for a bug report": "Copiar os detalhes para relatar um erro",
-  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "Sua versão, Windows, voz e configurações, prontos para colar num e-mail ou numa issue do GitHub. Nada é enviado e seus ditados nunca são incluídos."
+  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "Sua versão, Windows, voz e configurações, prontos para colar num e-mail ou numa issue do GitHub. Nada é enviado e seus ditados nunca são incluídos.",
+  "Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and \"Let desktop apps access your microphone\", in Windows' privacy settings.": "O Windows está bloqueando o microfone, então o Quiet Type só ouve silêncio. Ative o acesso ao microfone e \"Permitir que aplicativos da área de trabalho acessem seu microfone\" nas configurações de privacidade do Windows.",
+  "Open privacy settings": "Abrir as configurações de privacidade",
+  "Windows is blocking the microphone.": "O Windows está bloqueando o microfone."
 }

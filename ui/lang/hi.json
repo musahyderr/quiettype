@@ -340,5 +340,8 @@
   "No Right Ctrl on your keyboard? Pick another key": "कीबोर्ड पर दायाँ Ctrl नहीं है? कोई और कुंजी चुनें",
   "Something wrong?": "कुछ गड़बड़ है?",
   "Copy details for a bug report": "बग रिपोर्ट के लिए जानकारी कॉपी करें",
-  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "आपका वर्ज़न, Windows, आवाज़ और सेटिंग्स, ईमेल या GitHub issue में चिपकाने के लिए तैयार। कुछ भी भेजा नहीं जाता, और आपकी डिक्टेशन कभी शामिल नहीं होती।"
+  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "आपका वर्ज़न, Windows, आवाज़ और सेटिंग्स, ईमेल या GitHub issue में चिपकाने के लिए तैयार। कुछ भी भेजा नहीं जाता, और आपकी डिक्टेशन कभी शामिल नहीं होती।",
+  "Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and \"Let desktop apps access your microphone\", in Windows' privacy settings.": "Windows माइक्रोफ़ोन को रोक रहा है, इसलिए Quiet Type को सिर्फ़ ख़ामोशी सुनाई देती है। Windows की प्राइवेसी सेटिंग्स में माइक्रोफ़ोन एक्सेस और \"डेस्कटॉप ऐप्स को माइक्रोफ़ोन एक्सेस करने दें\" चालू करें।",
+  "Open privacy settings": "प्राइवेसी सेटिंग्स खोलें",
+  "Windows is blocking the microphone.": "Windows माइक्रोफ़ोन को रोक रहा है।"
 }

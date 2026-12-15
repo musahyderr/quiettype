@@ -23,3 +23,4 @@ pub mod control;
 pub mod i18n;
 pub mod history;
 pub mod autostart;
+pub mod mic_access;

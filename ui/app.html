@@ -476,6 +476,7 @@ body.welcoming .app { visibility: hidden; }
       <div class="w-try">
         <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd><button class="link w-nokey" id="wnokey">No Right Ctrl on your keyboard? Pick another key</button></div>
         <div class="w-mic" aria-label="Microphone level"><span>Microphone</span><div class="w-meter" id="wmeter"><i></i></div></div>
+        <p class="w-wait" id="wmicblocked" hidden>Windows is blocking the microphone. <button class="link" data-micprivacy>Open privacy settings</button></p>
         <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box" data-hint="Your words will appear here." data-raw></div>
         <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
       </div>
@@ -522,6 +523,10 @@ body.welcoming .app { visibility: hidden; }
           <div class="qt-group-title">Sound</div>
           <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when Quiet Type starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
           <div class="qt-group-title">Microphone</div>
+          <div class="mic-tip" id="micblocked" hidden>
+            <p>Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and "Let desktop apps access your microphone", in Windows' privacy settings.</p>
+            <div class="mic-tip-actions"><button class="button" data-micprivacy>Open privacy settings</button></div>
+          </div>
           <div class="mic-tip" id="mictip" hidden>
             <p>Your last few dictations were quiet. Quiet Type turns quiet sound up, but a louder microphone hears you better from across the room.</p>
             <div class="mic-tip-actions"><button class="button" id="mictipup">Turn it up for me</button><button class="button ghost" id="mictipno">Not now</button></div>
@@ -2089,6 +2094,9 @@ $("micpick").addEventListener("change", (e) => ask({ do: "set_microphone", name:
 $("miclevel").addEventListener("input", (e) => { $("miclevelpct").textContent = e.target.value + "%"; });
 $("miclevel").addEventListener("change", (e) => ask({ do: "set_mic_level", level: e.target.value / 100 }));
 $("mictipup").onclick = () => ask({ do: "turn_mic_up" });
+document.querySelectorAll("[data-micprivacy]").forEach((b) => (b.onclick = () => ask({ do: "open_mic_privacy" })));
+// Back from Windows' settings? Check the microphone switch again.
+addEventListener("focus", () => ask({ do: "mic_check" }));
 $("mictipno").onclick = () => { $("mictip").hidden = true; ask({ do: "dismiss_quiet_tip" }); };
 $("wsound").onclick = () => ask({ do: "open_sound_settings" });
 function demoTry() {
@@ -2175,6 +2183,7 @@ window.app = {
     if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
     if (msg.mics) showMics(msg.mics);
     if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;
+    if (msg.mic_blocked != null) { $("micblocked").hidden = !msg.mic_blocked; $("wmicblocked").hidden = !msg.mic_blocked; }
     if (msg.count != null) $("count").textContent = "Your last 7 dictations, only on this laptop.";
     if (msg.play) playIt(msg.play);
     if (msg.saved_recording) {

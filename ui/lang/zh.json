@@ -340,5 +340,8 @@
   "No Right Ctrl on your keyboard? Pick another key": "键盘上没有右 Ctrl？选择另一个按键",
   "Something wrong?": "遇到问题？",
   "Copy details for a bug report": "复制错误报告所需的信息",
-  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "你的版本、Windows、语音和设置，可直接粘贴到邮件或 GitHub 问题中。不会发送任何内容，也绝不包含你的听写。"
+  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "你的版本、Windows、语音和设置，可直接粘贴到邮件或 GitHub 问题中。不会发送任何内容，也绝不包含你的听写。",
+  "Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and \"Let desktop apps access your microphone\", in Windows' privacy settings.": "Windows 正在阻止麦克风，所以 Quiet Type 只能听到静音。请在 Windows 隐私设置中打开麦克风访问权限，以及“允许桌面应用访问你的麦克风”。",
+  "Open privacy settings": "打开隐私设置",
+  "Windows is blocking the microphone.": "Windows 正在阻止麦克风。"
 }
