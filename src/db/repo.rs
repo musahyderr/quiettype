@@ -79,6 +79,20 @@ pub fn recent_transcripts(conn: &Connection, limit: u32) -> anyhow::Result<Vec<T
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Deletes every dictation except the newest `keep`. Returns how many were deleted.
+pub fn delete_all_but_newest(conn: &Connection, keep: usize) -> anyhow::Result<usize> {
+    let n = conn.execute(
+        "DELETE FROM transcripts WHERE id NOT IN (SELECT id FROM transcripts ORDER BY id DESC LIMIT ?1)",
+        [keep as i64],
+    )?;
+    Ok(n)
+}
+
+/// One dictation, by id.
+pub fn transcript(conn: &Connection, id: i64) -> anyhow::Result<Option<Transcript>> {
+    Ok(recent_transcripts(conn, u32::MAX)?.into_iter().find(|t| t.id == id))
+}
+
 /// How many dictations your history holds.
 pub fn transcript_count(conn: &Connection) -> anyhow::Result<u64> {
     let n: i64 = conn.query_row("SELECT COUNT(*) FROM transcripts", [], |r| r.get(0))?;
@@ -232,6 +246,19 @@ mod tests {
         assert_eq!(rows[0].text, "hello world");
         assert_eq!(rows[0].app_name.as_deref(), Some("notepad.exe"));
         assert!(rows[0].created_at.ends_with('Z'), "UTC time, got {}", rows[0].created_at);
+    }
+
+    #[test]
+    fn only_the_newest_dictations_are_kept() {
+        let (_d, conn) = db();
+        for i in 0..10 {
+            let t = NewTranscript { duration_ms: 1, language: "en".into(), model_id: None, text: format!("n{i}"), latency_ms: 1, app_name: None };
+            insert_transcript(&conn, &t).unwrap();
+        }
+        assert_eq!(delete_all_but_newest(&conn, 7).unwrap(), 3);
+        let left: Vec<String> = recent_transcripts(&conn, 100).unwrap().into_iter().map(|t| t.text).collect();
+        assert_eq!(left, ["n9", "n8", "n7", "n6", "n5", "n4", "n3"]);
+        assert_eq!(delete_all_but_newest(&conn, 7).unwrap(), 0);
     }
 
     #[test]

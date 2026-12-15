@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <title>mello</title>
 <style>
+/* "hidden" always hides, whatever display a class gives the element. */
+[hidden] { display: none !important; }
 /* mello's window, ported from the owner's own Quiet Type settings design (quiet-type's
    qt.css, theme.css, qtTheme.ts, QtHero.tsx, SceneBackground.tsx, qtShaders.ts; no Handy
    code): a quiet left column with numbered sections, a thin page heading with one italic
@@ -39,7 +41,7 @@ button { cursor: pointer; }
 .body { flex: 1; display: flex; overflow: hidden; }
 
 /* ---- The left column ---- */
-.qt-rail { flex: none; box-sizing: content-box; width: 192px; padding-left: max(20px, calc((100vw - 1120px) / 2)) !important; display: flex; flex-direction: column; padding: 20px 0 16px 20px;
+.qt-rail { flex: none; box-sizing: content-box; width: 192px; padding-left: var(--gutter) !important; display: flex; flex-direction: column; padding: 20px 0 16px 20px;
   background: color-mix(in srgb, var(--text) 3%, var(--bg)); }
 .qt-rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .qt-rail-item { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 12px; padding: 7px 0;
@@ -54,15 +56,19 @@ button { cursor: pointer; }
 
 /* The wordmark: a mercury drop and "mello". Under the pointer the drop hops, squashes as
    it lands and wobbles to rest, lit from inside, and a small wave runs through the word. */
-.qt-wordmark { display: inline-flex; align-items: flex-end; gap: 3px; margin: 0 0 30px; cursor: pointer; width: max-content; }
-.qt-wordmark-q { position: relative; display: inline-block; width: 22px; height: 22px; margin-bottom: 4px; transform-origin: 50% 90%;
+/* The logo's letters are separate pieces: they must run left to right in every language. */
+.qt-wordmark { direction: ltr; }
+/* Your dictations, and the app and time under them, follow their own text's direction. */
+.list .text, .list .meta { unicode-bidi: plaintext; text-align: start; }
+.qt-wordmark { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 30px; cursor: pointer; width: max-content; }
+.qt-wordmark-q { position: relative; display: inline-block; width: 24px; height: 24px; margin-top: 3px; transform-origin: 50% 90%;
   animation: qt-q-breathe 5.6s ease-in-out infinite; }
-.qt-wordmark-q canvas { width: 22px; height: 22px; display: block; }
+.qt-wordmark-q canvas { width: 24px; height: 24px; display: block; }
 .qt-wordmark-q::before { content: ""; position: absolute; inset: -45%; z-index: -1; border-radius: 50%;
   background: conic-gradient(from 0deg, var(--qt-a-general, #ec8070), var(--qt-a-models, #8e68de), #5cc4b0, #ecba68, var(--qt-a-general, #ec8070));
   filter: blur(10px); opacity: 0; transform: scale(.6); transition: opacity 420ms ease, transform 520ms cubic-bezier(.2,.8,.2,1); pointer-events: none; }
 .qt-wordmark:hover .qt-wordmark-q::before { opacity: .42; transform: scale(1); animation: qt-q-halo 4s linear infinite; }
-.qt-wordmark-tail { font: italic 400 34px/1 var(--serif); letter-spacing: -.01em; }
+.qt-wordmark-tail { font: italic 400 32px/1 var(--serif); letter-spacing: -.01em; padding-bottom: 4px; }
 .qt-wordmark-tail > span { display: inline-block; }
 .qt-wordmark:hover .qt-wordmark-q { animation: qt-q-hop 900ms cubic-bezier(.3,.7,.3,1) both; }
 .qt-wordmark:hover .qt-wordmark-tail > span { animation: qt-letter-wave 520ms ease-out both; animation-delay: calc(140ms + var(--i) * 32ms); }
@@ -82,7 +88,10 @@ button { cursor: pointer; }
 
 /* ---- The page ---- */
 .qt-scroll { flex: 1; overflow-y: auto; }
-.qt-page { width: 100%; max-width: 860px; margin: 0; padding: 30px 40px 48px; }
+.qt-page { width: 100%; max-width: 860px; margin: 0; padding: 30px 40px 48px; box-sizing: border-box; }
+/* The menu (192px) and the page (860px) sit together in the middle of a wide window, so the
+   space to their left and right is equal; the bottom bar lines up with both. */
+:root { --gutter: max(20px, calc((100vw - 1052px) / 2)); }
 .qt-page > section { display: none; }
 .qt-page > section.on { display: block; animation: qt-in .32s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes qt-in { from { opacity: 0; transform: translateY(6px); } }
@@ -151,7 +160,7 @@ kbd { white-space: nowrap; font: 500 13px var(--mono); padding: 6px 11px; border
 .qt-hero-drop { width: 340px; height: 170px; }
 
 /* Status bar: plain small text, no box. */
-.qt-statusbar { flex: none; display: flex; align-items: center; gap: 16px; padding: 7px 20px; font-size: 13px; color: var(--ink-2);
+.qt-statusbar { flex: none; display: flex; align-items: center; gap: 16px; padding: 7px calc(var(--gutter) + 40px) 7px var(--gutter); font-size: 13px; color: var(--ink-2);
   border-top: 1px solid var(--line); background: color-mix(in srgb, var(--text) 3%, var(--bg)); }
 .qt-statusbar .dot { width: 7px; height: 7px; border-radius: 50%; background: #2f9e6b; display: inline-block; margin-right: 7px; transition: background .3s; }
 body[data-status="listening"] .qt-statusbar .dot { background: #e5484d; animation: beat 1s ease-in-out infinite; }
@@ -170,9 +179,11 @@ body[data-status="paused"] .qt-statusbar .dot { background: var(--mid); }
 @keyframes arrive { from { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
 .list .text { font-size: 16px; overflow-wrap: anywhere; user-select: text; cursor: text; }
 .list .meta { grid-column: 1; font: 11.5px var(--mono); color: var(--ink-3); letter-spacing: .02em; }
-.copy { grid-row: 1 / span 2; grid-column: 2; align-self: center; border: 0; background: none; color: var(--ink-2); font-size: 12px; font-weight: 600;
-  padding: 5px 12px; border-radius: 8px; opacity: 0; transition: opacity .15s, box-shadow .15s; }
-.list li:hover .copy, .copy:focus-visible, .copy.done { opacity: 1; }
+.acts { grid-row: 1 / span 2; grid-column: 2; align-self: center; display: flex; gap: 4px; }
+.copy { border: 0; background: none; color: var(--ink-2); font-size: 12px; font-weight: 600;
+  padding: 5px 12px; border-radius: 8px; opacity: .55; transition: opacity .15s, box-shadow .15s; cursor: pointer; }
+.list li:hover .copy, .copy:focus-visible, .copy.done, .copy.on { opacity: 1; }
+.copy.on { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .copy:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
 .copy.done { color: var(--accent); }
 .empty { padding: 40px 0; text-align: center; color: var(--ink-3); border: 0 !important; display: block !important; }
@@ -302,10 +313,24 @@ body.welcoming .app { visibility: hidden; }
 .welcome { --accent: var(--qt-a-models, #8e68de); position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; color: var(--text); }
 .welcome[hidden] { display: none; }
 .w-top { align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 18px 24px; }
-.w-mark { width: 22px; height: 22px; }
+.w-mark { width: 22px; height: 22px; margin-top: 2px; }
 .w-name { font: italic 400 26px/1 var(--serif); }
 .w-skip { margin-left: auto; border: 0; background: transparent; color: var(--ink-2); font: 500 14.5px "Manrope", sans-serif; padding: 8px 12px; border-radius: 999px; cursor: pointer; }
 .w-skip:hover { color: var(--text); background: var(--wash); }
+/* The app-language picker: a chip per language, each in its own script. */
+.applangs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.applangs button { border: 0; padding: 7px 14px; border-radius: 999px; cursor: pointer; font: 500 14px "Manrope", system-ui, sans-serif;
+  color: var(--ink-2); background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.applangs button:hover { color: var(--text); }
+.applangs.seg { margin-top: 0; flex-wrap: nowrap; flex: none; }
+.applangs button[aria-checked="true"] { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.w-applang { position: relative; margin-left: auto; }
+.w-applang + .w-skip { margin-left: 0; }
+.w-applang .w-skip { margin-left: 0; display: inline-flex; align-items: center; gap: 7px; }
+.globe { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor;
+  background: linear-gradient(currentColor, currentColor) center / 1.5px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat; opacity: .75; }
+.w-applang-pop { position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 30; width: 300px; padding: 12px; border-radius: 14px; margin: 0;
+  background: color-mix(in srgb, var(--bg) 90%, var(--text) 10%); box-shadow: 0 12px 32px rgba(0,0,0,.28), inset 0 0 0 1px var(--line); }
 .w-stage { flex: 1; width: min(560px, calc(100% - 48px)); display: grid; align-items: center; overflow: auto; }
 .w-step { display: none; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 10px 0 20px; }
 .w-step.on { display: flex; animation: w-in .45s cubic-bezier(.2,.8,.2,1); }
@@ -361,7 +386,7 @@ body.welcoming .app { visibility: hidden; }
 .w-pad { width: 100%; box-sizing: border-box; min-height: 110px; padding: 16px 18px; border-radius: 14px; text-align: left; font-size: 17px; line-height: 1.5;
   border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent); outline: none; }
 .w-pad:focus { border-color: var(--accent); }
-.w-pad:empty::before { content: "Your words will appear here."; color: var(--ink-3); }
+.w-pad:empty::before { content: attr(data-hint); color: var(--ink-3); }
 .w-pill { position: absolute; bottom: -18px; display: flex; gap: 4px; align-items: center; padding: 8px 14px; border-radius: 999px; background: #121318; opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .2s; }
 .w-pill.on { opacity: 1; transform: none; }
 .w-pill span { width: 4px; height: 8px; border-radius: 4px; background: linear-gradient(#ff9ec7, #9fd4ff); animation: w-wave .6s ease-in-out infinite alternate; }
@@ -388,7 +413,10 @@ body.welcoming .app { visibility: hidden; }
 <canvas class="qt-scene" id="life" aria-hidden="true"></canvas>
 <!-- First start: a short welcome that sets mello up, one step at a time. -->
 <div class="welcome" id="welcome" hidden>
-  <div class="w-top"><canvas class="w-mark" id="wmark" width="44" height="44" aria-hidden="true"></canvas><span class="w-name">mello</span><button class="w-skip" id="wskip">Skip</button></div>
+  <div class="w-top"><canvas class="w-mark" id="wmark" width="44" height="44" aria-hidden="true"></canvas><span class="w-name">mello</span>
+    <div class="w-applang"><button class="w-skip" id="wapplang" aria-haspopup="true" aria-expanded="false" aria-label="App language"><span class="globe" aria-hidden="true"></span><span id="wapplangname" data-raw>English</span></button>
+      <div class="w-applang-pop applangs" id="wapplangs" hidden data-raw role="radiogroup" aria-label="App language"></div></div>
+    <button class="w-skip" id="wskip">Skip</button></div>
   <div class="w-stage">
     <section class="w-step" data-step="hello">
       <canvas class="w-drop" id="wdrop" aria-hidden="true"></canvas>
@@ -429,16 +457,16 @@ body.welcoming .app { visibility: hidden; }
 
     <section class="w-step" data-step="try">
       <h1 class="w-h">Now try it.</h1>
-      <p class="w-p">Click in the box, hold <kbd class="hk">Right Ctrl</kbd>, say something, and let go.</p>
+      <p class="w-p" data-key-line="Click in the box, hold {0}, say something, and let go."></p>
       <p class="w-wait" id="wtrywait" hidden>Your voice is still getting ready. Try it once it's done; you can watch it in Voices.</p>
       <div class="w-try">
         <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd></div>
         <div class="w-mic" aria-label="Microphone level"><span>Microphone</span><div class="w-meter" id="wmeter"><i></i></div></div>
-        <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box"></div>
+        <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box" data-hint="Your words will appear here." data-raw></div>
         <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
       </div>
       <p class="w-heard" id="wheard" aria-live="polite" hidden><span id="wheardtext"></span> <button class="link" id="wup" hidden>Turn it up for me</button> <button class="link" id="wsound" hidden>Open sound settings</button></p>
-      <p class="w-fine">Prefer not to hold it? Tap <span class="hk">Right Ctrl</span> once, talk, and tap again. Esc cancels. You can choose another key in Talk.</p>
+      <p class="w-fine" data-key-line="Prefer not to hold it? Tap {0} once, talk, and tap again. Esc cancels. You can choose another key in Talk." data-key-plain></p>
       <div class="w-actions"><button class="w-back" id="wdemo">Show me</button><button class="w-go" data-next>It works</button></div>
     </section>
 
@@ -468,9 +496,12 @@ body.welcoming .app { visibility: hidden; }
         <section id="general" class="on">
           <div class="qt-hero"><canvas class="qt-hero-drop" id="hero" aria-hidden="true"></canvas></div>
           <div class="qt-group-title">Shortcuts</div>
-          <div class="row"><div><div class="t">Talk</div><div class="d">Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.</div>
+          <div class="row"><div><div class="t">Talk</div><div class="d" id="talkhow">Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.</div>
             <div class="d hk-note" id="hknote" hidden></div></div>
             <div class="hk-pick"><kbd id="hotkey1" class="hk">Right Ctrl</kbd><button class="button ghost" id="hkchange">Change</button><button class="link" id="hkdefault" hidden>Use Right Ctrl</button></div></div>
+          <div class="row"><div><div class="t">How you talk</div><div class="d">Pick what suits your hands. Esc always cancels.</div></div>
+            <div class="applangs seg" id="talkmode" role="radiogroup" aria-label="How you talk">
+              <button data-id="either" role="radio">Hold or tap</button><button data-id="hold" role="radio">Hold</button><button data-id="toggle" role="radio">Press to start and stop</button></div></div>
           <div class="row"><div><div class="t">Cancel</div><div class="d">While you speak or while it writes. Nothing is typed.</div></div><kbd>Esc</kbd></div>
           <div class="qt-group-title">Voice</div>
           <div class="row"><div><div class="t" id="vname"></div><div class="d" id="vdesc"></div></div><button class="button ghost" data-go="models">Voices</button></div>
@@ -498,15 +529,15 @@ body.welcoming .app { visibility: hidden; }
           <div class="qt-group-title">In use</div>
           <div class="model-name" id="mname"></div>
           <div class="muted" id="mblurb"></div>
-          <dl>
+          <dl id="mfacts">
             <dt>Language</dt><dd id="mlang"></dd>
             <dt>Runs on</dt><dd id="mdevice"></dd>
             <dt>Made by</dt><dd id="mcredit"></dd>
             <dt>Licence</dt><dd id="mlicence"></dd>
             <dt>Source</dt><dd><button class="link" id="msource"></button></dd>
           </dl>
-          <div class="qt-group-title">Downloaded for this language</div>
-          <ul class="list" id="installed"></ul>
+          <div id="minstalled"><div class="qt-group-title">Downloaded for this language</div>
+          <ul class="list" id="installed"></ul></div>
           <div class="qt-group-title">Change language or voice</div>
           <div class="row"><div><div class="t">Language</div><div class="d">The language you'll speak. Each has its own voices.</div></div>
             <div class="lpick">
@@ -525,18 +556,24 @@ body.welcoming .app { visibility: hidden; }
           <p class="note" id="wordsoff" hidden>The word list is switched off for now while it's being improved. What you save here is kept and used once it's back on.</p>
           <div class="qt-group-title">Words</div>
           <p class="muted" style="margin:6px 0 0">Names and words spelled the way you want them. Type one and press Enter.</p>
-          <div class="chips" id="chips"><input id="newword" placeholder="Add a word or name" aria-label="Add a word"></div>
+          <div class="chips" id="chips" data-raw><input id="newword" placeholder="Add a word or name" aria-label="Add a word"></div>
           <div class="qt-group-title">Fixes</div>
           <p class="muted" style="margin:6px 0 0">When mello keeps writing something one way and you want it another.</p>
           <div class="fixhead"><span>mello writes</span><span></span><span>you want</span><span></span></div>
-          <div id="fixlist"></div>
+          <div id="fixlist" data-raw></div>
           <button class="button ghost add" id="addfix">+ Add a fix</button>
           <div class="savebar"><button class="button" id="save" disabled>Save</button><span id="savemsg"></span></div>
         </section>
 
         <section id="advanced">
+          <div class="qt-group-title">App language</div>
+          <p class="note">mello's own words: menus, buttons and messages. It doesn't change the language you speak (that's in Voices).</p>
+          <div class="applangs" id="applangs" data-raw role="radiogroup" aria-label="App language"></div>
           <div class="qt-group-title">Colour theme</div>
           <div class="qt-theme-cards" id="themes" role="radiogroup" aria-label="Colour theme"></div>
+          <div class="row"><div><div class="t">Background motion</div><div class="d">Light and Still keep scrolling smooth on older laptops. Auto chooses for you.</div></div>
+            <div class="applangs seg" id="motion" role="radiogroup" aria-label="Background motion">
+              <button data-id="auto" role="radio">Auto</button><button data-id="full" role="radio">Full</button><button data-id="light" role="radio">Light</button><button data-id="still" role="radio">Still</button></div></div>
           <div class="qt-group-title">Listening</div>
           <div class="row"><div><div class="t">Pause</div><div class="d">mello ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
           <div class="qt-group-title">Your data</div>
@@ -557,7 +594,7 @@ body.welcoming .app { visibility: hidden; }
 
           <div class="qt-group-title">How it works</div>
           <ol class="steps">
-            <li><span class="n">01</span><b>You speak</b><span>Hold or tap <span class="hk">Right Ctrl</span> and talk. The microphone listens only while you ask it to.</span></li>
+            <li><span class="n">01</span><b>You speak</b><span data-key-line="Hold or tap {0} and talk. The microphone listens only while you ask it to." data-key-plain></span></li>
             <li><span class="n">02</span><b>Your laptop listens</b><span>A voice model on your own processor turns the sound into words. Nothing is uploaded.</span></li>
             <li><span class="n">03</span><b>The words appear</b><span>Right where your cursor is: Word, Google Docs, WhatsApp, your code editor, anywhere you type.</span></li>
           </ol>
@@ -565,7 +602,7 @@ body.welcoming .app { visibility: hidden; }
           <div class="qt-group-title">Checks</div>
           <div class="row"><div><div class="t">The voice file is checked every time it loads</div><div class="d">Its sha256 fingerprint must match the one recorded when it was published. A changed or damaged file is never used.</div></div><span class="pill-ok">&#10003; checked</span></div>
           <div class="row"><div><div class="t">Every trip online is written down</div><div class="d">mello keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is only a voice download.</div></div></div>
-          <div class="row"><div><div class="t">Recordings are never kept</div><div class="d">Only the text is saved, in mello's data folder, so you can look back at it in History.</div></div></div>
+          <div class="row"><div><div class="t">Only your last 7 dictations are kept</div><div class="d">Their text and sound stay in mello's folder on this laptop, so you can play them back in History. Each new one deletes the oldest, and nothing is ever uploaded.</div></div></div>
 
           <div class="qt-group-title">Questions</div>
           <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. mello uses the internet only to download a voice you choose.</p></details>
@@ -598,6 +635,9 @@ body.welcoming .app { visibility: hidden; }
   <footer class="qt-statusbar"><span><span class="dot"></span><span id="statustext">Ready</span></span><span id="statusmodel"></span><span class="sp"></span><span id="statusversion"></span></footer>
 </div>
 
+<script>
+I18N_JS
+</script>
 <script>
 SCENES_JS
 </script>
@@ -663,7 +703,7 @@ function applyTheme(id, tell) {
   THEMES[id].accents.forEach((c, i) => document.documentElement.style.setProperty("--qt-a-" + PAGES[i], c));
   if (stopScene) { stopScene(); stopScene = null; }
   document.documentElement.dataset.qtScene = id;
-  const stopBack = id === "prism" ? runAurora($("aurora")) : runScene($("scene"), id, { fps: 60, idleFps: 15, maxDpr: 2 });
+  const stopBack = id === "prism" ? runAurora($("aurora")) : runScene($("scene"), id, { idleFps: 15 });
   const stopLife = runLife($("life"), id);
   stopScene = () => { stopBack(); stopLife(); };
   document.querySelectorAll(".qt-theme-card").forEach((c) => c.setAttribute("aria-checked", String(c.dataset.id === id)));
@@ -711,33 +751,80 @@ function sceneGradient(scene) {
   const c = SCENE_GLOWS[scene].map((v) => "rgb(" + v.join(",") + ")");
   return "linear-gradient(160deg, " + c[0] + ", " + c[3] + " 55%, " + c[5] + ")";
 }
+// ---- Keeping it smooth: how much the background moves ----
+// Full: 60 frames a second. Light: 30, the scene at half resolution, no film grain and fewer
+// particles. Still: painted once. Auto picks Light on smaller laptops (4 threads or fewer,
+// or 4 GB of memory or less) and steps down by itself if frames start to drop. Everything
+// pauses while you scroll, so scrolling never competes with the background.
+const FX = {
+  choice: "auto",
+  auto: (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 ? "light" : "full",
+  scrolling: false,
+  get tier() { return reduce ? "still" : this.choice === "auto" ? this.auto : this.choice; },
+  get fps() { return this.tier === "full" ? 60 : 30; },
+  // Pixels per CSS pixel for the scene (soft, so it can be drawn small) and for the 2D layers.
+  get sceneDpr() { return this.tier === "full" ? 1 : 0.5; },
+  get canvasDpr() { return this.tier === "full" ? Math.min(1.5, devicePixelRatio || 1) : 1; },
+  get share() { return this.tier === "full" ? 1 : 0.5; },
+  // Whether a loop should paint now: not while scrolling, hidden, or (Still) after the first frame.
+  paintNow(painted) { return !document.hidden && !this.scrolling && !(this.tier === "still" && painted); },
+};
+let fxScrollTimer = 0;
+$("scroll").addEventListener("scroll", () => {
+  FX.scrolling = true; clearTimeout(fxScrollTimer);
+  fxScrollTimer = setTimeout(() => (FX.scrolling = false), 160);
+}, { passive: true });
+// Auto steps down when the window can't keep up: fewer than 40 frames a second, three times running.
+(() => {
+  let frames = 0, since = performance.now(), slow = 0;
+  const watch = (now) => {
+    requestAnimationFrame(watch);
+    if (document.hidden || !document.hasFocus() || FX.scrolling || FX.choice !== "auto" || FX.tier === "still") { frames = 0; since = now; return; }
+    frames++;
+    if (now - since < 2000) return;
+    const rate = (frames * 1000) / (now - since);
+    frames = 0; since = now;
+    slow = rate < 40 ? slow + 1 : 0;
+    if (slow >= 3 && FX.auto === "full") { FX.auto = "light"; slow = 0; applyTheme(theme, false); }
+  };
+  requestAnimationFrame(watch);
+})();
+function setMotion(choice, tell) {
+  FX.choice = ["auto", "full", "light", "still"].includes(choice) ? choice : "auto";
+  document.querySelectorAll("#motion button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === FX.choice)));
+  applyTheme(theme, false);
+  if (tell) ask({ do: "motion", choice: FX.choice });
+}
+document.querySelectorAll("#motion button").forEach((b) => (b.onclick = () => setMotion(b.dataset.id, true)));
 const sceneGl = {};
 function runScene(canvas, scene, opts) {
   // One WebGL context for the window's scene, kept across theme changes.
   const gl = sceneGl.gl || (sceneGl.gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power" }));
   const pr = gl ? (sceneGl[scene] !== undefined ? sceneGl[scene] : (sceneGl[scene] = build(gl, scene))) : null;
   if (!pr) { canvas.style.background = sceneGradient(scene); return () => { canvas.style.background = ""; }; }
-  let aimX = 0, aimY = 0, mx = 0, my = 0, raf = 0, last = -1e9, stopped = false;
+  let aimX = 0, aimY = 0, mx = 0, my = 0, raf = 0, last = -1e9, stopped = false, painted = false;
   const t0 = performance.now();
   const onMove = (e) => { aimX = (e.clientX / Math.max(1, innerWidth)) * 2 - 1; aimY = 1 - (e.clientY / Math.max(1, innerHeight)) * 2; };
   const paint = (now) => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(opts.maxDpr, devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
-    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    const dpr = FX.sceneDpr, W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; painted = false; }
     if (!reduce) { mx += (aimX - mx) * 0.1; my += (aimY - my) * 0.1; }
     drawScene(pr, W, H, reduce ? START : START + (now - t0) / 1000, mx, my);
   };
   const frame = (now) => {
     if (stopped) return;
     raf = requestAnimationFrame(frame);
-    if (document.hidden) return;
-    const fps = document.hasFocus() ? opts.fps : opts.idleFps;
-    if (now - last < 1000 / fps) return;
-    last = now; paint(now);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (FX.tier === "still" && (Math.round(w * FX.sceneDpr) !== canvas.width || Math.round(h * FX.sceneDpr) !== canvas.height)) painted = false;
+    if (!FX.paintNow(painted)) return;
+    const fps = document.hasFocus() ? FX.fps : opts.idleFps;
+    if (now - last < 1000 / fps - 2) return;
+    last = now; paint(now); painted = true;
   };
-  if (reduce) paint(performance.now());
-  else { addEventListener("pointermove", onMove, { passive: true }); raf = requestAnimationFrame(frame); }
+  if (FX.tier !== "still") addEventListener("pointermove", onMove, { passive: true });
+  raf = requestAnimationFrame(frame);
   return () => { stopped = true; cancelAnimationFrame(raf); removeEventListener("pointermove", onMove); };
 }
 // The theme cards' still frames share one hidden WebGL canvas.
@@ -837,23 +924,23 @@ function paintAurora(g, layer, w, h, t, lv, boom, withGrain) {
 }
 function runAurora(canvas) {
   const g = canvas.getContext("2d");
-  let raf = 0, last = -1e9, stopped = false, lv = 0, boom = 0;
+  let raf = 0, last = -1e9, stopped = false, lv = 0, boom = 0, painted = false;
   const t0 = performance.now() - 20000;
   const frame = (now) => {
     if (stopped) return;
     raf = requestAnimationFrame(frame);
-    if (document.hidden) return;
-    const fps = document.hasFocus() ? 60 : 15;
-    if (now - last < 1000 / fps) return;
-    last = now;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    const dpr = FX.canvasDpr;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); painted = false; }
+    if (!FX.paintNow(painted)) return;
+    const fps = document.hasFocus() ? FX.fps : 15;
+    if (now - last < 1000 / fps - 2) return;
+    last = now; painted = true;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     lv += ((S.status === "listening" ? 0.8 : 0) - lv) * 0.08;
     boom += ((S.status === "working" ? 1 : 0) - boom) * 0.06;
-    paintAurora(g, auroraLayer, w, h, reduce ? 20 : (now - t0) / 1000, lv, boom, !reduce);
+    paintAurora(g, auroraLayer, w, h, FX.tier === "still" ? 20 : (now - t0) / 1000, lv, boom, FX.tier === "full");
   };
   raf = requestAnimationFrame(frame);
   return () => { stopped = true; cancelAnimationFrame(raf); };
@@ -1017,10 +1104,9 @@ const WORLDS = {
   aero: {
     count: 38,
     spawn(w, h, p, burst) {
-      const kind = burst ? "orb" : p.i < 12 ? "orb" : p.i < 22 ? "seed" : p.i < 24 ? "fly" : "glint";
+      const kind = burst ? "orb" : p.i < 12 ? "orb" : p.i < 22 ? "seed" : "glint";
       Object.assign(p, { kind, ph: rand(0, 7), sp: rand(0.4, 1.2), life: Infinity });
       if (kind === "seed") Object.assign(p, { x: rand(-20, w), y: rand(h * 0.15, h * 0.85), r: rand(3, 5.5), bvx: rand(0.35, 0.8), bvy: 0 });
-      if (kind === "fly") { const a = rand(0, 6.28); Object.assign(p, { x: rand(w * 0.2, w * 0.8), y: rand(h * 0.2, h * 0.7), a, sp: rand(0.6, 0.9), bvx: 0, bvy: 0, r: rand(6, 8), c: pick([[40, 150, 255], [80, 200, 255]]) }); }
       if (kind === "orb" || burst) Object.assign(p, { x: rand(0, w), y: burst ? 0 : rand(0, h + 60), r: burst ? rand(5, 12) : rand(7, 22), bvx: rand(-0.06, 0.06), bvy: 0 });
       else if (kind === "glint") Object.assign(p, { x: rand(0, w), y: rand(0, h * 0.6), r: rand(1.4, 2.6), bvx: 0, bvy: 0 });
       if (kind === "orb") p.bvy = -0.12 - 6 / (p.r + 10);
@@ -1047,27 +1133,12 @@ const WORLDS = {
         g.beginPath(); g.moveTo(0, 0); g.lineTo(0, r * 1.4); g.stroke();
         g.fillStyle = "rgba(255,255,255," + 0.9 * k + ")"; g.beginPath(); g.arc(0, r * 1.4, 1.1, 0, Math.PI * 2); g.fill();
         g.restore();
-      } else if (p.kind === "fly") {
-        // A little blue butterfly wandering about, wings beating.
-        const a = p.a + 1.6 * Math.sin(t * 0.45 + p.ph) + 0.6 * Math.sin(t * 1.3 + p.ph * 2);
-        p.bvx = Math.cos(a) * p.sp; p.bvy = Math.sin(a) * p.sp * 0.7;
-        const dir = Math.atan2(p.vy, p.vx), flap = 0.25 + 0.75 * Math.abs(Math.sin(t * 13 + p.ph)), r = p.r;
-        g.save(); g.translate(p.x, p.y); g.rotate(dir + Math.PI / 2);
-        for (const side of [-1, 1]) {
-          const grad = g.createLinearGradient(0, 0, side * r * 1.4, 0);
-          grad.addColorStop(0, rgba(p.c, 0.9 * k)); grad.addColorStop(1, "rgba(255,255,255," + 0.85 * k + ")");
-          g.fillStyle = grad;
-          g.beginPath(); g.ellipse(side * r * 0.6 * flap, -r * 0.25, r * 0.65 * flap, r * 0.55, side * 0.5, 0, Math.PI * 2); g.fill();
-          g.beginPath(); g.ellipse(side * r * 0.45 * flap, r * 0.4, r * 0.45 * flap, r * 0.38, -side * 0.4, 0, Math.PI * 2); g.fill();
-        }
-        g.fillStyle = "rgba(20,50,90," + 0.8 * k + ")"; g.beginPath(); g.ellipse(0, 0, r * 0.12, r * 0.6, 0, 0, Math.PI * 2); g.fill();
-        g.restore();
       } else {
         const tw = Math.pow(Math.abs(Math.sin(t * p.sp + p.ph)), 4);
         if (tw > 0.05) sparkle(g, p.x, p.y, p.r, [255, 250, 220], tw * k);
       }
     },
-    recycle(p, w, h) { return p.y < -p.r - 20 || p.x > w + 40 || p.x < -60 || (p.kind === "fly" && (p.y > h + 30 || p.y < -30)); },
+    recycle(p, w, h) { return p.y < -p.r - 20 || p.x > w + 40 || p.x < -60; },
   },
 };
 function runLife(canvas, id) {
@@ -1078,7 +1149,9 @@ function runLife(canvas, id) {
   const st = { nextShot: performance.now() + 3000, shot: null };
   const size = () => [canvas.clientWidth, canvas.clientHeight];
   const make = (i, burst) => { const [w, h] = size(); const p = { i, vx: 0, vy: 0, age: 0 }; world.spawn(w, h, p, burst); p.vx = p.bvx; p.vy = p.bvy; return p; };
-  for (let i = 0; i < world.count; i++) parts.push(make(i, false));
+  if (FX.tier === "still") return () => {}; // Still: no drifting things at all
+  const count = Math.round(world.count * FX.share);
+  for (let i = 0; i < count; i++) parts.push(make(i, false));
   const onMove = (e) => { px = e.clientX; py = e.clientY; };
   const onLeave = () => { px = py = -1e4; };
   const onDown = (e) => {
@@ -1096,14 +1169,14 @@ function runLife(canvas, id) {
   const frame = (now) => {
     if (stopped) return;
     raf = requestAnimationFrame(frame);
-    if (document.hidden) return;
-    const fps = document.hasFocus() ? 60 : 15;
+    if (!FX.paintNow(false)) { last = 0; return; }
+    const fps = document.hasFocus() ? FX.fps : 15;
     if (now - last < 1000 / fps - 2) return;
     const dt = last ? Math.min(3, (now - last) / 16.7) : 1;
     last = now;
     const [w, h] = size();
     if (!w || !h) return;
-    const dpr = Math.min(2, devicePixelRatio || 1);
+    const dpr = FX.canvasDpr;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
@@ -1435,11 +1508,11 @@ function when(iso) {
   if (isNaN(t)) return "";
   if (mins < 1) return "just now";
   if (mins < 60) return mins + " min ago";
-  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const loc = i18n.lang === "en" ? [] : [i18n.lang], time = t.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" });
   const days = Math.floor((new Date(now.toDateString()) - new Date(t.toDateString())) / 864e5);
   if (days === 0) return "today " + time;
   if (days === 1) return "yesterday " + time;
-  return t.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + time;
+  return t.toLocaleDateString(loc, { day: "numeric", month: "short" }) + " " + time;
 }
 function showHistory(freshId) {
   const q = $("search").value.trim().toLowerCase(), list = $("history-list");
@@ -1462,11 +1535,45 @@ function showHistory(freshId) {
       copy.textContent = "Copied"; copy.classList.add("done");
       setTimeout(() => { copy.textContent = "Copy"; copy.classList.remove("done"); }, 1400);
     });
-    li.append(el("div", "text", h.text), copy, el("div", "meta", bits.join("  ·  ")));
+    const acts = el("div", "acts");
+    if (h.audio) {
+      // Its sound, kept with it on this laptop: play it here, or save a copy to Downloads.
+      const play = el("button", "copy play", playing.id === h.id ? "Stop" : "Play");
+      play.dataset.id = h.id;
+      if (playing.id === h.id) play.classList.add("on");
+      play.addEventListener("click", () => (playing.id === h.id ? stopPlaying() : ask({ do: "play_recording", id: h.id })));
+      const save = el("button", "copy save", "Save");
+      save.dataset.id = h.id;
+      save.addEventListener("click", () => ask({ do: "save_recording", id: h.id }));
+      acts.append(play, save);
+    }
+    acts.append(copy);
+    const text = el("div", "text", h.text); text.dataset.raw = ""; // your words: never translated
+    li.append(text, acts, el("div", "meta", bits.join("  ·  ")));
     list.append(li);
   }
 }
 $("search").addEventListener("input", () => showHistory());
+// Playing a kept recording: one at a time; its button says Stop while it plays.
+const playing = { id: null, audio: null };
+function playIt(p) {
+  stopPlaying();
+  if (p.error) return;
+  playing.id = p.id; playing.audio = new Audio(p.data);
+  playing.audio.onended = stopPlaying;
+  playing.audio.play().catch(stopPlaying);
+  markPlaying();
+}
+function stopPlaying() {
+  if (playing.audio) { playing.audio.pause(); playing.audio = null; }
+  playing.id = null; markPlaying();
+}
+function markPlaying() {
+  document.querySelectorAll(".play").forEach((b) => {
+    const on = String(playing.id) === b.dataset.id;
+    b.textContent = on ? "Stop" : "Play"; b.classList.toggle("on", on);
+  });
+}
 setInterval(() => { if (!$("search").value) showHistory(); }, 60000);
 
 // ---- Words ----
@@ -1513,11 +1620,18 @@ $("save").addEventListener("click", () => ask({ do: "save_words", words: S.words
 
 // ---- Voices and About ----
 function showModel(m, lang, installed) {
-  if (!m) { $("mname").textContent = "No voice yet"; $("vname").textContent = "No voice yet"; $("statusmodel").textContent = ""; return; }
+  // No voice yet: just say so and point at the list below, instead of empty labels.
+  $("mfacts").hidden = $("minstalled").hidden = !m;
+  if (!m) {
+    $("mname").textContent = "No voice yet"; $("vname").textContent = "No voice yet"; $("statusmodel").textContent = "";
+    $("mblurb").textContent = "Pick one below. mello types once a voice is on this laptop.";
+    return;
+  }
   $("mname").textContent = m.name; $("vname").textContent = m.name;
-  $("vdesc").textContent = lang.english + "  ·  runs on " + m.device.replace(/^This laptop's /, "the ");
+  $("vdesc").textContent = lang.english + "  ·  " + (/graphics/.test(m.device) ? "runs on the graphics card" : "runs on the processor");
   $("statusmodel").textContent = m.name;
-  $("mblurb").textContent = m.blurb + (m.accuracy ? " " + m.accuracy + "." : "");
+  // Separate pieces, so each is translated on its own.
+  $("mblurb").replaceChildren(m.blurb, ...(m.accuracy ? [" ", el("span", null, m.accuracy), "."] : []));
   $("mlang").textContent = lang.english + (lang.native !== lang.english ? "  ·  " + lang.native : "");
   $("mdevice").textContent = m.device;
   $("mcredit").textContent = m.credit;
@@ -1548,8 +1662,28 @@ function showVoicePicker() {
 // The language picker's button shows the language; its list opens below with a search box.
 function showLangName() {
   const l = S.catalog && S.catalog.find((x) => x.code === $("vlang").value);
-  $("vlangname").textContent = l ? l.english + (l.native !== l.english ? "  ·  " + l.native : "") : "";
+  $("vlangname").textContent = l ? T(l.english) + (l.native !== l.english ? "  ·  " + l.native : "") : "";
 }
+// ---- The app language: mello's own words (not the language you speak) ----
+function showAppLangs() {
+  for (const box of [$("applangs"), $("wapplangs")]) {
+    box.replaceChildren(...APP_LANGS.map(([code, name]) => {
+      const b = el("button", null, name); b.lang = code;
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(code === i18n.lang));
+      b.onclick = () => setAppLang(code);
+      return b;
+    }));
+  }
+  $("wapplangname").textContent = (APP_LANGS.find(([c]) => c === i18n.lang) || APP_LANGS[0])[1];
+}
+function setAppLang(code) {
+  i18n.use(code);
+  ask({ do: "app_language", code: i18n.lang });
+  showAppLangs(); showLangName(); showKeyLines();
+  $("wapplangs").hidden = true; $("wapplang").setAttribute("aria-expanded", "false");
+}
+$("wapplang").onclick = () => { const p = $("wapplangs"); p.hidden = !p.hidden; $("wapplang").setAttribute("aria-expanded", String(!p.hidden)); };
+document.addEventListener("mousedown", (e) => { if (!$("wapplangs").hidden && !e.target.closest(".w-applang")) $("wapplangs").hidden = true; });
 let lpActive = 0;
 function showLangList() {
   const q = $("vlangq").value.trim().toLowerCase(), list = $("vlanglist");
@@ -1814,10 +1948,21 @@ $("wup").onclick = () => {
 };
 // The talk key. Every "Right Ctrl" on the page (class "hk") follows the key you chose.
 let HOTKEY = "Right Ctrl", hkTimer = null;
+// Sentences with the talk key in the middle are translated whole, then the key is put
+// where that language puts it ({0}), so word order is right in every language.
+function showKeyLines() {
+  document.querySelectorAll("[data-key-line]").forEach((p) => {
+    p.dataset.raw = "";
+    const [before, after = ""] = T(p.dataset.keyLine).split("{0}");
+    const key = el(p.hasAttribute("data-key-plain") ? "span" : "kbd", "hk", HOTKEY);
+    p.replaceChildren(before, key, after);
+  });
+}
 function showHotkey(h) {
   if (typeof h === "string") h = { name: h, default: h === "Right Ctrl" };
   clearTimeout(hkTimer);
   HOTKEY = h.name;
+  showKeyLines();
   document.querySelectorAll(".hk").forEach((k) => { k.textContent = h.name; k.classList.remove("waiting"); });
   $("hkchange").textContent = "Change"; $("hkchange").disabled = false;
   $("hkdefault").hidden = h.default;
@@ -1834,6 +1979,19 @@ $("hkchange").onclick = () => {
   hkTimer = setTimeout(() => showHotkey({ name: HOTKEY, default: $("hkdefault").hidden }), 10000);
 };
 $("hkdefault").onclick = () => ask({ do: "default_key" });
+// How you talk: hold, tap, or press to start and stop.
+const TALK_HOW = {
+  either: "Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.",
+  hold: "Hold it while you speak and let go when you're done. Your words are typed where your cursor is.",
+  toggle: "Press it once to start, speak, and press it again to stop. Your words are typed where your cursor is.",
+};
+function showTalkMode(mode) {
+  if (!TALK_HOW[mode]) mode = "either";
+  S.talkMode = mode;
+  document.querySelectorAll("#talkmode button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === mode)));
+  $("talkhow").textContent = TALK_HOW[mode];
+}
+document.querySelectorAll("#talkmode button").forEach((b) => (b.onclick = () => { showTalkMode(b.dataset.id); ask({ do: "talk_mode", mode: b.dataset.id }); }));
 // Microphone settings. MIC is the last state mello sent: the list, the one chosen, its level.
 let MIC = { list: [] };
 function showMics(m) {
@@ -1912,8 +2070,14 @@ function finishWelcome() {
   $("welcome").hidden = true; document.body.classList.remove("welcoming");
   if (!W.preview) ask({ do: "welcome_done" });
   const hasVoice = !!(S.model || W.readyFor || W.downloading);
-  if (!hasVoice || W.downloading) go("models");
+  if (!hasVoice || W.downloading) {
+    // Voices opens on the language picked in the welcome, not on mello's default.
+    if (S.catalog && S.catalog.some((l) => l.code === W.lang)) { $("vlang").value = W.lang; showLangName(); showVoiceList(); }
+    go("models");
+  }
 }
+// Start in the app language mello chose (Windows' language, or the one you picked).
+i18n.use("START_APP_LANGUAGE"); showAppLangs(); showKeyLines();
 if (location.hash === "#welcome") startWelcome(SAMPLE_WELCOME, true);
 
 // ---- Answers from Rust ----
@@ -1923,14 +2087,23 @@ window.app = {
       $("statusversion").textContent = "v" + msg.version;
       $("aboutversion").textContent = msg.version + "  ·  offline voice typing for Windows";
     }
+    if (msg.motion && msg.motion !== FX.choice) FX.choice = msg.motion;
     if (msg.theme) applyTheme(msg.theme, false);
+    if (msg.motion) document.querySelectorAll("#motion button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === FX.choice)));
+    if (msg.app_language && msg.app_language !== i18n.lang) { i18n.use(msg.app_language); showAppLangs(); showLangName(); }
     if (msg.hotkey) showHotkey(msg.hotkey);
+    if (msg.talk_mode) showTalkMode(msg.talk_mode);
     if (msg.status) showStatus(msg.status);
     if (msg.sounds != null) $("sounds").checked = msg.sounds;
     if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
     if (msg.mics) showMics(msg.mics);
     if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;
-    if (msg.count != null) $("count").textContent = msg.count ? msg.count + (msg.count === 1 ? " dictation" : " dictations") : "";
+    if (msg.count != null) $("count").textContent = "Your last 7 dictations, only on this laptop.";
+    if (msg.play) playIt(msg.play);
+    if (msg.saved_recording) {
+      const b = document.querySelector('.save[data-id="' + msg.saved_recording.id + '"]');
+      if (b) { b.textContent = msg.saved_recording.ok ? "Saved to Downloads" : "Couldn't save"; b.classList.add("done"); setTimeout(() => { b.textContent = "Save"; b.classList.remove("done"); }, 2200); }
+    }
     if (msg.history) {
       const fresh = !S.first && msg.history[0] && (!S.history[0] || msg.history[0].id !== S.history[0].id) ? msg.history[0].id : null;
       S.history = msg.history; showHistory(fresh);
@@ -1945,7 +2118,7 @@ window.app = {
     if (msg.saved) { S.saved = current(); markDirty(); $("savemsg").textContent = "Saved"; }
     if (msg.error) $("savemsg").textContent = msg.error;
     if ("model" in msg) { S.model = msg.model; if (msg.language) S.lang = msg.language.code; showModel(msg.model, msg.language, msg.installed || []); }
-    if (msg.catalog) { S.catalog = msg.catalog; $("vlang").value = S.lang || "en"; showVoicePicker(); }
+    if (msg.catalog) { S.catalog = msg.catalog; $("vlang").value = $("vlang").value || (S.model ? S.lang : W.lang) || "en"; showVoicePicker(); }
     if (msg.welcome && msg.catalog && !W.started) { W.started = true; startWelcome(welcomeData(msg), false); }
     if (msg.voice) onVoice(msg.voice);
     if (msg.mic != null) showMic(msg.mic);

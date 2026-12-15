@@ -40,12 +40,56 @@ pub enum Release {
     Shortcut,
 }
 
+/// How you use the talk key, picked in Settings > Talk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TalkMode {
+    /// Hold it while you speak, or tap it, speak, and tap again (the default).
+    Either,
+    /// Hold it while you speak. A quick tap does nothing useful.
+    Hold,
+    /// Press once to start and once more to stop, however long you hold it.
+    Toggle,
+}
+
+impl TalkMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            TalkMode::Either => "either",
+            TalkMode::Hold => "hold",
+            TalkMode::Toggle => "toggle",
+        }
+    }
+    pub fn parse(name: &str) -> Option<Self> {
+        [TalkMode::Either, TalkMode::Hold, TalkMode::Toggle].into_iter().find(|m| m.name() == name)
+    }
+}
+
+/// The saved setting for the talk mode.
+pub const TALK_MODE_SETTING: &str = "talk_mode";
+static TALK_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn talk_mode() -> TalkMode {
+    match TALK_MODE.load(Ordering::Relaxed) {
+        1 => TalkMode::Hold,
+        2 => TalkMode::Toggle,
+        _ => TalkMode::Either,
+    }
+}
+
+pub fn set_talk_mode(mode: TalkMode) {
+    TALK_MODE.store(mode as u8, Ordering::Relaxed);
+}
+
 /// What letting go of the talk key does.
-pub fn on_release(held: Duration, chord: bool) -> Release {
-    match (held < TAP, chord) {
-        (true, true) => Release::Shortcut,
-        (true, false) => Release::KeepListening,
-        (false, _) => Release::Finish,
+pub fn on_release(held: Duration, chord: bool, mode: TalkMode) -> Release {
+    match (mode, held < TAP, chord) {
+        // Ctrl+C and friends are never a dictation when quick; in Toggle mode never at all.
+        (TalkMode::Toggle, _, true) | (_, true, true) => Release::Shortcut,
+        (TalkMode::Toggle, _, false) => Release::KeepListening,
+        (TalkMode::Either, true, false) => Release::KeepListening,
+        // Hold mode: a tap finishes at once (mello then says to hold it while speaking).
+        (TalkMode::Hold, true, false) => Release::Finish,
+        (_, false, _) => Release::Finish,
     }
 }
 
@@ -290,7 +334,7 @@ impl Control {
                         // while paused): nothing to do.
                         continue;
                     }
-                    match on_release(pressed_at.elapsed(), chord) {
+                    match on_release(pressed_at.elapsed(), chord, talk_mode()) {
                         Release::Finish => finish = true,
                         Release::KeepListening => {
                             hands_free = true;
@@ -333,6 +377,8 @@ impl Control {
                     }
                     report_lost_sound(spoken_secs, started_at.elapsed().as_secs_f32(), crate::audio::capture::glitches() - glitches_at_start);
                     keep_for_checking(&recording);
+                    // Held in memory until it is typed; only then saved with its text (block 20).
+                    crate::history::hold_audio(session, &recording);
                     let ch = recording.channels.max(1) as usize;
                     let start = (done_upto / ch * ch).min(recording.samples.len());
                     let job = Job {
@@ -362,7 +408,7 @@ impl Control {
 
 /// Developer switch, off unless the MELLO_KEEP_LAST environment variable is set: saves your
 /// last dictation as debug\last.wav (overwritten each time, never sent anywhere), so a bad
-/// result can be replayed with examples/preview_check. mello otherwise keeps no recordings.
+/// result can be replayed with examples/preview_check. (History keeps your last seven: block 20.)
 /// Prints how much of the dictation arrived, when Windows reported lost sound during it.
 fn report_lost_sound(got_secs: f32, held_secs: f32, glitches: u32) {
     if glitches > 0 && held_secs > 0.0 {
@@ -420,21 +466,45 @@ mod tap_tests {
         }
     }
 
+    const EITHER: TalkMode = TalkMode::Either;
+
     #[test]
     fn a_quick_tap_keeps_listening() {
-        assert_eq!(on_release(Duration::from_millis(150), false), Release::KeepListening);
+        assert_eq!(on_release(Duration::from_millis(150), false, EITHER), Release::KeepListening);
     }
 
     #[test]
     fn holding_finishes_as_before() {
-        assert_eq!(on_release(Duration::from_millis(2500), false), Release::Finish);
-        assert_eq!(on_release(TAP, false), Release::Finish);
-        assert_eq!(on_release(Duration::from_secs(3), true), Release::Finish, "a long hold is speech even if a key joined");
+        assert_eq!(on_release(Duration::from_millis(2500), false, EITHER), Release::Finish);
+        assert_eq!(on_release(TAP, false, EITHER), Release::Finish);
+        assert_eq!(on_release(Duration::from_secs(3), true, EITHER), Release::Finish, "a long hold is speech even if a key joined");
     }
 
     #[test]
     fn a_quick_shortcut_is_not_a_dictation() {
-        assert_eq!(on_release(Duration::from_millis(200), true), Release::Shortcut);
+        assert_eq!(on_release(Duration::from_millis(200), true, EITHER), Release::Shortcut);
+    }
+
+    #[test]
+    fn hold_only_finishes_on_every_release() {
+        assert_eq!(on_release(Duration::from_millis(150), false, TalkMode::Hold), Release::Finish);
+        assert_eq!(on_release(Duration::from_secs(4), false, TalkMode::Hold), Release::Finish);
+        assert_eq!(on_release(Duration::from_millis(150), true, TalkMode::Hold), Release::Shortcut);
+    }
+
+    #[test]
+    fn press_to_start_keeps_listening_after_any_release() {
+        assert_eq!(on_release(Duration::from_millis(150), false, TalkMode::Toggle), Release::KeepListening);
+        assert_eq!(on_release(Duration::from_secs(4), false, TalkMode::Toggle), Release::KeepListening, "even a long press");
+        assert_eq!(on_release(Duration::from_secs(4), true, TalkMode::Toggle), Release::Shortcut, "Ctrl+C is a shortcut");
+    }
+
+    #[test]
+    fn talk_modes_have_stable_names() {
+        for m in [TalkMode::Either, TalkMode::Hold, TalkMode::Toggle] {
+            assert_eq!(TalkMode::parse(m.name()), Some(m));
+        }
+        assert_eq!(TalkMode::parse("sideways"), None);
     }
 }
 

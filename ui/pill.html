@@ -147,7 +147,7 @@
 </style>
 </head>
 <body>
-<div class="stage" data-mode="hidden">
+<div class="stage" data-mode="hidden" data-raw>
   <div class="card">
     <canvas></canvas>
     <span class="gloss"></span>
@@ -157,6 +157,9 @@
     <button class="x" aria-label="Cancel"></button>
   </div>
 </div>
+<script>
+I18N_JS
+</script>
 <script>
 (() => {
   // ---- Shared helpers and colours ----
@@ -180,6 +183,8 @@
     document.documentElement.dataset.theme = name;
   }
   useTheme("PILL_THEME"); // filled in by Rust when the pill is made
+  i18n.use("PILL_LANG"); // so is the app language
+  document.querySelector(".x").setAttribute("aria-label", T("Cancel"));
   function paletteAt(f) {
     const n = PALETTE.length, x = ((f % n) + n) % n, i = Math.floor(x), k = x - i;
     const a = PALETTE[i], b = PALETTE[(i + 1) % n];
@@ -335,7 +340,7 @@
   function startBusy() {
     stopBusy();
     const word = BUSY[Math.floor(Math.random() * BUSY.length)];
-    label.innerHTML = `<span>${word}…</span>`;
+    label.replaceChildren(Object.assign(document.createElement("span"), { textContent: T(word) + "…" }));
   }
   function stopBusy() { clearInterval(busyTimer); busyTimer = 0; }
 
@@ -519,7 +524,7 @@
       if (S.mode === "open") { S.calm = true; card.classList.add("calm"); fitCard(); }
       else if (S.mode !== "working") setMode("working");
       // 1. "Done", with a little celebration: a ripple, a hop and colour blooming up.
-      sayInLabel("Done ✓");
+      sayInLabel(T("Done") + " ✓");
       S.celebrate = true;
       // 2. The words drift away and the card folds back into the drop...
       hideTimer = setTimeout(() => {
@@ -529,7 +534,9 @@
         hideTimer = setTimeout(leave, 380);
       }, 320);
     },
-    problem(t) { finish(t, true); },
+    problem(t) { finish(T(t), true); },
+    // The app language changed (mello's own words, never what you dictate).
+    lang(code) { i18n.use(code); document.querySelector(".x").setAttribute("aria-label", T("Cancel")); },
     cancel() { if (S.mode !== "hidden" && S.mode !== "out") { S.calm = false; S.live = false; leave(); } },
     idle() { if (!S.finishing && S.mode !== "open" && S.mode !== "hidden" && S.mode !== "out") leave(); },
   };

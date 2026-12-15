@@ -47,6 +47,16 @@ pub enum Request {
     OpenLink { url: String },
     /// Use this colour theme (one of `THEMES`).
     Theme { name: String },
+    /// Show mello's own words in this language (one of `i18n::LANGS`).
+    AppLanguage { code: String },
+    /// Play the sound of a kept dictation (sent back to the page as a data address).
+    PlayRecording { id: i64 },
+    /// Save a copy of a kept dictation's sound to the Downloads folder.
+    SaveRecording { id: i64 },
+    /// How you use the talk key: "either", "hold" or "toggle".
+    TalkMode { mode: String },
+    /// How much the background moves: "auto", "full", "light" or "still".
+    Motion { choice: String },
     /// Speak this language with this voice: downloaded first if needed, then switched to.
     UseVoice { language: String, model: String },
     /// The welcome is finished.
@@ -148,6 +158,8 @@ fn page() -> String {
         .replace("FONT_SERIF_ITALIC", &font(SERIF_ITALIC))
         .replace("FONT_SERIF", &font(SERIF))
         .replace("SCENES_JS", SCENES)
+        .replace("I18N_JS", &crate::i18n::script())
+        .replace("START_APP_LANGUAGE", crate::i18n::current())
 }
 
 /// The window's icon: the ink dot from the tray.
@@ -157,7 +169,7 @@ fn icon() -> Icon {
 }
 
 /// Standard base64 (with padding). Small enough to write here rather than add a crate.
-fn base64(bytes: &[u8]) -> String {
+pub fn base64(bytes: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -216,6 +228,11 @@ mod tests {
         assert_eq!(Request::read(r#"{"do":"sounds","on":false}"#), Some(Request::Sounds { on: false }));
         assert_eq!(Request::read(r#"{"do":"open_folder"}"#), Some(Request::OpenFolder));
         assert_eq!(Request::read(r#"{"do":"theme","name":"candy"}"#), Some(Request::Theme { name: "candy".into() }));
+        assert_eq!(Request::read(r#"{"do":"app_language","code":"ur"}"#), Some(Request::AppLanguage { code: "ur".into() }));
+        assert_eq!(Request::read(r#"{"do":"motion","choice":"still"}"#), Some(Request::Motion { choice: "still".into() }));
+        assert_eq!(Request::read(r#"{"do":"talk_mode","mode":"toggle"}"#), Some(Request::TalkMode { mode: "toggle".into() }));
+        assert_eq!(Request::read(r#"{"do":"play_recording","id":3}"#), Some(Request::PlayRecording { id: 3 }));
+        assert_eq!(Request::read(r#"{"do":"save_recording","id":3}"#), Some(Request::SaveRecording { id: 3 }));
         assert_eq!(
             Request::read(r#"{"do":"use_voice","language":"zh","model":"sense-voice-small"}"#),
             Some(Request::UseVoice { language: "zh".into(), model: "sense-voice-small".into() })

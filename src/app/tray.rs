@@ -15,8 +15,11 @@ const QUIT: &str = "quit";
 
 pub struct Tray {
     icon: TrayIcon,
+    open_item: MenuItem,
     pause_item: MenuItem,
     sounds_item: CheckMenuItem,
+    quit_item: MenuItem,
+    status: std::cell::Cell<Status>,
 }
 
 impl Tray {
@@ -24,18 +27,28 @@ impl Tray {
     /// `sounds_on` ticks the Sounds item.
     pub fn new(sounds_on: bool) -> anyhow::Result<Self> {
         let menu = Menu::new();
-        let open = MenuItem::with_id(OPEN, "Open mello", true, None);
-        let pause_item = MenuItem::with_id(PAUSE, "Pause", true, None);
+        use crate::i18n::t;
+        let open = MenuItem::with_id(OPEN, t("Open mello"), true, None);
+        let pause_item = MenuItem::with_id(PAUSE, t("Pause"), true, None);
         // A tick box: muda flips the tick itself when clicked.
-        let sounds_item = CheckMenuItem::with_id(SOUNDS, "Sounds", true, sounds_on, None);
-        let quit = MenuItem::with_id(QUIT, "Quit mello", true, None);
+        let sounds_item = CheckMenuItem::with_id(SOUNDS, t("Sounds"), true, sounds_on, None);
+        let quit = MenuItem::with_id(QUIT, t("Quit mello"), true, None);
         menu.append_items(&[&open, &pause_item, &sounds_item, &PredefinedMenuItem::separator(), &quit])?;
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip(Status::Idle.describe())
             .with_icon(icon_for(Status::Idle))
             .build()?;
-        Ok(Self { icon, pause_item, sounds_item })
+        Ok(Self { icon, open_item: open, pause_item, sounds_item, quit_item: quit, status: std::cell::Cell::new(Status::Idle) })
+    }
+
+    /// Re-labels the menu and tooltip after the app language changes (`i18n::set_current`).
+    pub fn relabel(&self) {
+        use crate::i18n::t;
+        self.open_item.set_text(t("Open mello"));
+        self.sounds_item.set_text(t("Sounds"));
+        self.quit_item.set_text(t("Quit mello"));
+        self.show(self.status.get());
     }
 
     /// Ticks or unticks Sounds (when they were switched in the app window).
@@ -46,8 +59,9 @@ impl Tray {
     /// Shows a new status: the dot's colour, the tooltip and the Pause/Resume wording.
     pub fn show(&self, status: Status) {
         let _ = self.icon.set_icon(Some(icon_for(status)));
+        self.status.set(status);
         let _ = self.icon.set_tooltip(Some(status.describe()));
-        self.pause_item.set_text(if status == Status::Paused { "Resume" } else { "Pause" });
+        self.pause_item.set_text(crate::i18n::t(if status == Status::Paused { "Resume" } else { "Pause" }));
     }
 }
 

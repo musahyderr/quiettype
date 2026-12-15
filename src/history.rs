@@ -1,0 +1,138 @@
+//! Block 20: your last seven dictations, text and sound, kept on this laptop only.
+//!
+//! When a dictation is typed, its text goes into the database and its sound into
+//! `recordings\<id>.wav` in mello's data folder (16 kHz mono, about 32 KB a second). Only the
+//! newest `KEEP` are kept: every older dictation is deleted, text and sound, each time a new
+//! one is saved and once at start. Nothing here ever goes online.
+//!
+//! The sound is held in memory between "you let go" and "it was typed" (`hold_audio`,
+//! `take_audio`), so a cancelled or empty dictation never reaches the disk at all.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use crate::audio::capture::Recording;
+use crate::db::{Connection, repo};
+
+/// How many dictations are kept.
+pub const KEEP: usize = 7;
+/// The rate recordings are kept at: enough for speech, a third of a microphone's usual size.
+const RATE: u32 = 16_000;
+
+/// The sound of the dictation being finished now, with its session number.
+static PENDING: Mutex<Option<(u64, Vec<f32>)>> = Mutex::new(None);
+
+/// Holds a finished recording (as 16 kHz mono) until its text is typed.
+pub fn hold_audio(session: u64, rec: &Recording) {
+    let mono = crate::audio::prep::to_mono(&rec.samples, rec.channels);
+    let audio = crate::audio::prep::resample(&mono, rec.sample_rate, RATE).unwrap_or(mono);
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((session, audio));
+}
+
+/// The held sound of `session`, if it is the one held. Whatever was held is let go.
+pub fn take_audio(session: u64) -> Option<Vec<f32>> {
+    match PENDING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        Some((s, audio)) if s == session => Some(audio),
+        _ => None,
+    }
+}
+
+/// Lets go of a held sound (the dictation was cancelled or gave no words).
+pub fn drop_audio() {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
+/// The folder the recordings are kept in.
+pub fn dir() -> PathBuf {
+    crate::paths::data_dir().join("recordings")
+}
+
+pub fn wav_path(id: i64) -> PathBuf {
+    dir().join(format!("{id}.wav"))
+}
+
+/// Saves the sound of dictation `id` as 16-bit WAV.
+pub fn save(id: i64, audio: &[f32]) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir())?;
+    write_wav(&wav_path(id), audio)
+}
+
+fn write_wav(path: &std::path::Path, audio: &[f32]) -> anyhow::Result<()> {
+    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut w = hound::WavWriter::create(path, spec)?;
+    for &s in audio {
+        w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)?;
+    }
+    w.finalize()?;
+    Ok(())
+}
+
+/// Deletes every dictation but the newest `KEEP`, text and sound, and any sound file
+/// without its dictation. Returns how many dictations were deleted.
+pub fn prune(conn: &Connection) -> anyhow::Result<usize> {
+    let gone = repo::delete_all_but_newest(conn, KEEP)?;
+    let kept: Vec<i64> = repo::recent_transcripts(conn, KEEP as u32)?.iter().map(|t| t.id).collect();
+    if let Ok(files) = std::fs::read_dir(dir()) {
+        for f in files.flatten() {
+            let id = f.path().file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<i64>().ok());
+            if !id.is_some_and(|id| kept.contains(&id)) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
+    Ok(gone)
+}
+
+/// The sound of dictation `id` as a data address the window can play.
+pub fn data_url(id: i64) -> anyhow::Result<String> {
+    let bytes = std::fs::read(wav_path(id))?;
+    Ok(format!("data:audio/wav;base64,{}", crate::app::window::base64(&bytes)))
+}
+
+/// Copies the sound of dictation `id` to your Downloads folder and returns where it went.
+pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<PathBuf> {
+    let folder = std::env::var_os("USERPROFILE")
+        .map(|home| PathBuf::from(home).join("Downloads"))
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(crate::paths::data_dir);
+    // "2026-12-15T16:50:02Z" becomes "mello 2026-12-15 16-50-02.wav".
+    let stamp: String = created_at.trim_end_matches('Z').replace('T', " ").replace(':', "-");
+    let mut to = folder.join(format!("mello {stamp}.wav"));
+    let mut n = 2;
+    while to.exists() {
+        to = folder.join(format!("mello {stamp} ({n}).wav"));
+        n += 1;
+    }
+    std::fs::copy(wav_path(id), &to)?;
+    Ok(to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_held_session_is_given_back() {
+        let rec = Recording { samples: vec![0.1; 4800], sample_rate: 48_000, channels: 1 };
+        hold_audio(7, &rec);
+        assert!(take_audio(6).is_none(), "another dictation's sound is never saved");
+        assert!(take_audio(7).is_none(), "and asking for the wrong one let it go");
+        hold_audio(8, &rec);
+        let audio = take_audio(8).unwrap();
+        assert!((audio.len() as i64 - 1600).abs() < 20, "0.1 s at 16 kHz: {}", audio.len());
+        hold_audio(9, &rec);
+        drop_audio();
+        assert!(take_audio(9).is_none());
+    }
+
+    #[test]
+    fn recordings_are_16_bit_mono_wav() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("1.wav");
+        write_wav(&path, &[0.0, 0.5, -0.5, 2.0]).unwrap();
+        let r = hound::WavReader::open(&path).unwrap();
+        assert_eq!((r.spec().channels, r.spec().sample_rate, r.spec().bits_per_sample), (1, 16_000, 16));
+        let s: Vec<i16> = r.into_samples::<i16>().map(Result::unwrap).collect();
+        assert_eq!(s, [0, 16383, -16383, i16::MAX], "louder than full scale is clipped");
+    }
+}

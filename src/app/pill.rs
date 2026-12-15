@@ -78,7 +78,7 @@ impl Pill {
         let card = Rc::new(Cell::new(None));
         let page_card = card.clone();
         let view = WebViewBuilder::new_with_web_context(context)
-            .with_html(PAGE.replace("PILL_THEME", theme))
+            .with_html(PAGE.replace("PILL_THEME", theme).replace("I18N_JS", &crate::i18n::script()).replace("PILL_LANG", crate::i18n::current()))
             .with_transparent(true)
             .with_focused(false)
             // MELLO_PILL_STATS=1 prints the pill's frame rate and drawing cost.
@@ -152,6 +152,11 @@ impl Pill {
     /// The colour theme picked in the app window: the pill's glow and glass follow it.
     pub fn set_theme(&self, name: &str) {
         self.run(&format!("pill.theme({})", js_string(name)));
+    }
+
+    /// The app language changed: the pill's own words follow it.
+    pub fn set_language(&self, code: &str) {
+        self.run(&format!("pill.lang({})", js_string(code)));
     }
 
     pub fn show_level(&self, level: f32) {

@@ -53,7 +53,7 @@ pub enum JobKind {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     /// Text ready to type, with how long you spoke and how long you waited.
-    Typed { text: String, duration_ms: u64, latency_ms: u64, model_id: String, app_name: Option<String> },
+    Typed { text: String, duration_ms: u64, latency_ms: u64, model_id: String, app_name: Option<String>, session: u64 },
     /// Nothing to type: "too short", "silent" or "no words".
     Skipped(&'static str),
     /// Something went wrong with this clip; the next one still works.
@@ -228,6 +228,7 @@ fn finish(engine: &mut dyn Transcriber, job: &Job, mut done: Vec<String>) -> Out
         latency_ms: job.released_at.elapsed().as_millis() as u64,
         model_id: engine.model_id().to_string(),
         app_name: job.app_name.clone(),
+        session: job.session,
     }
 }
 

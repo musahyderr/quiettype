@@ -213,3 +213,27 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** hesitation sounds were dropped only when the model's id ended in "-en".
 - **Fix:** sounds no language writes (uh, hmm, erm…) go for every voice; "um" and "er" go only in English, because they are words in German and Portuguese.
 - **Rule:** clean-up rules belong to the language spoken, not to the model's name.
+
+## A hidden element still showed (2026-12-15)
+- **What happened:** the welcome's language popup and the empty "In use" labels stayed on screen after being set `hidden`.
+- **Root cause:** a class rule such as `.applangs { display: flex }` beats the browser's own `[hidden] { display: none }`, so `hidden` did nothing on those elements.
+- **Fix:** one global rule, `[hidden] { display: none !important; }`, right at the top of the page's style.
+- **Rule:** any page that sets `display` on classes needs that global rule; check a hidden element is really gone, not just marked.
+
+## A placeholder name was the start of another name (2026-12-15)
+- **What happened:** the page placeholder `APP_LANG` would also have replaced the start of `APP_LANGS`, the list of app languages, breaking the page.
+- **Root cause:** placeholders are filled with plain text replacement, which matches inside longer words.
+- **Fix:** renamed it `START_APP_LANGUAGE`, which is no prefix of anything.
+- **Rule:** a text placeholder must not be a prefix or part of any other word in the file; grep for it before choosing it.
+
+## Decoration made scrolling stutter on slower laptops (2026-12-15)
+- **What happened:** the animated backgrounds (shader, aurora, particles, butterflies) painted every frame while you scrolled, so scrolling felt heavy on 4-thread laptops.
+- **Root cause:** the scenes ran at full resolution and 60 frames a second whatever the laptop, and kept painting during scrolls.
+- **Fix:** a Background motion setting (Auto, Full, Light, Still). Auto picks Light on small laptops and steps down by itself if frames drop; painting pauses while you scroll; the butterflies are gone.
+- **Rule:** decoration must measure itself and give way: pause while the user scrolls, and step down when frames drop.
+
+## A sentence split around a key can't be translated (2026-12-15)
+- **What happened:** "Click in the box, hold [Right Ctrl], say something, and let go." was three pieces of text, so a language with another word order (Hindi, Urdu, German) couldn't place the key correctly.
+- **Root cause:** the key was an element in the middle of the sentence, so each piece was translated on its own.
+- **Fix:** such sentences are written once with `{0}` for the key (`data-key-line`), translated whole, and the key is put where `{0}` lands.
+- **Rule:** never translate pieces of one sentence; a sentence with something inside it is one text with a blank.

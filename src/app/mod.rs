@@ -24,13 +24,13 @@ pub enum Status {
 
 impl Status {
     /// Words for the tray tooltip.
-    pub fn describe(self) -> &'static str {
-        match self {
+    pub fn describe(self) -> String {
+        crate::i18n::t(match self {
             Status::Idle => "mello: ready. Hold your talk key and speak",
             Status::Listening => "mello: listening",
             Status::Working => "mello: writing it down",
             Status::Paused => "mello: paused",
-        }
+        })
     }
 }
 

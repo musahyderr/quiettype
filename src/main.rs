@@ -95,6 +95,12 @@ fn main() -> anyhow::Result<()> {
     // 5. The worker: turns each recording into text, pastes it, and saves it.
     //    It gets its own database connection, since it runs on its own thread.
     let history = db::open(&paths::db_path())?;
+    // Only your last seven dictations are kept (block 20): older ones go, text and sound.
+    match mello::history::prune(&history) {
+        Ok(0) => {}
+        Ok(n) => println!("Deleted {n} older dictations: mello keeps your last {}.", mello::history::KEEP),
+        Err(e) => println!("Couldn't tidy your history: {e:#}"),
+    }
     let (job_tx, job_rx) = mpsc::channel::<Job>();
     // A newly chosen voice, loaded on another thread, goes to the worker this way.
     let (swap_tx, swap_rx) = mpsc::channel::<Box<dyn mello::stt::Transcriber>>();
@@ -124,6 +130,7 @@ fn main() -> anyhow::Result<()> {
             // You clicked the × or pressed Escape: nothing is typed or saved.
             if !matches!(outcome, Outcome::Preview(_)) {
                 println!("  cancelled: nothing typed");
+                mello::history::drop_audio();
                 let after = if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle };
                 worker_notify(AppEvent::Status(after));
             }
@@ -136,7 +143,7 @@ fn main() -> anyhow::Result<()> {
             return; // still recording: the status stays "listening"
         }
         match outcome {
-            Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name } => {
+            Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name, session } => {
                 match typing::type_text(&text) {
                     Ok(()) => {
                         println!("  typed in {latency_ms} ms: {text}");
@@ -156,15 +163,26 @@ fn main() -> anyhow::Result<()> {
                     app_name,
                 };
                 match repo::insert_transcript(&history, &row) {
-                    Ok(_) => worker_notify(AppEvent::Saved),
+                    Ok(id) => {
+                        // Its sound, kept with it; then only the newest seven stay.
+                        if let Some(audio) = mello::history::take_audio(session) {
+                            if let Err(e) = mello::history::save(id, &audio) {
+                                println!("  (couldn't keep the recording: {e:#})");
+                            }
+                        }
+                        let _ = mello::history::prune(&history);
+                        worker_notify(AppEvent::Saved);
+                    }
                     Err(e) => println!("  (couldn't save it to history: {e:#})"),
                 }
             }
             Outcome::Skipped(why) => {
+                mello::history::drop_audio();
                 println!("  skipped: {why}");
                 worker_notify(AppEvent::Problem(skipped_message(why).to_string()));
             }
             Outcome::Failed(e) => {
+                mello::history::drop_audio();
                 println!("  failed: {e}");
                 worker_notify(AppEvent::Problem(format!("That didn't work: {e}")));
             }
@@ -187,6 +205,11 @@ fn main() -> anyhow::Result<()> {
         .and_then(|v| v.as_u64()).map(|v| v as u32)
         .filter(|&vk| hotkey::cannot_be_talk_key(vk).is_none());
     hotkey::set_talk_key(saved_key.unwrap_or(hotkey::VK_RCONTROL));
+    if let Some(m) = repo::get_setting(&settings, mello::control::TALK_MODE_SETTING).ok().flatten()
+        .and_then(|v| v.as_str().and_then(mello::control::TalkMode::parse))
+    {
+        mello::control::set_talk_mode(m);
+    }
     let pick_notify = notify.clone();
     hotkey::on_pick(move |vk| pick_notify(AppEvent::KeyPicked(vk)));
     let _listener = hotkey::spawn_listener(key_tx).context("Couldn't listen for the talk key")?;
@@ -210,6 +233,12 @@ fn main() -> anyhow::Result<()> {
         *control_flow = ControlFlow::Wait; // sleep until the next event
         match event {
             Event::NewEvents(StartCause::Init) => {
+                let saved = repo::get_setting(&settings, mello::i18n::SETTING).ok().flatten()
+                    .and_then(|v| v.as_str().map(str::to_string));
+                let lang = mello::i18n::set_current(mello::i18n::pick(saved.as_deref()));
+                if lang != "en" {
+                    println!("mello's own words: {lang}");
+                }
                 match Tray::new(sound::is_on()) {
                     Ok(t) => tray = Some(t),
                     Err(e) => println!("Couldn't show the tray icon: {e:#}"),
@@ -363,6 +392,53 @@ fn main() -> anyhow::Result<()> {
                 };
                 if let Some(w) = &app_window {
                     w.send(&reply);
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::AppLanguage { code })) => {
+                let lang = mello::i18n::set_current(&code);
+                let _ = repo::set_setting(&settings, mello::i18n::SETTING, &json!(lang));
+                println!("mello's own words: {lang}");
+                if let Some(p) = &pill {
+                    p.set_language(lang);
+                }
+                if let Some(t) = &tray {
+                    t.relabel();
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::PlayRecording { id })) => {
+                if let Some(w) = &app_window {
+                    match mello::history::data_url(id) {
+                        Ok(data) => w.send(&json!({ "play": { "id": id, "data": data } })),
+                        Err(e) => w.send(&json!({ "play": { "id": id, "error": format!("{e:#}") } })),
+                    }
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::SaveRecording { id })) => {
+                let saved = repo::transcript(&settings, id).ok().flatten()
+                    .ok_or_else(|| anyhow::anyhow!("that dictation is no longer kept"))
+                    .and_then(|t| mello::history::save_copy(id, &t.created_at));
+                match &saved {
+                    Ok(path) => {
+                        println!("Saved a recording to {}", path.display());
+                        // Show it in File Explorer, selected.
+                        let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", path.display())).spawn();
+                    }
+                    Err(e) => println!("Couldn't save the recording: {e:#}"),
+                }
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "saved_recording": { "id": id, "ok": saved.is_ok() } }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::TalkMode { mode })) => {
+                if let Some(m) = mello::control::TalkMode::parse(&mode) {
+                    mello::control::set_talk_mode(m);
+                    let _ = repo::set_setting(&settings, mello::control::TALK_MODE_SETTING, &json!(m.name()));
+                    println!("Talk mode: {}", m.name());
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::Motion { choice })) => {
+                if ["auto", "full", "light", "still"].contains(&choice.as_str()) {
+                    let _ = repo::set_setting(&settings, MOTION_SETTING, &json!(choice));
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::Theme { name })) => {
@@ -617,7 +693,8 @@ fn recent_history(conn: &db::Connection) -> serde_json::Value {
     let rows = repo::recent_transcripts(conn, 200).unwrap_or_default();
     let rows: Vec<_> = rows
         .into_iter()
-        .map(|t| json!({ "id": t.id, "at": t.created_at, "text": t.text, "app": t.app_name, "secs": t.duration_ms as f64 / 1000.0 }))
+        .map(|t| json!({ "id": t.id, "at": t.created_at, "text": t.text, "app": t.app_name, "secs": t.duration_ms as f64 / 1000.0,
+            "audio": mello::history::wav_path(t.id).exists() }))
         .collect();
     json!({ "history": rows, "count": repo::transcript_count(conn).unwrap_or(0) })
 }
@@ -680,6 +757,10 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
     let extra = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "hotkey": talk_key_state(None),
+        "app_language": mello::i18n::current(),
+        "talk_mode": mello::control::talk_mode().name(),
+        "motion": repo::get_setting(conn, MOTION_SETTING).ok().flatten()
+            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto".into()),
         "status": status_name(status),
         "sounds": sound::is_on(),
         "pill_words": mello::control::live_words(),
@@ -721,6 +802,9 @@ fn talk_key_state(problem: Option<&str>) -> serde_json::Value {
     let vk = hotkey::talk_key();
     json!({ "name": hotkey::key_name(vk), "note": hotkey::talk_key_note(vk), "problem": problem, "default": vk == hotkey::VK_RCONTROL })
 }
+
+/// The saved background-motion choice (see FX in ui/app.html).
+const MOTION_SETTING: &str = "motion";
 
 /// What the pill says when a recording gave nothing to type.
 fn skipped_message(why: &str) -> String {
