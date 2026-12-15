@@ -254,3 +254,15 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** the night-sky theme sent a thin shooting star across the window every 5–11 s. It passes in under a second, so in a screenshot it shows as a broken white line near the drop. Frames taken right after the page loaded caught it.
 - **Fix:** the night sky has no shooting star now. Stars and rising motes stay.
 - **Rule:** when a glitch can't be found in the code under suspicion, photograph the real window over time (several frames, including just after it opens) before changing anything. And a moving effect that only lasts a moment must still look right frozen in a screenshot.
+
+## The program carried the build computer's folders (2026-12-15)
+- **What happened:** before publishing the installer, a search of the program found `C:\Users\<name>\...` hundreds of times: paths to the Rust libraries and the C/C++ code.
+- **Root cause:** compilers record source paths for error messages. Rust's `--remap-path-prefix` fixes Rust's own paths, but the C/C++ parts (aws-lc, whisper.cpp) are compiled by other tools that ignore it, and aws-lc's build sees through folder links to the real path.
+- **Fix:** the installer build runs from neutral folders under `C:\Users\Public\qtb`, with the library sources unpacked into a real folder there, and Rust's paths remapped.
+- **Rule:** before publishing any build, search every shipped file for the user name, email and home folder. A clean setup file proves nothing: it's compressed, so search what's inside it.
+
+## A class name the page already used hid the logo's name (2026-12-15)
+- **What happened:** on the site, the new "Quiet Type" beside the logo was invisible.
+- **Root cause:** the class `qt-word` was already the demo pill's word, which starts at `opacity: 0`.
+- **Fix:** renamed it `qt-name`.
+- **Rule:** before naming a new class, search the stylesheets for it.
