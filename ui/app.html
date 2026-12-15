@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>mello</title>
+<title>Quiet Type</title>
 <style>
 /* "hidden" always hides, whatever display a class gives the element. */
 [hidden] { display: none !important; }
@@ -61,9 +61,9 @@ button { cursor: pointer; }
 /* Your dictations, and the app and time under them, follow their own text's direction. */
 .list .text, .list .meta { unicode-bidi: plaintext; text-align: start; }
 .qt-wordmark { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 30px; cursor: pointer; width: max-content; }
-.qt-wordmark-q { position: relative; display: inline-block; width: 24px; height: 24px; margin-top: 3px; transform-origin: 50% 90%;
+.qt-wordmark-q { position: relative; display: inline-block; width: 30px; height: 30px; margin-top: 3px; transform-origin: 50% 90%;
   animation: qt-q-breathe 5.6s ease-in-out infinite; }
-.qt-wordmark-q canvas { width: 24px; height: 24px; display: block; }
+.qt-wordmark-q img { width: 30px; height: 30px; display: block; }
 .qt-wordmark-q::before { content: ""; position: absolute; inset: -45%; z-index: -1; border-radius: 50%;
   background: conic-gradient(from 0deg, var(--qt-a-general, #ec8070), var(--qt-a-models, #8e68de), #5cc4b0, #ecba68, var(--qt-a-general, #ec8070));
   filter: blur(10px); opacity: 0; transform: scale(.6); transition: opacity 420ms ease, transform 520ms cubic-bezier(.2,.8,.2,1); pointer-events: none; }
@@ -322,7 +322,7 @@ body.welcoming .app { visibility: hidden; }
 .welcome { --accent: var(--qt-a-models, #8e68de); position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; color: var(--text); }
 .welcome[hidden] { display: none; }
 .w-top { align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 18px 24px; }
-.w-mark { width: 22px; height: 22px; margin-top: 2px; }
+.w-mark { width: 30px; height: 30px; margin-top: 2px; }
 .w-name { font: italic 400 26px/1 var(--serif); }
 .w-skip { margin-left: auto; border: 0; background: transparent; color: var(--ink-2); font: 500 14.5px "Manrope", sans-serif; padding: 8px 12px; border-radius: 999px; cursor: pointer; }
 .w-skip:hover { color: var(--text); background: var(--wash); }
@@ -404,7 +404,7 @@ body.welcoming .app { visibility: hidden; }
 .w-tray { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 12px; background: #1c1d22; color: #cfd2da; font-size: 15px; box-shadow: 0 12px 40px -18px #000a; }
 .w-tray-mello { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #ffffff1c; }
 .w-tray-mello::after { content: ""; position: absolute; inset: -6px; border-radius: 12px; box-shadow: 0 0 0 2px var(--accent); animation: w-pulse 1.4s infinite; }
-.w-tray-mello canvas { width: 18px; height: 18px; }
+.w-tray-mello img { width: 22px; height: 22px; }
 .w-clock { font-size: 11.5px; line-height: 1.3; text-align: center; }
 .w-dots { list-style: none; display: flex; gap: 8px; padding: 0; margin: 0 0 26px; }
 .w-dots li { width: 8px; height: 8px; border-radius: 99px; background: color-mix(in srgb, var(--text) 22%, transparent); transition: width .3s, background .3s; }
@@ -422,7 +422,7 @@ body.welcoming .app { visibility: hidden; }
 <canvas class="qt-scene" id="life" aria-hidden="true"></canvas>
 <!-- First start: a short welcome that sets mello up, one step at a time. -->
 <div class="welcome" id="welcome" hidden>
-  <div class="w-top"><canvas class="w-mark" id="wmark" width="44" height="44" aria-hidden="true"></canvas><span class="w-name">mello</span>
+  <div class="w-top"><img class="w-mark" id="wmark" src="LOGO_PNG" alt=""><span class="w-name">Quiet Type</span>
     <div class="w-applang"><button class="w-skip" id="wapplang" aria-haspopup="true" aria-expanded="false" aria-label="App language"><span class="globe" aria-hidden="true"></span><span id="wapplangname" data-raw>English</span></button>
       <div class="w-applang-pop applangs" id="wapplangs" hidden data-raw role="radiogroup" aria-label="App language"></div></div>
     <button class="w-skip" id="wskip">Skip</button></div>
@@ -430,7 +430,7 @@ body.welcoming .app { visibility: hidden; }
     <section class="w-step" data-step="hello">
       <canvas class="w-drop" id="wdrop" aria-hidden="true"></canvas>
       <h1 class="w-h">Talk, and it&rsquo;s typed.</h1>
-      <p class="w-p">mello turns what you say into text in any app: notes, messages, email, code. It runs on this laptop, so nothing you say ever leaves it.</p>
+      <p class="w-p">Quiet Type turns what you say into text in any app: notes, messages, email, code. It runs on this laptop, so nothing you say ever leaves it.</p>
       <div class="w-actions"><button class="w-go" data-next>Get started</button></div>
       <p class="w-fine">Free. No account. Works without internet once it&rsquo;s set up.</p>
     </section>
@@ -480,12 +480,12 @@ body.welcoming .app { visibility: hidden; }
     </section>
 
     <section class="w-step" data-step="done">
-      <h1 class="w-h">mello lives by the clock.</h1>
+      <h1 class="w-h">Quiet Type lives by the clock.</h1>
       <p class="w-p">It waits in the corner of the taskbar. Open it from there to see your history, change the look or pick another voice.</p>
       <div class="w-tray" aria-hidden="true">
-        <span class="w-tray-i">&#8963;</span><span class="w-tray-i">&#9783;</span><span class="w-tray-mello"><canvas id="wtray" width="36" height="36"></canvas></span><span class="w-tray-i">&#128266;</span><span class="w-clock">09:41<br>15-12-2026</span>
+        <span class="w-tray-i">&#8963;</span><span class="w-tray-i">&#9783;</span><span class="w-tray-mello"><img id="wtray" src="LOGO_PNG" alt=""></span><span class="w-tray-i">&#128266;</span><span class="w-clock">09:41<br>15-12-2026</span>
       </div>
-      <div class="w-actions"><button class="w-go" id="wfinish">Start using mello</button></div>
+      <div class="w-actions"><button class="w-go" id="wfinish">Start using Quiet Type</button></div>
     </section>
   </div>
   <ol class="w-dots" id="wdots" aria-label="Steps"></ol>
@@ -494,7 +494,7 @@ body.welcoming .app { visibility: hidden; }
 <div class="app" id="app" data-section="general">
   <div class="body">
     <nav class="qt-rail" aria-label="Sections">
-      <div class="qt-wordmark" aria-label="mello"><span class="qt-wordmark-q"><canvas id="mark" width="44" height="44"></canvas></span><span class="qt-wordmark-tail" id="tail">mello</span></div>
+      <div class="qt-wordmark" aria-label="Quiet Type"><span class="qt-wordmark-q"><img id="mark" src="LOGO_PNG" alt=""></span><span class="qt-wordmark-tail" id="tail">Quiet Type</span></div>
       <ol class="qt-rail-list" id="rail"></ol>
       <div class="qt-rail-foot" id="railfoot"></div>
     </nav>
@@ -515,13 +515,13 @@ body.welcoming .app { visibility: hidden; }
           <div class="qt-group-title">Voice</div>
           <div class="row"><div><div class="t" id="vname"></div><div class="d" id="vdesc"></div></div><button class="button ghost" data-go="models">Voices</button></div>
           <div class="qt-group-title">Sound</div>
-          <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when mello starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
+          <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when Quiet Type starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
           <div class="qt-group-title">Microphone</div>
           <div class="mic-tip" id="mictip" hidden>
-            <p>Your last few dictations were quiet. mello turns quiet sound up, but a louder microphone hears you better from across the room.</p>
+            <p>Your last few dictations were quiet. Quiet Type turns quiet sound up, but a louder microphone hears you better from across the room.</p>
             <div class="mic-tip-actions"><button class="button" id="mictipup">Turn it up for me</button><button class="button ghost" id="mictipno">Not now</button></div>
           </div>
-          <div class="row"><div><div class="t">Microphone</div><div class="d">Which one mello listens to. Pick your headset here if you use one.</div></div><select class="vselect" id="micpick" aria-label="Microphone"></select></div>
+          <div class="row"><div><div class="t">Microphone</div><div class="d">Which one Quiet Type listens to. Pick your headset here if you use one.</div></div><select class="vselect" id="micpick" aria-label="Microphone"></select></div>
           <div class="row"><div><div class="t">Level in Windows</div><div class="d">How loud your microphone sends sound. Around 80% suits most laptops.</div></div>
             <div class="mic-level"><input type="range" id="miclevel" min="0" max="100" step="1" aria-label="Microphone level in Windows"><span id="miclevelpct"></span></div></div>
           <div class="qt-group-title">The pill</div>
@@ -567,8 +567,8 @@ body.welcoming .app { visibility: hidden; }
           <p class="muted" style="margin:6px 0 0">Names and words spelled the way you want them. Type one and press Enter.</p>
           <div class="chips" id="chips" data-raw><input id="newword" placeholder="Add a word or name" aria-label="Add a word"></div>
           <div class="qt-group-title">Fixes</div>
-          <p class="muted" style="margin:6px 0 0">When mello keeps writing something one way and you want it another.</p>
-          <div class="fixhead"><span>mello writes</span><span></span><span>you want</span><span></span></div>
+          <p class="muted" style="margin:6px 0 0">When Quiet Type keeps writing something one way and you want it another.</p>
+          <div class="fixhead"><span>Quiet Type writes</span><span></span><span>you want</span><span></span></div>
           <div id="fixlist" data-raw></div>
           <button class="button ghost add" id="addfix">+ Add a fix</button>
           <div class="savebar"><button class="button" id="save" disabled>Save</button><span id="savemsg"></span></div>
@@ -576,7 +576,7 @@ body.welcoming .app { visibility: hidden; }
 
         <section id="advanced">
           <div class="qt-group-title">App language</div>
-          <p class="note">mello's own words: menus, buttons and messages. It doesn't change the language you speak (that's in Voices).</p>
+          <p class="note">Quiet Type's own words: menus, buttons and messages. It doesn't change the language you speak (that's in Voices).</p>
           <div class="applangs" id="applangs" data-raw role="radiogroup" aria-label="App language"></div>
           <div class="qt-group-title">Colour theme</div>
           <div class="qt-theme-cards" id="themes" role="radiogroup" aria-label="Colour theme"></div>
@@ -584,14 +584,14 @@ body.welcoming .app { visibility: hidden; }
             <div class="applangs seg" id="motion" role="radiogroup" aria-label="Background motion">
               <button data-id="auto" role="radio">Auto</button><button data-id="full" role="radio">Full</button><button data-id="light" role="radio">Light</button><button data-id="still" role="radio">Still</button></div></div>
           <div class="qt-group-title">Listening</div>
-          <div class="row"><div><div class="t">Pause</div><div class="d">mello ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
+          <div class="row"><div><div class="t">Pause</div><div class="d">Quiet Type ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
           <div class="qt-group-title">Your data</div>
           <div class="row"><div><div class="t">Data folder</div><div class="d">Your history, voices and word list, kept only on this laptop.</div></div><button class="button ghost" id="folder">Open</button></div>
         </section>
 
         <section id="about">
-          <p class="privacy">Your voice, your words and your history <em>never leave this laptop.</em> mello only goes online to download a voice you choose.</p>
-          <ul class="badges" aria-label="What mello promises">
+          <p class="privacy">Your voice, your words and your history <em>never leave this laptop.</em> Quiet Type only goes online to download a voice you choose.</p>
+          <ul class="badges" aria-label="What Quiet Type promises">
             <li><span class="dot"></span>Runs on this laptop</li>
             <li><span class="dot"></span>Works without internet</li>
             <li><span class="dot"></span>No account</li>
@@ -610,15 +610,15 @@ body.welcoming .app { visibility: hidden; }
 
           <div class="qt-group-title">Checks</div>
           <div class="row"><div><div class="t">The voice file is checked every time it loads</div><div class="d">Its sha256 fingerprint must match the one recorded when it was published. A changed or damaged file is never used.</div></div><span class="pill-ok">&#10003; checked</span></div>
-          <div class="row"><div><div class="t">Every trip online is written down</div><div class="d">mello keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is only a voice download.</div></div></div>
-          <div class="row"><div><div class="t">Only your last 7 dictations are kept</div><div class="d">Their text and sound stay in mello's folder on this laptop, so you can play them back in History. Each new one deletes the oldest, and nothing is ever uploaded.</div></div></div>
+          <div class="row"><div><div class="t">Every trip online is written down</div><div class="d">Quiet Type keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is only a voice download.</div></div></div>
+          <div class="row"><div><div class="t">Only your last 7 dictations are kept</div><div class="d">Their text and sound stay in Quiet Type's folder on this laptop, so you can play them back in History. Each new one deletes the oldest, and nothing is ever uploaded.</div></div></div>
 
           <div class="qt-group-title">Questions</div>
-          <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. mello uses the internet only to download a voice you choose.</p></details>
+          <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. Quiet Type uses the internet only to download a voice you choose.</p></details>
           <details class="faq"><summary>Do I need an account?</summary><p>No. There's no sign-up, no email address and no tracking.</p></details>
           <details class="faq"><summary>Is it really free?</summary><p>Yes. No ads, no trial and no paid version.</p></details>
           <details class="faq"><summary>Will it run on my laptop?</summary><p>It runs on Windows 10 and 11, on the processor; no graphics card needed.</p></details>
-          <details class="faq"><summary>Is there a phone app?</summary><p>No. mello is only for Windows laptops and desktops; it can't be downloaded on phones or tablets. Mac and Linux aren't supported yet either.</p></details>
+          <details class="faq"><summary>Is there a phone app?</summary><p>No. Quiet Type is only for Windows laptops and desktops; it can't be downloaded on phones or tablets. Mac and Linux aren't supported yet either.</p></details>
 
           <div class="qt-group-title">In the works</div>
           <ul class="roadmap">
@@ -629,7 +629,7 @@ body.welcoming .app { visibility: hidden; }
 
           <div class="qt-group-title">Support</div>
           <div class="support">
-            <button class="card" id="donate" disabled><b>Buy me a coffee</b><span>mello is built in spare time and given away. If it saves you some typing, you can help keep it going.</span><em id="donatelabel">Coming soon</em></button>
+            <button class="card" id="donate" disabled><b>Buy me a coffee</b><span>Quiet Type is built in spare time and given away. If it saves you some typing, you can help keep it going.</span><em id="donatelabel">Coming soon</em></button>
             <button class="card" data-url="https://github.com/musahyderr/mello"><b>Star it on GitHub</b><span>It helps other people find it.</span><em>Open GitHub &#8599;</em></button>
             <button class="card" data-url="https://github.com/musahyderr/mello/issues"><b>Tell us what broke</b><span>Bugs, missing words, rough edges.</span><em>Report a problem &#8599;</em></button>
           </div>
@@ -666,7 +666,7 @@ const SECTIONS = [
   ["models", "Voices", "How it", "listens."],
   ["words", "Words", "Spell it", "your way."],
   ["advanced", "Settings", "The", "fine print."],
-  ["about", "About", "mello,", "kept on this laptop."],
+  ["about", "About", "Quiet Type,", "kept on this laptop."],
 ];
 function go(id) {
   const [, , lead, accent] = SECTIONS.find((s) => s[0] === id);
@@ -694,7 +694,7 @@ function numberRail() {
 }
 document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
 // The wordmark's letters wave one after another under the pointer.
-$("tail").replaceChildren(...[..."mello"].map((c, i) => { const s = el("span", null, c); s.style.setProperty("--i", i); return s; }));
+$("tail").replaceChildren(...[..."Quiet Type"].map((c, i) => { const s = el("span", null, c === " " ? "\u00a0" : c); s.style.setProperty("--i", i); return s; }));
 
 // ---- Colour themes (Quiet Type's qtTheme.ts): six page accents, and a living scene ----
 const PAGES = ["general", "models", "history", "advanced", "postprocessing", "about"];
@@ -1485,18 +1485,6 @@ function drawBead(g, x, y, r, lv, t, hop = 0, stretch = 0, prism = 0) {
 })();
 
 // The wordmark's little drop, drawn once a second or so (it breathes in CSS).
-(function mark() {
-  const cv = $("mark"), g = cv.getContext("2d");
-  let last = 0;
-  function draw(now) {
-    requestAnimationFrame(draw);
-    if (document.hidden || now - last < 66) return;
-    last = now;
-    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 22, 22);
-    drawBead(g, 11, 11, 8.5, 0, now / 1000, 0, 0, 0.45);
-  }
-  requestAnimationFrame(draw);
-})();
 
 // ---- Talk ----
 const STATUS = { ready: "Ready", listening: "Listening…", working: "Writing it down…", paused: "Paused" };
@@ -1633,7 +1621,7 @@ function showModel(m, lang, installed) {
   $("mfacts").hidden = $("minstalled").hidden = !m;
   if (!m) {
     $("mname").textContent = "No voice yet"; $("vname").textContent = "No voice yet"; $("statusmodel").textContent = "";
-    $("mblurb").textContent = "Pick one below. mello types once a voice is on this laptop.";
+    $("mblurb").textContent = "Pick one below. Quiet Type types once a voice is on this laptop.";
     return;
   }
   $("mname").textContent = m.name; $("vname").textContent = m.name;
@@ -1761,7 +1749,7 @@ function onVoice(p) {
   } else if (p.stage === "load") {
     if (V.busy) $("vmsg").textContent = "Setting up " + V.busy.name + " on this laptop…";
   } else if (p.stage === "ready") {
-    if (V.busy) $("vmsg").textContent = V.busy.name + " is ready. mello uses it from now on.";
+    if (V.busy) $("vmsg").textContent = V.busy.name + " is ready. Quiet Type uses it from now on.";
     V.busy = null; W.downloading = false; $("wtrywait").hidden = true;
   } else if (p.stage === "error") {
     $("vmsg").textContent = "That didn't work: " + p.detail;
@@ -1872,7 +1860,7 @@ function runDownload() {
   const vs = welcomeVoices(), checks = [...$("wchecks").children], v = vs.find((x) => x.id === W.voice) || vs[0];
   if (!v) return;
   W.voice = v.id; W.voiceName = v.name;
-  if (W.readyFor === W.lang + "/" + v.id) { checks.forEach((c) => (c.className = "done")); wProgress = 1; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet."; $("wdlgo").disabled = false; return; }
+  if (W.readyFor === W.lang + "/" + v.id) { checks.forEach((c) => (c.className = "done")); wProgress = 1; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on Quiet Type works without the internet."; $("wdlgo").disabled = false; return; }
   const total = parseFloat(v.size) || 600;
   const key = W.lang + "/" + v.id;
   if (W.downloading === key) return; // already on its way: just show its progress
@@ -1893,7 +1881,7 @@ function runDownload() {
     if (wProgress < 1) return requestAnimationFrame(tick);
     checks[0].className = "done"; checks[1].className = "doing"; $("wdlline").textContent = "Making sure the file is exactly what its maker published.";
     setTimeout(() => { checks[1].className = "done"; checks[2].className = "doing"; $("wdlline").textContent = "Trying it on the processor and the graphics card."; }, 1100);
-    setTimeout(() => { checks[2].className = "done"; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet."; $("wdlgo").disabled = false; }, 2400);
+    setTimeout(() => { checks[2].className = "done"; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on Quiet Type works without the internet."; $("wdlgo").disabled = false; }, 2400);
   };
   requestAnimationFrame(tick);
 }
@@ -1920,7 +1908,7 @@ function welcomeVoice(p) {
     wProgress = 1; checks.forEach((c) => { if (c.className !== "done") set([...checks].indexOf(c), "done", "done"); });
     checks[2].querySelector(".st").textContent = "ready";
     W.readyFor = W.lang + "/" + W.voice; W.downloading = false;
-    $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet.";
+    $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on Quiet Type works without the internet.";
     $("wdlgo").disabled = false; $("wdlgo").textContent = "Continue";
   } else if (p.stage === "error") {
     W.downloading = false;
@@ -1931,7 +1919,7 @@ function welcomeVoice(p) {
 // The microphone test in "Try it": the bar follows your voice ({mic} while you speak), and
 // after you let go mello says how the level was ({heard}).
 const MIC_SAYS = {
-  very_quiet: "Your microphone is very quiet. mello turns it up, but for clearer words move closer or raise its level in Windows.",
+  very_quiet: "Your microphone is very quiet. Quiet Type turns it up, but for clearer words move closer or raise its level in Windows.",
   quiet: "Your microphone is a little quiet. That's fine up close; to speak from further away, turn it up in Windows.",
   good: "Your microphone sounds good.",
   too_loud: "Your microphone is too loud, so your voice gets distorted. Turn it down a little in Windows.",
@@ -2008,7 +1996,7 @@ window.addEventListener("keydown", (e) => {
   if (!picking) return;
   e.preventDefault(); e.stopPropagation();
   const vk = vkOf(e), k = KEYS[vk];
-  if (!k) return; // a key mello can't use (no name): keep waiting
+  if (!k) return; // a key Quiet Type can't use (no name): keep waiting
   stopPicking(vk);
   if (vk === 27 || k.problem) {
     showHotkey({ name: HOTKEY, default: $("hkdefault").hidden, problem: vk === 27 ? null : k.problem });
@@ -2056,7 +2044,7 @@ $("mictipno").onclick = () => { $("mictip").hidden = true; ask({ do: "dismiss_qu
 $("wsound").onclick = () => ask({ do: "open_sound_settings" });
 function demoTry() {
   // Shows what happens: the key goes down, the pill listens, the words appear.
-  const key = $("wkey"), pill = $("wpill"), pad = $("wpad"), words = "Hi! This is my first note with mello, typed just by talking.";
+  const key = $("wkey"), pill = $("wpill"), pad = $("wpad"), words = "Hi! This is my first note with Quiet Type, typed just by talking.";
   pad.textContent = ""; key.classList.add("down"); pill.classList.add("on");
   const wobble = setInterval(() => showMic(0.25 + Math.random() * 0.45), 50);
   setTimeout(() => {
@@ -2087,11 +2075,6 @@ function drawWelcome(now) {
       drawBead(g, cx, cy, R, 0.15, t * 1.6, 0, 0, 0.9); g.restore();
       g.save(); g.globalAlpha = 0.25; drawBead(g, cx, cy, R, 0, t, 0, 0, 0.2); g.restore();
     } else drawBead(g, cx, cy, R, 0, t, 0, 0, 0.6);
-  }
-  for (const [id, r] of [["wmark", 8.5], ["wtray", 7]]) {
-    const cv = $(id), g = cv.getContext("2d"), half = cv.width / 2;
-    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, half, half);
-    drawBead(g, half / 2, half / 2, r, 0, t, 0, 0, 0.5);
   }
 }
 document.querySelectorAll("#welcome [data-next]").forEach((b) => (b.onclick = () => { W.at = Math.min(W.steps.length - 1, W.at + 1); showStep(); }));

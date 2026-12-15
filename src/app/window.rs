@@ -21,6 +21,10 @@ pub const THEMES: [&str; 4] = ["prism", "candy", "lagoon", "aero"];
 pub const THEME_SETTING: &str = "theme";
 
 // The site's fonts (SIL Open Font License, credited in About), built into mello.exe.
+/// The Quiet Type logo for the page (wordmark and welcome).
+const LOGO: &[u8] = include_bytes!("../../ui/logo.png");
+/// The logo as 32×32 RGBA pixels: the window icon and the tray icon.
+pub(crate) const LOGO_32: &[u8] = include_bytes!("../../assets/logo/quiet-type-32.rgba");
 const MANROPE: &[u8] = include_bytes!("../../ui/fonts/manrope.woff2");
 const SERIF: &[u8] = include_bytes!("../../ui/fonts/instrument-serif.woff2");
 const SERIF_ITALIC: &[u8] = include_bytes!("../../ui/fonts/instrument-serif-italic.woff2");
@@ -103,7 +107,7 @@ impl AppWindow {
     ) -> anyhow::Result<Self> {
         let asked_at = std::time::Instant::now();
         let window = WindowBuilder::new()
-            .with_title("mello")
+            .with_title("Quiet Type")
             .with_inner_size(LogicalSize::new(940.0, 660.0))
             .with_min_inner_size(LogicalSize::new(720.0, 520.0))
             .with_window_icon(Some(icon()))
@@ -162,12 +166,12 @@ fn page() -> String {
         .replace("SCENES_JS", SCENES)
         .replace("I18N_JS", &crate::i18n::script())
         .replace("START_APP_LANGUAGE", crate::i18n::current())
+        .replace("LOGO_PNG", &format!("data:image/png;base64,{}", base64(LOGO)))
 }
 
-/// The window's icon: the ink dot from the tray.
+/// The window's icon: the Quiet Type logo.
 fn icon() -> Icon {
-    let (rgba, size) = super::tray::dot_pixels([0x24, 0x25, 0x2a]);
-    Icon::from_rgba(rgba, size, size).expect("a 32x32 RGBA image is a valid icon")
+    Icon::from_rgba(LOGO_32.to_vec(), 32, 32).expect("a 32x32 RGBA image is a valid icon")
 }
 
 /// Standard base64 (with padding). Small enough to write here rather than add a crate.

@@ -22,3 +22,10 @@ characters (`stt::traditional`).
   `STPhrases.txt`, pinned commit `4a864b33bb70ebd3254a05e332e8a8c64d3895b5`.
 - **Licence:** Apache 2.0 (`opencc/LICENSE`). Copyright Carbo Kuo and the OpenCC contributors.
 - **Changes:** none.
+
+## logo/
+
+The Quiet Type logo: a faceted face with a finger to its lips. Made by the author with Google
+Gemini, from a written brief, then cut out of its black background (the facet lines inside are
+kept) and saved as `quiet-type-1024.png`, `ui/logo.png` (192 px, for the window) and
+`quiet-type-32.rgba` (raw 32×32 pixels for the window and tray icons).

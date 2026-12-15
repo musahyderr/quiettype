@@ -536,7 +536,7 @@ fn open_microphone(notify: &Notify) -> Option<Recorder> {
     match opened {
         Ok(rec) => {
             if matches!(mic_muted(choice.as_deref()), Ok(true)) {
-                tell(notify, "Your microphone is muted in Windows. Unmute it, or mello will hear nothing.");
+                tell(notify, "Your microphone is muted in Windows. Unmute it, or Quiet Type will hear nothing.");
             }
             Some(rec)
         }

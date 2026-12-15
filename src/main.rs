@@ -41,7 +41,7 @@ fn main() -> anyhow::Result<()> {
 
     // 1. Only one copy at a time.
     let Some(_guard) = instance::claim("mello-single-instance")? else {
-        println!("mello is already running. Use that window, or close it first.");
+        println!("Quiet Type is already running. Use that window, or close it first.");
         return Ok(());
     };
 
@@ -74,7 +74,7 @@ fn main() -> anyhow::Result<()> {
             (engine, About { language, model: Some(info), device: on })
         }
         None => {
-            println!("No voice chosen yet: the welcome in mello's window will ask.");
+            println!("No voice chosen yet: the welcome in Quiet Type's window will ask.");
             (Box::new(mello::stt::NoVoice), About { language: "en".into(), model: None, device: "processor" })
         }
     };
@@ -235,7 +235,7 @@ fn main() -> anyhow::Result<()> {
                     .and_then(|v| v.as_str().map(str::to_string));
                 let lang = mello::i18n::set_current(mello::i18n::pick(saved.as_deref()));
                 if lang != "en" {
-                    println!("mello's own words: {lang}");
+                    println!("Quiet Type's own words: {lang}");
                 }
                 match Tray::new(sound::is_on()) {
                     Ok(t) => tray = Some(t),
@@ -285,7 +285,7 @@ fn main() -> anyhow::Result<()> {
                 let _ = repo::set_setting(&settings, QUIET_TIP_OPEN, &json!(true));
                 println!("  tip: the microphone has been quiet for several dictations");
                 if let Some(p) = &pill {
-                    p.show_problem("Your microphone is quiet. Open mello from the tray to turn it up.");
+                    p.show_problem("Your microphone is quiet. Open Quiet Type from the tray to turn it up.");
                 }
                 if let Some(w) = &app_window {
                     w.send(&json!({ "quiet_tip": true, "mics": mic_state() }));
@@ -395,7 +395,7 @@ fn main() -> anyhow::Result<()> {
             Event::UserEvent(AppEvent::Window(Request::AppLanguage { code })) => {
                 let lang = mello::i18n::set_current(&code);
                 let _ = repo::set_setting(&settings, mello::i18n::SETTING, &json!(lang));
-                println!("mello's own words: {lang}");
+                println!("Quiet Type's own words: {lang}");
                 if let Some(p) = &pill {
                     p.set_language(lang);
                 }
@@ -797,6 +797,9 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
             { "name": "Manrope", "what": "typeface by Mikhail Sharanda (SIL OFL 1.1)", "url": "https://github.com/sharanda/manrope" },
             { "name": "Instrument Serif", "what": "typeface by Instrument (SIL OFL 1.1)", "url": "https://github.com/Instrument/instrument-serif" },
             { "name": "tao, wry and tray-icon", "what": "windows, pages and the tray (MIT / Apache-2.0)", "url": "https://github.com/tauri-apps/wry" },
+            { "name": "ONNX Runtime", "what": "by Microsoft, under sherpa-onnx's voices (MIT)", "url": "https://github.com/microsoft/onnxruntime" },
+            { "name": "OpenCC", "what": "Chinese character tables by Carbo Kuo and contributors (Apache-2.0)", "url": "https://github.com/BYVoid/OpenCC" },
+            { "name": "FLEURS", "what": "one English sentence by Google, to time your laptop (CC BY 4.0)", "url": "https://huggingface.co/datasets/google/fleurs" },
         ],
     });
     if let (Some(all), Some(extra)) = (all.as_object_mut(), extra.as_object()) {
