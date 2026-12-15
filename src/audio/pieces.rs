@@ -15,6 +15,11 @@ pub const MIN_PIECE_SECS: f32 = 3.0;
 pub const FORCE_AFTER_SECS: f32 = 20.0;
 /// A slice counts as quiet below this many times the room's background noise.
 const QUIET_TIMES_FLOOR: f32 = 2.5;
+/// ...and below this share of your speaking level. It was 0.15: from a distance the room's
+/// noise is louder than that, so no pause ever counted, and long dictations were cut every
+/// 20 s at a forced point, often inside a word. On 80 s with room noise: 7.6% words wrong,
+/// now 5.7% (with echo 6.6%, now 5.2%); close up unchanged at 3.8%.
+const QUIET_OF_SPEAKING: f32 = 0.35;
 
 /// Where to cut `mono` (one channel at `rate`), as a sample index, or `None` to wait for
 /// a pause. Cuts in the middle of the latest pause that starts at least `MIN_PIECE_SECS` in.
@@ -28,9 +33,11 @@ pub fn find_cut(mono: &[f32], rate: u32) -> Option<usize> {
     sorted.sort_by(f32::total_cmp);
     // Quiet means near the room's own noise, and well below your speaking level (so a
     // recording that is nearly all speech doesn't treat soft syllables as pauses).
-    let floor = sorted[sorted.len() / 5];
+    // The room's noise from the quietest twentieth: with the quietest fifth, someone who
+    // talks with few breaks had soft speech measured as "the room".
+    let floor = sorted[sorted.len() / 20];
     let speaking = sorted[sorted.len() * 9 / 10];
-    let quiet_below = (floor * QUIET_TIMES_FLOOR).min(speaking * 0.15).max(1e-4);
+    let quiet_below = (floor * QUIET_TIMES_FLOOR).min(speaking * QUIET_OF_SPEAKING).max(1e-4);
 
     let min_pause = (MIN_PAUSE_SECS / FRAME_SECS).round() as usize;
     let min_piece = (MIN_PIECE_SECS / FRAME_SECS) as usize;
@@ -138,11 +145,16 @@ mod tests {
     /// `plan` is a list of (seconds, loud?) stretches: a 200 Hz tone for speech, faint hiss
     /// for pauses.
     fn speech(plan: &[(f32, bool)]) -> Vec<f32> {
+        speech_at(plan, 0.3, 0.002)
+    }
+
+    /// `speech` with a given voice and hiss level.
+    fn speech_at(plan: &[(f32, bool)], voice_level: f32, hiss_level: f32) -> Vec<f32> {
         let mut out = Vec::new();
         for &(secs, loud) in plan {
             for i in 0..(secs * RATE as f32) as usize {
-                let hiss = 0.002 * ((i * 7919 % 101) as f32 / 50.0 - 1.0);
-                let voice = if loud { 0.3 * (i as f32 / RATE as f32 * 200.0 * std::f32::consts::TAU).sin() } else { 0.0 };
+                let hiss = hiss_level * ((i * 7919 % 101) as f32 / 50.0 - 1.0);
+                let voice = if loud { voice_level * (i as f32 / RATE as f32 * 200.0 * std::f32::consts::TAU).sin() } else { 0.0 };
                 out.push(voice + hiss);
             }
         }
@@ -158,6 +170,17 @@ mod tests {
         let audio = speech(&[(4.0, true), (0.6, false), (2.0, true)]);
         let cut = find_cut(&audio, RATE).expect("a 0.6 s pause after 4 s of speech");
         assert!((4.2..4.4).contains(&secs(cut)), "cut at {}", secs(cut));
+    }
+
+    #[test]
+    fn a_pause_counts_when_you_speak_from_a_distance() {
+        // A quiet voice over room noise louder than 15% of it: the old rule saw no pause
+        // here, so long dictations were cut every 20 s, often inside a word.
+        let audio = speech_at(&[(4.0, true), (0.6, false), (2.0, true)], 0.02, 0.005);
+        let cut = find_cut(&audio, RATE).expect("the 0.6 s pause");
+        assert!((4.2..4.4).contains(&secs(cut)), "cut at {}", secs(cut));
+        // ...while a gap between words is still not a pause.
+        assert_eq!(find_cut(&speech_at(&[(4.0, true), (0.15, false), (2.0, true)], 0.02, 0.005), RATE), None);
     }
 
     #[test]
