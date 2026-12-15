@@ -59,8 +59,6 @@ pub enum AppEvent {
     Heard { peak: f32, verdict: crate::audio::capture::MicVerdict },
     /// Several dictations in a row were quiet: give the one-time tip.
     QuietTip,
-    /// The key you pressed while Settings waited for a new talk key.
-    KeyPicked(u32),
     /// How a voice you chose is coming along: "download" (with bytes), "check" (fingerprint
     /// and a timing run), "ready", or "error" (with what went wrong).
     Voice { stage: &'static str, done: u64, total: u64, detail: String },

@@ -1970,15 +1970,44 @@ function showHotkey(h) {
   const note = h.problem || h.note || "";
   $("hknote").textContent = note; $("hknote").hidden = !note;
 }
+// Picking a new talk key: this page catches the key you press and shows it at once; Rust
+// stands aside meanwhile (no dictation starts) and saves what the page sends.
+let picking = false, KEYS = {};
+function stopPicking(vk) {
+  picking = false; clearTimeout(hkTimer);
+  ask({ do: "set_key", vk });
+}
 $("hkchange").onclick = () => {
   ask({ do: "pick_key" });
+  picking = true;
   $("hotkey1").textContent = "Press a key…"; $("hotkey1").classList.add("waiting");
   $("hkchange").textContent = "Waiting"; $("hkchange").disabled = true;
   $("hknote").textContent = "Press the key you want to hold while you talk. Esc keeps " + HOTKEY + ".";
   $("hknote").hidden = false;
-  // mello stops waiting after 10 s; so does the page.
-  hkTimer = setTimeout(() => showHotkey({ name: HOTKEY, default: $("hkdefault").hidden }), 10000);
+  // After 10 s without a key, keep the one you had (Rust gives up then too).
+  hkTimer = setTimeout(() => { stopPicking(27); showHotkey({ name: HOTKEY, default: $("hkdefault").hidden }); }, 10000);
 };
+// Windows' number for the key, as mello's keyboard hook sees it: keyCode is that number,
+// but says only "Ctrl", "Shift" or "Alt", so the side comes from e.code.
+function vkOf(e) {
+  const side = { ControlLeft: 0xA2, ControlRight: 0xA3, ShiftLeft: 0xA0, ShiftRight: 0xA1, AltLeft: 0xA4, AltRight: 0xA5 };
+  if (side[e.code]) return side[e.code];
+  // No code (some tools and remote desktops): the key's position says the side.
+  const pair = { 16: [0xA0, 0xA1], 17: [0xA2, 0xA3], 18: [0xA4, 0xA5] }[e.keyCode];
+  return pair ? pair[e.location === 2 ? 1 : 0] : e.keyCode;
+}
+window.addEventListener("keydown", (e) => {
+  if (!picking) return;
+  e.preventDefault(); e.stopPropagation();
+  const vk = vkOf(e), k = KEYS[vk];
+  if (!k) return; // a key mello can't use (no name): keep waiting
+  stopPicking(vk);
+  if (vk === 27 || k.problem) {
+    showHotkey({ name: HOTKEY, default: $("hkdefault").hidden, problem: vk === 27 ? null : k.problem });
+  } else {
+    showHotkey({ name: k.name, note: k.note, default: vk === 0xA3 });
+  }
+}, true);
 $("hkdefault").onclick = () => ask({ do: "default_key" });
 // How you talk: hold, tap, or press to start and stop.
 const TALK_HOW = {
@@ -2092,7 +2121,8 @@ window.app = {
     if (msg.theme) applyTheme(msg.theme, false);
     if (msg.motion) document.querySelectorAll("#motion button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === FX.choice)));
     if (msg.app_language && msg.app_language !== i18n.lang) { i18n.use(msg.app_language); showAppLangs(); showLangName(); }
-    if (msg.hotkey) showHotkey(msg.hotkey);
+    if (msg.keys) KEYS = Object.fromEntries(msg.keys.map((k) => [k.vk, k]));
+    if (msg.hotkey && !picking) showHotkey(msg.hotkey);
     if (msg.talk_mode) showTalkMode(msg.talk_mode);
     if (msg.status) showStatus(msg.status);
     if (msg.sounds != null) $("sounds").checked = msg.sounds;

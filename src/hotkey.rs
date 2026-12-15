@@ -1,7 +1,6 @@
 //! Block 1: the hotkey. Notices when the talk key (Right Ctrl unless you pick another in
 //! Settings) goes down and up, in any app, and tells the rest of mello through a channel.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// Right Ctrl's Windows "virtual key" number: the talk key unless you pick another.
@@ -11,13 +10,13 @@ pub const TALK_KEY_SETTING: &str = "talk_key";
 
 /// The talk key now. The hook reads it on every key, so a change works at once.
 static TALK_KEY: AtomicU32 = AtomicU32::new(VK_RCONTROL);
-/// Set while Settings waits for you to press the new talk key.
+/// Set while Settings waits for you to press the new talk key. The window catches that key
+/// itself (as Handy-style apps do), so meanwhile the hook stands aside: no dictation starts
+/// and no key is kept from the window.
 static PICKING: AtomicBool = AtomicBool::new(false);
-/// When the wait for a new key gives up (Windows' tick count, in ms), so a forgotten
-/// "Change" can never turn a key you press much later into the talk key.
+/// When standing aside ends by itself (Windows' tick count, in ms), so a forgotten "Change"
+/// can never leave the talk key off.
 static PICK_UNTIL: AtomicU64 = AtomicU64::new(0);
-/// Told about the key you pressed while picking.
-static ON_PICK: OnceLock<Box<dyn Fn(u32) + Send + Sync>> = OnceLock::new();
 
 pub fn talk_key() -> u32 {
     TALK_KEY.load(Ordering::Relaxed)
@@ -27,7 +26,7 @@ pub fn set_talk_key(vk: u32) {
     TALK_KEY.store(vk, Ordering::Relaxed);
 }
 
-/// The next key you press (within 10 s) is reported to `on_pick` instead of reaching your app.
+/// The window is waiting for the new talk key: for up to 10 s the hook lets every key through.
 pub fn pick_next_key() {
     // SAFETY: a plain Win32 call with no arguments.
     let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
@@ -35,9 +34,30 @@ pub fn pick_next_key() {
     PICKING.store(true, Ordering::Relaxed);
 }
 
-/// Where a picked key is reported (set once, at start).
-pub fn on_pick(f: impl Fn(u32) + Send + Sync + 'static) {
-    let _ = ON_PICK.set(Box::new(f));
+/// The window has the new key (or you gave up): the talk key works again.
+pub fn stop_picking() {
+    PICKING.store(false, Ordering::Relaxed);
+}
+
+/// Whether the hook stands aside now (while picking, until the deadline).
+fn standing_aside(now: u64) -> bool {
+    if !PICKING.load(Ordering::Relaxed) {
+        return false;
+    }
+    if now > PICK_UNTIL.load(Ordering::Relaxed) {
+        PICKING.store(false, Ordering::Relaxed);
+        return false;
+    }
+    true
+}
+
+/// Every key mello can name, with its name and what to say if it is picked: the window uses
+/// this to show a key the moment you press it, with the same words Rust uses.
+pub fn key_table() -> Vec<(u32, String, Option<String>, Option<&'static str>)> {
+    (0x01..=0xFE)
+        .filter(|&vk| !key_name(vk).starts_with("Key "))
+        .map(|vk| (vk, key_name(vk), talk_key_note(vk), cannot_be_talk_key(vk)))
+        .collect()
 }
 
 /// Ctrl, Alt and Shift keep working while they are the talk key (Right Ctrl+C still copies).
@@ -64,7 +84,7 @@ pub fn talk_key_note(vk: u32) -> Option<String> {
 /// The key's name as people know it, e.g. "Right Ctrl", "F8", "P".
 pub fn key_name(vk: u32) -> String {
     let named = match vk {
-        0x08 => "Backspace", 0x09 => "Tab", 0x0D => "Enter", 0x13 => "Pause", 0x14 => "Caps Lock",
+        0x08 => "Backspace", 0x09 => "Tab", 0x0D => "Enter", 0x13 => "Pause", 0x14 => "Caps Lock", 0x1B => "Esc",
         0x20 => "Space", 0x21 => "Page Up", 0x22 => "Page Down", 0x23 => "End", 0x24 => "Home",
         0x25 => "Left arrow", 0x26 => "Up arrow", 0x27 => "Right arrow", 0x28 => "Down arrow",
         0x2C => "Print Screen", 0x2D => "Insert", 0x2E => "Delete",
@@ -189,18 +209,10 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
         // SAFETY: for WH_KEYBOARD_LL, Windows guarantees lparam points at a KBDLLHOOKSTRUCT.
         let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let injected = kb.flags.0 & LLKHF_INJECTED.0 != 0;
-        let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-        // Picking a new talk key in Settings: the key you press is reported, not typed.
-        if down && !injected && PICKING.load(Ordering::Relaxed) {
-            PICKING.store(false, Ordering::Relaxed);
-            // SAFETY: a plain Win32 call with no arguments.
-            let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
-            if now <= PICK_UNTIL.load(Ordering::Relaxed) {
-                if let Some(f) = ON_PICK.get() {
-                    f(kb.vkCode);
-                }
-                return LRESULT(1);
-            }
+        // Picking a new talk key in Settings: the window catches it, so stand aside.
+        // SAFETY: a plain Win32 call with no arguments.
+        if PICKING.load(Ordering::Relaxed) && standing_aside(unsafe { windows::Win32::System::SystemInformation::GetTickCount64() }) {
+            return unsafe { CallNextHookEx(None, code, wparam, lparam) };
         }
         let talk = TALK_KEY.load(Ordering::Relaxed);
         HOOK_STATE.with(|cell| {
@@ -349,5 +361,30 @@ mod tests {
         let mut k = KeyState::new(0x7B); // F12
         assert_eq!(k.on(0xA3, WM_KEYDOWN, false), None);
         assert_eq!(k.on(0x7B, WM_KEYDOWN, false), Some(KeyEvent::Down));
+    }
+
+    #[test]
+    fn the_window_gets_every_keys_name_and_note() {
+        let table = key_table();
+        let find = |vk| table.iter().find(|k| k.0 == vk).cloned();
+        assert_eq!(find(VK_RCONTROL).map(|k| k.1), Some("Right Ctrl".to_string()));
+        let p = find(0x50).unwrap();
+        assert_eq!(p.1, "P");
+        assert!(p.2.is_some(), "P types, so it gets a note");
+        assert!(find(VK_ESCAPE).unwrap().3.is_some(), "Esc can't be the talk key");
+        assert!(table.iter().all(|k| !k.1.starts_with("Key ")), "only keys with real names");
+    }
+
+    #[test]
+    fn picking_stands_aside_until_done_or_too_late() {
+        pick_next_key();
+        let until = PICK_UNTIL.load(Ordering::Relaxed);
+        assert!(standing_aside(until - 1), "while the window waits for a key");
+        stop_picking();
+        assert!(!standing_aside(until - 1), "the key came: the talk key works again");
+        pick_next_key();
+        let until = PICK_UNTIL.load(Ordering::Relaxed);
+        assert!(!standing_aside(until + 1), "a forgotten Change ends by itself");
+        assert!(!PICKING.load(Ordering::Relaxed));
     }
 }

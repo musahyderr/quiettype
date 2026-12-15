@@ -237,3 +237,14 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** the key was an element in the middle of the sentence, so each piece was translated on its own.
 - **Fix:** such sentences are written once with `{0}` for the key (`data-key-line`), translated whole, and the key is put where `{0}` lands.
 - **Rule:** never translate pieces of one sentence; a sentence with something inside it is one text with a blank.
+
+## The new talk key only showed after leaving the window (2026-12-15)
+- **What happened:** after Change and a key press, the window kept saying "Press a key…" until you switched away from it or closed it. Rust had the key at once ("Talk key: Q" in the log).
+- **Root cause:** the key went hook thread → main event loop → window. The event loop (tao) holds back a message that arrives at the wrong moment until the window gets its next event, and switching away was that event. It never showed while debugging tools were attached, because they kept the window busy.
+- **Fix:** the window catches the key itself (as Handy-style apps do) and shows it at once; the hook stands aside while you pick and Rust only saves the key. Rust sends the window every key's name and note at start, so both use the same words.
+- **Rule:** show the user's own input from the page that received it; don't route it out and back through another thread to display it. And don't trust a test that only passes with debugging tools attached.
+
+## Changing the key during a dictation left the pill up for good (2026-12-15)
+- **What happened:** you pressed K (press to start and stop), then picked Right Ctrl while it listened. The dictation waited for K to stop it, but K was no longer the talk key, so the pill stayed.
+- **Fix:** clicking Change while mello is listening cancels that dictation first, like the ×.
+- **Rule:** when a setting changes what ends an action, end or cancel any action already running under the old setting.

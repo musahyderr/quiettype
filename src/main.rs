@@ -210,8 +210,6 @@ fn main() -> anyhow::Result<()> {
     {
         mello::control::set_talk_mode(m);
     }
-    let pick_notify = notify.clone();
-    hotkey::on_pick(move |vk| pick_notify(AppEvent::KeyPicked(vk)));
     let _listener = hotkey::spawn_listener(key_tx).context("Couldn't listen for the talk key")?;
     let control = Control { keys: key_rx, jobs: job_tx, words_file: words_file.clone(), paused: paused.clone(), cancelled: cancelled.clone(), finishing, notify: notify.clone() };
     std::thread::Builder::new().name("control".into()).spawn(move || control.run())?;
@@ -491,6 +489,14 @@ fn main() -> anyhow::Result<()> {
             }
             Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => println!("Welcome finished."),
             Event::UserEvent(AppEvent::Window(Request::PickKey)) => {
+                // A dictation still listening waits for the old key to stop it; once the key
+                // changes nothing could, and the pill would stay. Cancel it first, like the ×.
+                if status_now == Status::Listening && !cancelled.swap(true, Ordering::Relaxed) {
+                    println!("  cancelled: you're choosing a new talk key");
+                    if let Some(p) = &pill {
+                        p.cancel();
+                    }
+                }
                 hotkey::pick_next_key();
             }
             Event::UserEvent(AppEvent::Window(Request::DefaultKey)) => {
@@ -501,7 +507,9 @@ fn main() -> anyhow::Result<()> {
                     w.send(&json!({ "hotkey": talk_key_state(None) }));
                 }
             }
-            Event::UserEvent(AppEvent::KeyPicked(vk)) => {
+            Event::UserEvent(AppEvent::Window(Request::SetKey { vk })) => {
+                // The window caught the key you pressed after Change (and already shows it).
+                hotkey::stop_picking();
                 // Esc while picking keeps the key you had.
                 let problem = if vk == 0x1B { None } else { hotkey::cannot_be_talk_key(vk) };
                 if vk != 0x1B && problem.is_none() {
@@ -759,6 +767,10 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "hotkey": talk_key_state(None),
         "app_language": mello::i18n::current(),
         "talk_mode": mello::control::talk_mode().name(),
+        // Names and notes for every key, so the window can show a new key the moment you press it.
+        "keys": hotkey::key_table().into_iter()
+            .map(|(vk, name, note, problem)| json!({ "vk": vk, "name": name, "note": note, "problem": problem }))
+            .collect::<Vec<_>>(),
         "motion": repo::get_setting(conn, MOTION_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto".into()),
         "status": status_name(status),

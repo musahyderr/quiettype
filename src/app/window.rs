@@ -49,6 +49,8 @@ pub enum Request {
     Theme { name: String },
     /// Show mello's own words in this language (one of `i18n::LANGS`).
     AppLanguage { code: String },
+    /// The window caught the new talk key (a Windows virtual-key number; 27, Esc, keeps the old one).
+    SetKey { vk: u32 },
     /// Play the sound of a kept dictation (sent back to the page as a data address).
     PlayRecording { id: i64 },
     /// Save a copy of a kept dictation's sound to the Downloads folder.
@@ -232,6 +234,7 @@ mod tests {
         assert_eq!(Request::read(r#"{"do":"motion","choice":"still"}"#), Some(Request::Motion { choice: "still".into() }));
         assert_eq!(Request::read(r#"{"do":"talk_mode","mode":"toggle"}"#), Some(Request::TalkMode { mode: "toggle".into() }));
         assert_eq!(Request::read(r#"{"do":"play_recording","id":3}"#), Some(Request::PlayRecording { id: 3 }));
+        assert_eq!(Request::read(r#"{"do":"set_key","vk":81}"#), Some(Request::SetKey { vk: 81 }));
         assert_eq!(Request::read(r#"{"do":"save_recording","id":3}"#), Some(Request::SaveRecording { id: 3 }));
         assert_eq!(
             Request::read(r#"{"do":"use_voice","language":"zh","model":"sense-voice-small"}"#),
