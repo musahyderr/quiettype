@@ -73,6 +73,7 @@ jobs:
           path: |
             target/installer/QuietType-*-x64-setup.exe
             target/installer/SHA256SUMS.txt
+            target/installer/THIRD-PARTY-NOTICES.txt
           if-no-files-found: error
 
   # A tag like v1.0.1 gets a draft release with the installer and its fingerprint. Nothing goes public
@@ -95,6 +96,6 @@ jobs:
         run: |
           cd dist
           sha256sum -c SHA256SUMS.txt
-          gh release create "$TAG" QuietType-*-x64-setup.exe SHA256SUMS.txt \
+          gh release create "$TAG" QuietType-*-x64-setup.exe SHA256SUMS.txt THIRD-PARTY-NOTICES.txt \
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Quiet Type ${TAG#v}" --generate-notes

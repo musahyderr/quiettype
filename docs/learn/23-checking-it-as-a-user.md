@@ -51,6 +51,6 @@ The "um eraser" knew English hesitations only. Spanish (eh, emm), French (euh) a
 ## Still open
 
 - The talk key's name ("Right Ctrl") is shown in English in every language.
-- No in-app switch to start with Windows (the installer offers it).
+- Start with Windows: was an installer tick; now a switch in Settings → Listening (1.0.1, `src/autostart.rs`).
 - No update check: Quiet Type only goes online for voices. A new version means downloading
   the new installer, which installs over the old one and keeps your data.

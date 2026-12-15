@@ -5,6 +5,9 @@
 //!   main thread    → starts / stops the microphone, hands finished recordings on
 //!   worker thread  → audio prep → Whisper → clean text → paste at the cursor
 
+// A windowed program: opening it never shows a black terminal window (see console.rs).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -27,8 +30,25 @@ use wry::WebContext;
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use mello::{instance, paths, setup, typing};
 
-fn main() -> anyhow::Result<()> {
-    // 0. Let the terminal show every script (Hindi, Arabic, Chinese…).
+fn main() {
+    // A windowed program has no terminal to show a problem in, so a problem that stops
+    // Quiet Type from starting (or a crash on the main thread) is shown in a message box.
+    std::panic::set_hook(Box::new(|info| {
+        eprintln!("{info}");
+        if std::thread::current().name() == Some("main") {
+            mello::console::show_problem(&format!("Quiet Type stopped unexpectedly.\n\n{info}"));
+        }
+    }));
+    if let Err(e) = run() {
+        eprintln!("Error: {e:#}");
+        mello::console::show_problem(&format!("Quiet Type couldn't start.\n\n{e:#}"));
+        std::process::exit(1);
+    }
+}
+
+fn run() -> anyhow::Result<()> {
+    // 0. Started from a terminal? Print there, in UTF-8 so every script shows (Hindi, Arabic, Chinese…).
+    mello::console::attach();
     mello::console::use_utf8();
 
     // `mello --words` opens your word list in Notepad and stops. It works while mello is
@@ -46,7 +66,7 @@ fn main() -> anyhow::Result<()> {
     };
 
     // 2. The database: settings, installed models and your history, kept only on this laptop.
-    let conn = db::open(&paths::db_path()).context("Couldn't open mello's database")?;
+    let conn = db::open(&paths::db_path()).context("Couldn't open Quiet Type's database (your settings and history)")?;
 
     // 3. Language and model: asked on first run (with a download), remembered after that.
     //    `-- --choose-language` asks for both again; `-- --choose-model` only the model.
@@ -61,6 +81,10 @@ fn main() -> anyhow::Result<()> {
         repo::forget_setting(&conn, "model_id")?;
     }
     let in_console = flag("--choose-language") || flag("--choose-model");
+    if in_console {
+        mello::console::open_own();
+        mello::console::use_utf8();
+    }
     let chosen = if in_console { Some(setup::choose(&conn)?) } else { setup::saved(&conn)? };
     let welcome = chosen.is_none();
     let (engine, mut about): (Box<dyn mello::stt::Transcriber>, About) = match chosen {
@@ -500,6 +524,25 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => println!("Welcome finished."),
+            Event::UserEvent(AppEvent::Window(Request::StartWithWindows { on })) => {
+                match mello::autostart::set(on) {
+                    Ok(()) => println!("Start with Windows {}.", if on { "on" } else { "off" }),
+                    Err(e) => eprintln!("Couldn't change starting with Windows: {e:#}"),
+                }
+                if let Some(w) = &app_window { w.send(&json!({ "start_with_windows": mello::autostart::is_on() })); }
+            }
+            Event::UserEvent(AppEvent::Window(Request::WindowDrag)) => {
+                if let Some(w) = &app_window { w.drag(); }
+            }
+            Event::UserEvent(AppEvent::Window(Request::WindowMinimize)) => {
+                if let Some(w) = &app_window { w.minimize(); }
+            }
+            Event::UserEvent(AppEvent::Window(Request::WindowMaximize)) => {
+                if let Some(w) = &app_window { w.toggle_maximize(); }
+            }
+            Event::UserEvent(AppEvent::Window(Request::WindowClose)) => {
+                app_window = None; // the same as Windows' close button: made again next time
+            }
             Event::UserEvent(AppEvent::Window(Request::PickKey)) => {
                 // A dictation still listening waits for the old key to stop it; once the key
                 // changes nothing could, and the pill would stay. Cancel it first, like the ×.
@@ -787,6 +830,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto".into()),
         "status": status_name(status),
         "sounds": sound::is_on(),
+        "start_with_windows": mello::autostart::is_on(),
         "pill_words": mello::control::live_words(),
         "mics": mic_state(),
         "quiet_tip": repo::get_setting(conn, QUIET_TIP_OPEN).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false),

@@ -80,7 +80,11 @@ button { cursor: pointer; }
 .qt-page { width: 100%; max-width: 860px; margin: 0; padding: 30px 40px 48px; box-sizing: border-box; }
 /* The menu (192px) and the page (860px) sit together in the middle of a wide window, so the
    space to their left and right is equal; the bottom bar lines up with both. */
-:root { --gutter: max(20px, calc((100vw - 1052px) / 2)); }
+:root { --z: 1; --gutter: max(20px, calc((100vw / var(--z) - 1052px) / 2)); }
+/* A big window shows a bigger page, not a wide empty margin: everything is scaled by --z,
+   set from the window's width (1 for a normal window, up to 1.55 on a full screen). The gutter
+   is worked out in the scaled page's own pixels, so it stays centred. */
+.qt-rail, .qt-page, .qt-statusbar, .w-top, .w-stage, .w-dots { zoom: var(--z); }
 .qt-page > section { display: none; }
 .qt-page > section.on { display: block; animation: qt-in .32s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes qt-in { from { opacity: 0; transform: translateY(6px); } }
@@ -394,9 +398,26 @@ body.welcoming .app { visibility: hidden; }
 @media (max-width: 640px) { .w-h { font-size: 36px; } .w-langs { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .w-step.on, .w-pill span, .w-tray-mello::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .qt-wordmark-q { transition: none; } }
+
+/* The window's own title bar: see-through, so the scene shows behind it. Hold to move the
+   window, double-click to maximise. Windows' white bar is turned off (window.rs). */
+:root { --bar: 34px; }
+.qt-titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--bar); z-index: 20; display: flex; justify-content: flex-end; -webkit-user-select: none; user-select: none; }
+.qt-titlebar button { width: 46px; height: var(--bar); border: 0; padding: 0; background: transparent; color: var(--ink-2); display: grid; place-items: center; cursor: default; transition: background .15s, color .15s; }
+.qt-titlebar button:hover { background: var(--wash); color: var(--text); }
+.qt-titlebar button.x:hover { background: #c42b1c; color: #fff; }
+.qt-titlebar button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.qt-titlebar svg { width: 10px; height: 10px; }
+.app { box-sizing: border-box; padding-top: var(--bar); }
+.welcome { top: var(--bar); }
 </style>
 </head>
 <body data-status="ready">
+<div class="qt-titlebar" id="titlebar">
+  <button id="tbmin" aria-label="Minimise"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10" stroke="currentColor"/></svg></button>
+  <button id="tbmax" aria-label="Maximise"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></button>
+  <button id="tbclose" class="x" aria-label="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button>
+</div>
 <canvas class="qt-scene" id="scene" aria-hidden="true"></canvas>
 <canvas class="qt-scene" id="aurora" aria-hidden="true"></canvas>
 <div class="qt-scene-veil" aria-hidden="true"></div>
@@ -566,6 +587,7 @@ body.welcoming .app { visibility: hidden; }
               <button data-id="auto" role="radio">Auto</button><button data-id="full" role="radio">Full</button><button data-id="light" role="radio">Light</button><button data-id="still" role="radio">Still</button></div></div>
           <div class="qt-group-title">Listening</div>
           <div class="row"><div><div class="t">Pause</div><div class="d">Quiet Type ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
+          <div class="row"><div><div class="t">Start with Windows</div><div class="d">Quiet Type waits by the clock when you sign in, ready for your key.</div></div><input type="checkbox" class="switch" id="autostart" aria-label="Start with Windows"></div>
           <div class="qt-group-title">Your data</div>
           <div class="row"><div><div class="t">Data folder</div><div class="d">Your history, voices and word list, kept only on this laptop.</div></div><button class="button ghost" id="folder">Open</button></div>
         </section>
@@ -635,6 +657,27 @@ SCENES_JS
 "use strict";
 // Talking to Rust: requests go out as JSON; answers come back through app.receive().
 const ask = (msg) => window.ipc && window.ipc.postMessage(JSON.stringify(msg));
+
+// Bigger window, bigger page (see --z in the styles): scaled by the window's width, so the
+// page reaches out towards the sides; the page scrolls, so height doesn't limit it.
+(() => {
+  const fit = () => {
+    const z = Math.min(1.55, Math.max(1, innerWidth / 1180));
+    document.documentElement.style.setProperty("--z", z.toFixed(3));
+  };
+  addEventListener("resize", fit);
+  fit();
+})();
+
+// The title bar: hold to move the window, double-click to maximise, and its three buttons.
+(() => {
+  const bar = document.getElementById("titlebar");
+  bar.addEventListener("mousedown", (e) => { if (e.button === 0 && e.target === bar && e.detail === 1) ask({ do: "window_drag" }); });
+  bar.addEventListener("dblclick", (e) => { if (e.target === bar) ask({ do: "window_maximize" }); });
+  document.getElementById("tbmin").onclick = () => ask({ do: "window_minimize" });
+  document.getElementById("tbmax").onclick = () => ask({ do: "window_maximize" });
+  document.getElementById("tbclose").onclick = () => ask({ do: "window_close" });
+})();
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1460,6 +1503,7 @@ function showStatus(s) {
   $("paused").checked = s === "paused";
 }
 $("sounds").addEventListener("change", (e) => ask({ do: "sounds", on: e.target.checked }));
+$("autostart").addEventListener("change", (e) => ask({ do: "start_with_windows", on: e.target.checked }));
 $("pillwords").addEventListener("change", (e) => ask({ do: "pill_words", on: e.target.checked }));
 $("paused").addEventListener("change", (e) => ask({ do: "pause", on: e.target.checked }));
 
@@ -2088,6 +2132,7 @@ window.app = {
     if (msg.talk_mode) showTalkMode(msg.talk_mode);
     if (msg.status) showStatus(msg.status);
     if (msg.sounds != null) $("sounds").checked = msg.sounds;
+    if (msg.start_with_windows != null) $("autostart").checked = msg.start_with_windows;
     if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
     if (msg.mics) showMics(msg.mics);
     if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;

@@ -4,7 +4,7 @@
 
 #define AppName "Quiet Type"
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 #define AppExe "Quiet Type.exe"
 #define Release "..\target\dist\release"
@@ -24,6 +24,12 @@ VersionInfoDescription={#AppName} setup
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
+; One step for people: double-click, a progress bar, and Quiet Type opens on its welcome.
+; No folder, options or "ready" pages; the desktop icon is always made.
+DisableWelcomePage=yes
+DisableDirPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -53,38 +59,13 @@ Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
 
 [CustomMessages]
 ; The same words the app uses (ui/lang/*.json): Voices, History, Settings.
-en.DesktopIcon=Put a %1 icon on the desktop
-en.AutoStart=Start %1 when Windows starts
-en.OpenNow=Open %1 now
 en.DeleteData=Also delete your %1 voices, history and settings?
-es.DesktopIcon=Poner un icono de %1 en el escritorio
-es.AutoStart=Iniciar %1 al arrancar Windows
-es.OpenNow=Abrir %1 ahora
 es.DeleteData=¿Eliminar también las voces, el historial y los ajustes de %1?
-fr.DesktopIcon=Placer une icône %1 sur le bureau
-fr.AutoStart=Lancer %1 au démarrage de Windows
-fr.OpenNow=Ouvrir %1 maintenant
 fr.DeleteData=Supprimer aussi les voix, l'historique et les paramètres de %1 ?
-de.DesktopIcon=Ein %1-Symbol auf dem Desktop anlegen
-de.AutoStart=%1 beim Start von Windows starten
-de.OpenNow=%1 jetzt öffnen
 de.DeleteData=Auch die Stimmen, den Verlauf und die Einstellungen von %1 löschen?
-pt.DesktopIcon=Criar um ícone do %1 na área de trabalho
-pt.AutoStart=Iniciar o %1 junto com o Windows
-pt.OpenNow=Abrir o %1 agora
 pt.DeleteData=Apagar também as vozes, o histórico e as configurações do %1?
-ru.DesktopIcon=Создать значок %1 на рабочем столе
-ru.AutoStart=Запускать %1 вместе с Windows
-ru.OpenNow=Открыть %1 сейчас
 ru.DeleteData=Удалить также голоса, историю и настройки %1?
-ar.DesktopIcon=ضع أيقونة %1 على سطح المكتب
-ar.AutoStart=شغّل %1 عند بدء تشغيل Windows
-ar.OpenNow=افتح %1 الآن
 ar.DeleteData=هل تريد أيضًا حذف الأصوات والسجل والإعدادات في %1؟
-
-[Tasks]
-Name: "desktopicon"; Description: "{cm:DesktopIcon,{#AppName}}"; Flags: unchecked
-Name: "autostart"; Description: "{cm:AutoStart,{#AppName}}"; Flags: unchecked
 
 [Files]
 Source: "{#Release}\mello.exe"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
@@ -100,13 +81,14 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--open"
-Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--open"; Tasks: desktopicon
+Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--open"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"""; Flags: uninsdeletevalue; Tasks: autostart
+; Version 1.0.0 could add Quiet Type to "start with Windows"; uninstalling still removes that.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#AppName}"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
-Filename: "{app}\{#AppExe}"; Parameters: "--open"; Description: "{cm:OpenNow,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Parameters: "--open"; Flags: nowait skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM ""{#AppExe}"" /F"; Flags: runhidden; RunOnceId: "StopQuietType"

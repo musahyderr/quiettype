@@ -326,5 +326,10 @@
   "{0}% of words right in our test": "ہمارے ٹیسٹ میں {0}% الفاظ درست",
   "{0}: starting…": "{0}: شروع ہو رہی ہے…",
   "{0}: {1} of {2}": "{0}: {2} میں سے {1}",
-  "✓ checked": "✓ جانچ ہو گئی"
+  "✓ checked": "✓ جانچ ہو گئی",
+  "Start with Windows": "Windows کے ساتھ شروع کریں",
+  "Quiet Type waits by the clock when you sign in, ready for your key.": "سائن ان کرتے ہی Quiet Type گھڑی کے پاس آپ کی کلید کے لیے تیار رہتا ہے۔",
+  "Minimise": "چھوٹا کریں",
+  "Maximise": "بڑا کریں",
+  "Close": "بند کریں"
 }

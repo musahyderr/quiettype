@@ -38,8 +38,12 @@ and Task Manager read.
 
 - Installs **for that user only**, in `%LOCALAPPDATA%\Programs\Quiet Type`. No administrator
   password needed.
-- Adds a Start-menu shortcut; a desktop icon and "start when I sign in" are optional ticks,
-  off unless chosen.
+- **No pages to click through:** double-click, a progress bar, and Quiet Type opens on its
+  welcome. It adds a Start-menu shortcut and a desktop icon. (Version 1.0.0 had pages with
+  ticks for these; every extra click is a place people give up.)
+- **No black terminal window.** The program is built as a windowed program
+  (`windows_subsystem = "windows"` in `src/main.rs`). Started from a terminal, it borrows that
+  terminal for its messages (`console::attach`).
 - On uninstall, closes Quiet Type, removes it, and **asks** before deleting settings, voices and
   history (default: keep them).
 

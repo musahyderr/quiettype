@@ -9,6 +9,7 @@
 use serde::Deserialize;
 use tao::dpi::LogicalSize;
 use tao::event_loop::EventLoopWindowTarget;
+use tao::platform::windows::WindowBuilderExtWindows;
 use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use wry::{WebContext, WebView, WebViewBuilder};
 
@@ -83,6 +84,15 @@ pub enum Request {
     PickKey,
     /// Go back to Right Ctrl as the talk key.
     DefaultKey,
+    /// Start Quiet Type, by the clock, when you sign in to Windows.
+    StartWithWindows { on: bool },
+    /// The window's own title bar (Windows' white one is turned off): move the window
+    /// while the mouse is held on the bar.
+    WindowDrag,
+    /// The bar's buttons: minimise, maximise or restore, and close.
+    WindowMinimize,
+    WindowMaximize,
+    WindowClose,
 }
 
 impl Request {
@@ -114,6 +124,10 @@ impl AppWindow {
             .with_min_inner_size(LogicalSize::new(720.0, 520.0))
             .with_window_icon(Some(icon()))
             .with_visible(false) // shown once the page is in, so it never flashes white
+            // No white Windows title bar: the page draws its own (see `.qt-titlebar` in app.html).
+            // The window keeps its shadow, and its edges still resize it.
+            .with_decorations(false)
+            .with_undecorated_shadow(true)
             .build(target)?;
         let view = WebViewBuilder::new_with_web_context(context)
             .with_html(page())
@@ -146,6 +160,20 @@ impl AppWindow {
             self.window.set_visible(true);
             self.window.set_focus();
         }
+    }
+
+    /// Moves the window with the mouse, while its button is held on the page's title bar.
+    pub fn drag(&self) {
+        let _ = self.window.drag_window();
+    }
+
+    pub fn minimize(&self) {
+        self.window.set_minimized(true);
+    }
+
+    /// Maximises, or restores a maximised window.
+    pub fn toggle_maximize(&self) {
+        self.window.set_maximized(!self.window.is_maximized());
     }
 
     /// Whether the window is on screen (hidden ones aren't sent the live microphone level).
@@ -260,6 +288,11 @@ mod tests {
         assert_eq!(Request::read(r#"{"do":"pick_key"}"#), Some(Request::PickKey));
         assert_eq!(Request::read(r#"{"do":"default_key"}"#), Some(Request::DefaultKey));
         assert_eq!(Request::read(r#"{"do":"pill_words","on":false}"#), Some(Request::PillWords { on: false }));
+        assert_eq!(Request::read(r#"{"do":"start_with_windows","on":true}"#), Some(Request::StartWithWindows { on: true }));
+        assert_eq!(Request::read(r#"{"do":"window_drag"}"#), Some(Request::WindowDrag));
+        assert_eq!(Request::read(r#"{"do":"window_minimize"}"#), Some(Request::WindowMinimize));
+        assert_eq!(Request::read(r#"{"do":"window_maximize"}"#), Some(Request::WindowMaximize));
+        assert_eq!(Request::read(r#"{"do":"window_close"}"#), Some(Request::WindowClose));
         assert_eq!(Request::read(r#"{"do":"format_disk"}"#), None);
         assert_eq!(Request::read("not json"), None);
     }
