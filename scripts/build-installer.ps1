@@ -59,7 +59,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
 # 5. Its fingerprint, for the download page.
 $setup = Get-Item "$out\QuietType-$version-x64-setup.exe"
 $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
-"$hash  $($setup.Name)" | Set-Content -Encoding ascii "$($setup.FullName).sha256"
-"$hash  $($setup.Name)" | Set-Content -Encoding ascii "$out\SHA256SUMS.txt"   # published with the release
+# Unix line endings, so `sha256sum -c` reads them too. SHA256SUMS.txt is published with the release.
+$line = "$hash  $($setup.Name)`n"
+[IO.File]::WriteAllText("$($setup.FullName).sha256", $line)
+[IO.File]::WriteAllText((Join-Path (Resolve-Path $out) 'SHA256SUMS.txt'), $line)
 "Built $($setup.Name) ($([math]::Round($setup.Length / 1MB, 1)) MB)"
 "SHA-256 $hash"
