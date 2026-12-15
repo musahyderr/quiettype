@@ -158,7 +158,9 @@ impl Control {
                                         glimpsed_upto = end;
                                     }
                                 }
-                                self.send(rec.copy_range(glimpsed_upto, len), JobKind::Preview, session);
+                                if !crate::pipeline::guessing() {
+                                    self.send(rec.copy_range(glimpsed_upto, len), JobKind::Preview, session);
+                                }
                             }
                         }
                         continue;

@@ -295,21 +295,14 @@
   const S = { mode: "hidden", voice: 0, calm: false, live: false, leaving: false, lastPreview: [] };
   let hideTimer = 0;
 
-  // ---- While it finishes: a changing word ----
-  const BUSY = ["Transcribing", "Pondering", "Polishing", "Tidying up", "Almost there"];
+  // ---- While it finishes: one word, picked at random each time, held until Done ----
+  const BUSY = ["Transcribing", "Pondering", "Slithering"];
   const label = $(".label");
-  let busyTimer = 0, busyAt = 0;
+  let busyTimer = 0;
   function startBusy() {
     stopBusy();
-    busyAt = 0;
-    label.innerHTML = `<span>${BUSY[0]}…</span>`;
-    busyTimer = setInterval(() => {
-      busyAt = (busyAt + 1) % BUSY.length;
-      // The old word drifts up and out while the new one rises in, in the same spot.
-      [...label.children].forEach((old) => { old.classList.add("going"); setTimeout(() => old.remove(), 340); });
-      const s = document.createElement("span"); s.textContent = BUSY[busyAt] + "…";
-      label.appendChild(s);
-    }, 1800);
+    const word = BUSY[Math.floor(Math.random() * BUSY.length)];
+    label.innerHTML = `<span>${word}…</span>`;
   }
   function stopBusy() { clearInterval(busyTimer); busyTimer = 0; }
 
@@ -486,8 +479,8 @@
         S.calm = false; S.live = false;
         setMode("closing");
         // 3. ...and once it has folded, the drop lifts and vanishes with a glint.
-        hideTimer = setTimeout(leave, 420);
-      }, 380);
+        hideTimer = setTimeout(leave, 380);
+      }, 320);
     },
     problem(t) { finish(t, true); },
     cancel() { if (S.mode !== "hidden" && S.mode !== "out") { S.calm = false; S.live = false; leave(); } },

@@ -6,6 +6,7 @@
 //! dictation's piece texts and joins them with the last bit into the text that is typed.
 
 use std::sync::mpsc::Receiver;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -63,6 +64,15 @@ pub enum Outcome {
 
 /// Starts the worker thread. It handles jobs strictly in the order they arrive and calls
 /// `sink` with each outcome. It stops when every sender of `rx` has been dropped.
+/// True while the worker is making a guess for the pill. The control thread waits for it to
+/// finish before asking for the next one, so the model isn't kept busy back to back while you
+/// speak, and is more often free the moment you let go (your text waited behind a guess).
+static GUESSING: AtomicBool = AtomicBool::new(false);
+
+pub fn guessing() -> bool {
+    GUESSING.load(Ordering::Relaxed)
+}
+
 /// `swaps`: a newly loaded engine (you chose another voice in the window). It is used from
 /// the next job on, and the old one is dropped, giving its memory back.
 pub fn run_worker(
@@ -83,7 +93,11 @@ pub fn run_worker(
                 let mut waiting = vec![first];
                 waiting.extend(rx.try_iter());
                 for job in worth_doing(waiting) {
-                    sink(dictation.handle(&mut *engine, &job));
+                    let guess = matches!(job.kind, JobKind::Preview | JobKind::Glimpse);
+                    GUESSING.store(guess, Ordering::Relaxed);
+                    let outcome = dictation.handle(&mut *engine, &job);
+                    GUESSING.store(false, Ordering::Relaxed);
+                    sink(outcome);
                 }
             }
         })

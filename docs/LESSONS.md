@@ -159,3 +159,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Fix:** the pill no longer shows live words (`control::LIVE_WORDS = false`): it listens, says "Transcribing", then "Done", and leaves in 1.25 s instead of 2 s. Pieces are still cut at pauses for long dictations. I also tried reading anything up to 15 s in one go: it did not change the 9 s test and made the 80 s one worse (4.7% against 3.3%), so it was dropped.
 - **Then:** the words in the pill were missed (they show what mello heard while you speak), so they came back as a Settings switch, "Show your words" (on by default). A word now appears only when two guesses in a row agree on it. On the replay the pill went drop, drop, "No,", "Hello,", then the sentence, instead of "This", "No, hell no, hello.", "No, when I'm just playing it as".
 - **Rule:** show the user only words the model is settled on; a single guess is not one. Measure a "context helps" idea before keeping it; one example is not proof.
+
+## Text waited behind the pill's guess (2026-12-15)
+- **What happened:** with words in the pill, letting go took about 2 s before the text was typed; with them off, 0.76 s.
+- **Root cause:** a guess was asked for every 0.6 s, and each took up to 1.1 s, so the model was always busy. When you let go, your text waited for the running guess to finish.
+- **Fix:** a new guess is asked for only once the last one has finished (`pipeline::guessing`). Tried and dropped: cutting the pill's text into short stretches between words so each guess is quick. Guesses fell to a few ms, but one bad cut fixed "No, hello well" in the pill for good.
+- **Rule:** anything that runs on the same model as the final text must leave the model free when the user lets go. Count how busy it keeps the model, not just how long one run takes.
