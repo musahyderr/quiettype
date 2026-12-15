@@ -55,6 +55,8 @@ pub enum AppEvent {
     Window(window::Request),
     /// A dictation was saved to your history (the app window shows it).
     Saved,
+    /// How loud the last dictation was: its loudest moment (raw) and the verdict on it.
+    Heard { peak: f32, verdict: crate::audio::capture::MicVerdict },
     /// How a voice you chose is coming along: "download" (with bytes), "check" (fingerprint
     /// and a timing run), "ready", or "error" (with what went wrong).
     Voice { stage: &'static str, done: u64, total: u64, detail: String },

@@ -169,6 +169,50 @@ impl Recorder {
     }
 }
 
+/// How a dictation's loudness looks, from its loudest moment (raw, before mello's boost).
+/// The lines come from tests on an 80 s recording made quieter step by step: mello types
+/// as well at 0.005 as at full level, but a quiet microphone leaves less room for distance
+/// and room noise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicVerdict {
+    /// Under 0.01: works close up, but little to spare.
+    VeryQuiet,
+    /// 0.01 to 0.1: fine close up; turn it up to speak from further away.
+    Quiet,
+    Good,
+    /// At the top of the scale: the sound is cut off (clipped) and distorted.
+    TooLoud,
+}
+
+impl MicVerdict {
+    pub fn of(peak: f32) -> MicVerdict {
+        if peak < 0.01 {
+            MicVerdict::VeryQuiet
+        } else if peak < 0.1 {
+            MicVerdict::Quiet
+        } else if peak < 0.98 {
+            MicVerdict::Good
+        } else {
+            MicVerdict::TooLoud
+        }
+    }
+
+    /// The name the app window uses.
+    pub fn name(self) -> &'static str {
+        match self {
+            MicVerdict::VeryQuiet => "very_quiet",
+            MicVerdict::Quiet => "quiet",
+            MicVerdict::Good => "good",
+            MicVerdict::TooLoud => "too_loud",
+        }
+    }
+}
+
+/// The loudest moment of some samples (0 to 1).
+pub fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0f32, |m, s| m.max(s.abs()))
+}
+
 /// Loudness of some samples on a 0–1 scale. Speech is quiet in raw numbers (often 0.01–0.1),
 /// so the root-mean-square is scaled up and capped.
 pub fn loudness(samples: &[f32]) -> f32 {
@@ -269,6 +313,17 @@ where
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    #[test]
+    fn microphone_verdicts() {
+        use super::MicVerdict::*;
+        use super::{MicVerdict, peak};
+        assert_eq!(MicVerdict::of(0.004), VeryQuiet);
+        assert_eq!(MicVerdict::of(0.019), Quiet, "the owner's laptop, Windows level low");
+        assert_eq!(MicVerdict::of(0.4), Good);
+        assert_eq!(MicVerdict::of(1.0), TooLoud);
+        assert_eq!(peak(&[0.1, -0.3, 0.2]), 0.3);
+    }
 
     #[test]
     fn loudness_is_zero_to_one() {

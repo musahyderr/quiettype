@@ -270,6 +270,8 @@ impl Control {
                     (self.notify)(AppEvent::Status(Status::Working));
                     self.finishing.store(true, Ordering::Relaxed);
                     let spoken_secs = recording.seconds();
+                    let loudest = crate::audio::capture::peak(&recording.samples);
+                    (self.notify)(AppEvent::Heard { peak: loudest, verdict: crate::audio::capture::MicVerdict::of(loudest) });
                     report_lost_sound(spoken_secs, started_at.elapsed().as_secs_f32(), crate::audio::capture::glitches() - glitches_at_start);
                     keep_for_checking(&recording);
                     let ch = recording.channels.max(1) as usize;

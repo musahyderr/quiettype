@@ -319,6 +319,13 @@ body.welcoming .app { visibility: hidden; }
 .w-try { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .w-key { font-size: 15px; padding: 9px 16px; transition: transform .12s, box-shadow .12s, background .12s; }
 .w-key.down { transform: translateY(2px); background: var(--accent); color: #fff; box-shadow: none; }
+/* The microphone test: a live level while you speak. */
+.w-mic { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--ink-3); }
+.w-meter { position: relative; width: 220px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.w-meter i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: linear-gradient(90deg, #9fd4ff, #ff9ec7); transition: width 60ms linear; }
+.w-heard { margin: 14px 0 0; font-size: 14px; line-height: 1.5; max-width: 460px; }
+.w-heard.good { color: var(--ink-2, inherit); }
+.w-heard .link { font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .w-pad { width: 100%; box-sizing: border-box; min-height: 110px; padding: 16px 18px; border-radius: 14px; text-align: left; font-size: 17px; line-height: 1.5;
   border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent); outline: none; }
 .w-pad:focus { border-color: var(--accent); }
@@ -391,9 +398,11 @@ body.welcoming .app { visibility: hidden; }
       <p class="w-p">Click in the box, hold <kbd>Right Ctrl</kbd>, say something, and let go.</p>
       <div class="w-try">
         <div class="w-keys"><kbd class="w-key" id="wkey">Right Ctrl</kbd></div>
+        <div class="w-mic" aria-label="Microphone level"><span>Microphone</span><div class="w-meter" id="wmeter"><i></i></div></div>
         <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box"></div>
         <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
       </div>
+      <p class="w-heard" id="wheard" aria-live="polite" hidden><span id="wheardtext"></span> <button class="link" id="wsound" hidden>Open sound settings</button></p>
       <p class="w-fine">Prefer not to hold it? Tap Right Ctrl once, talk, and tap again. Esc cancels.</p>
       <div class="w-actions"><button class="w-back" id="wdemo">Show me</button><button class="w-go" data-next>It works</button></div>
     </section>
@@ -1652,12 +1661,36 @@ function welcomeVoice(p) {
     W.failed = true; $("wdlgo").textContent = "Try again"; $("wdlgo").disabled = false;
   }
 }
+// The microphone test in "Try it": the bar follows your voice ({mic} while you speak), and
+// after you let go mello says how the level was ({heard}).
+const MIC_SAYS = {
+  very_quiet: "Your microphone is very quiet. mello turns it up, but for clearer words move closer or raise its level in Windows.",
+  quiet: "Your microphone is a little quiet. That's fine up close; to speak from further away, turn it up in Windows.",
+  good: "Your microphone sounds good.",
+  too_loud: "Your microphone is too loud, so your voice gets distorted. Turn it down a little in Windows.",
+};
+let micShown = 0;
+function showMic(level) {
+  micShown = Math.max(level, micShown * 0.85);
+  $("wmeter").firstChild.style.width = Math.round(Math.min(1, micShown) * 100) + "%";
+}
+function showHeard(h) {
+  if (!MIC_SAYS[h.verdict]) return;
+  micShown = 0; $("wmeter").firstChild.style.width = "0";
+  $("wheard").hidden = false; $("wheard").className = "w-heard " + h.verdict;
+  $("wheardtext").textContent = MIC_SAYS[h.verdict];
+  $("wsound").hidden = h.verdict === "good";
+}
+$("wsound").onclick = () => ask({ do: "open_sound_settings" });
 function demoTry() {
   // Shows what happens: the key goes down, the pill listens, the words appear.
   const key = $("wkey"), pill = $("wpill"), pad = $("wpad"), words = "Hi! This is my first note with mello, typed just by talking.";
   pad.textContent = ""; key.classList.add("down"); pill.classList.add("on");
+  const wobble = setInterval(() => showMic(0.25 + Math.random() * 0.45), 50);
   setTimeout(() => {
+    clearInterval(wobble); showMic(0);
     key.classList.remove("down"); pill.classList.remove("on");
+    if (W.preview) showHeard({ verdict: "quiet" });
     let i = 0; const type = () => { pad.textContent = words.slice(0, ++i); if (i < words.length) setTimeout(type, 18); };
     setTimeout(type, 350);
   }, 2200);
@@ -1735,6 +1768,8 @@ window.app = {
     if (msg.catalog) { S.catalog = msg.catalog; $("vlang").value = S.lang || "en"; showVoicePicker(); }
     if (msg.welcome && msg.catalog && !W.started) { W.started = true; startWelcome(welcomeData(msg), false); }
     if (msg.voice) onVoice(msg.voice);
+    if (msg.mic != null) showMic(msg.mic);
+    if (msg.heard) showHeard(msg.heard);
     if (msg.credits) showCredits(msg.credits);
     if ("donate" in msg) showDonate(msg.donate);
     S.first = false;

@@ -231,6 +231,15 @@ fn main() -> anyhow::Result<()> {
                 if let Some(p) = &pill {
                     p.show_level(level);
                 }
+                // The welcome's microphone test shows it too.
+                if let Some(w) = app_window.as_ref().filter(|w| w.is_visible()) {
+                    w.send(&json!({ "mic": level }));
+                }
+            }
+            Event::UserEvent(AppEvent::Heard { peak, verdict }) => {
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "heard": { "peak": peak, "verdict": verdict.name() } }));
+                }
             }
             Event::UserEvent(AppEvent::Partial(text)) => {
                 if let Some(p) = &pill {
@@ -356,6 +365,9 @@ fn main() -> anyhow::Result<()> {
             Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => println!("Welcome finished."),
             Event::UserEvent(AppEvent::Window(Request::OpenFolder)) => {
                 let _ = std::process::Command::new("explorer.exe").arg(paths::data_dir()).spawn();
+            }
+            Event::UserEvent(AppEvent::Window(Request::OpenSoundSettings)) => {
+                let _ = std::process::Command::new("explorer.exe").arg("ms-settings:sound").spawn();
             }
             Event::UserEvent(AppEvent::Window(Request::OpenLink { url })) => {
                 if mello::app::window::safe_link(&url) {

@@ -51,6 +51,8 @@ pub enum Request {
     UseVoice { language: String, model: String },
     /// The welcome is finished.
     WelcomeDone,
+    /// Open Windows' sound settings (to turn the microphone up or down).
+    OpenSoundSettings,
 }
 
 impl Request {
@@ -114,6 +116,11 @@ impl AppWindow {
             self.window.set_visible(true);
             self.window.set_focus();
         }
+    }
+
+    /// Whether the window is on screen (hidden ones aren't sent the live microphone level).
+    pub fn is_visible(&self) -> bool {
+        self.window.is_visible()
     }
 
     /// Sends a JSON object to the page.
@@ -202,6 +209,7 @@ mod tests {
             Some(Request::UseVoice { language: "zh".into(), model: "sense-voice-small".into() })
         );
         assert_eq!(Request::read(r#"{"do":"welcome_done"}"#), Some(Request::WelcomeDone));
+        assert_eq!(Request::read(r#"{"do":"open_sound_settings"}"#), Some(Request::OpenSoundSettings));
         assert_eq!(Request::read(r#"{"do":"pill_words","on":false}"#), Some(Request::PillWords { on: false }));
         assert_eq!(Request::read(r#"{"do":"format_disk"}"#), None);
         assert_eq!(Request::read("not json"), None);
