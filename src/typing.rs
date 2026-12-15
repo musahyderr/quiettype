@@ -20,7 +20,18 @@ const SOUND_WORDS: &[&str] = &[
 const FILLERS: &[&str] = &["uh", "uhh", "uhm", "uhmm", "erm", "ehm", "hmm", "hm", "mhm", "mm"];
 /// Sounds that are real words somewhere: "um" is "a" in Portuguese and "around" in German,
 /// "er" is "he" in German. Dropped only in the languages listed with them.
-const FILLERS_IN: &[(&str, &[&str])] = &[("um", &["en"]), ("umm", &["en"]), ("er", &["en"])];
+/// "eh" is a word in Italian and Catalan ("isn't it?"), "euh", "äh" and "ähm" only hesitations.
+const FILLERS_IN: &[(&str, &[&str])] = &[
+    ("um", &["en"]),
+    ("umm", &["en"]),
+    ("er", &["en"]),
+    ("eh", &["es"]),
+    ("ehh", &["es"]),
+    ("emm", &["es"]),
+    ("euh", &["fr"]),
+    ("äh", &["de"]),
+    ("ähm", &["de"]),
+];
 
 /// The language you dictate in (the chosen voice's), for the sounds that depend on it.
 static LANGUAGE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -212,6 +223,15 @@ mod filler_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn spanish_french_and_german_hesitations_go_in_their_own_language() {
+        assert_eq!(drop_fillers_in("Eh, quiero un café, emm, con leche.", "es"), "Quiero un café, con leche.");
+        assert_eq!(drop_fillers_in("Je voudrais, euh, un café.", "fr"), "Je voudrais, un café.");
+        assert_eq!(drop_fillers_in("Ich hätte gern, äh, einen Kaffee. Ähm danke.", "de"), "Ich hätte gern, einen Kaffee. Danke.");
+        // "eh" is a word in Italian: kept there.
+        assert_eq!(drop_fillers_in("Bello, eh?", "it"), "Bello, eh?");
+    }
+
     #[test]
     fn clean_text_keeps_other_scripts() {
         for text in ["नमस्ते दुनिया", "مرحبا بالعالم", "你好，世界。", "یہ اردو ہے۔"] {
