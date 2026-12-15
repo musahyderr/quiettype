@@ -15,6 +15,51 @@ const SOUND_WORDS: &[&str] = &[
     "coughs", "coughing", "sighs", "blank_audio", "background noise",
 ];
 
+/// English hesitation sounds, dropped from English text ("uh", "um"...). Only for English:
+/// "um" is a real word in Portuguese ("a").
+const FILLERS: &[&str] = &["uh", "uhh", "um", "umm", "uhm", "erm", "er"];
+
+/// Removes hesitation sounds from English text: "Yes, uh, I'm here. Um so" → "Yes, I'm here. So".
+/// A sentence's end mark stays with the word before; a capital moves to the word after.
+pub fn drop_fillers(text: &str) -> String {
+    let mut kept: Vec<String> = Vec::new();
+    let mut capital_next = false;
+    for word in text.split_whitespace() {
+        let core = word.trim_end_matches([',', '.', '!', '?', ';', ':']);
+        let marks = &word[core.len()..];
+        if FILLERS.contains(&core.to_lowercase().as_str()) {
+            let starts_sentence = kept.last().is_none_or(|w| w.ends_with(['.', '!', '?']));
+            if starts_sentence && core.starts_with(char::is_uppercase) {
+                capital_next = true;
+            }
+            // "it uh." becomes "it."
+            if let (Some(last), Some(end)) = (kept.last_mut(), marks.chars().find(|c| matches!(c, '.' | '!' | '?'))) {
+                if !last.ends_with(['.', '!', '?']) {
+                    last.truncate(last.trim_end_matches([',', ';', ':']).len());
+                    last.push(end);
+                    capital_next = true;
+                }
+            }
+            continue;
+        }
+        let mut w = word.to_string();
+        if capital_next {
+            if let Some(first) = w.chars().next() {
+                w = first.to_uppercase().chain(w.chars().skip(1)).collect();
+            }
+            capital_next = false;
+        }
+        kept.push(w);
+    }
+    // A comma left hanging at the very end ("Yes, uh") goes.
+    if let Some(last) = kept.last_mut() {
+        if last.ends_with(',') {
+            last.pop();
+        }
+    }
+    kept.join(" ")
+}
+
 /// Tidies the model's text: removes non-speech tags and squashes spaces.
 /// Never changes the words or punctuation you actually said.
 ///
@@ -101,6 +146,27 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
         None => clipboard.clear()?,
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod filler_tests {
+    use super::drop_fillers;
+
+    #[test]
+    fn hesitations_go() {
+        assert_eq!(drop_fillers("Yes, uh I updated it"), "Yes, I updated it");
+        assert_eq!(drop_fillers("Um, so it works."), "So it works.");
+        assert_eq!(drop_fillers("It's fine. Um the rest uh is good"), "It's fine. The rest is good");
+        assert_eq!(drop_fillers("I think uh."), "I think.");
+        assert_eq!(drop_fillers("Uh"), "");
+        assert_eq!(drop_fillers("Yes, uh"), "Yes");
+    }
+
+    #[test]
+    fn real_words_stay() {
+        assert_eq!(drop_fillers("Umbrella under the hummus."), "Umbrella under the hummus.");
+        assert_eq!(drop_fillers("Meet me at 5, okay?"), "Meet me at 5, okay?");
+    }
 }
 
 #[cfg(test)]

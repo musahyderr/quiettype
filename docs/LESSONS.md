@@ -146,3 +146,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** it writes Simplified characters; the test sentences (and Hong Kong) use Traditional. The words were right, the script was not.
 - **Fix:** Cantonese output goes through OpenCC's Simplified → Traditional tables (`stt::traditional`): 3.4%.
 - **Rule:** before accepting a failing score, read a few said/heard pairs. Fix a systematic difference only when users would want the fix too (Hong Kong users do write Traditional); never loosen the scorer to make a number pass.
+
+## More cuts, worse typed text (2026-12-15)
+- **What happened:** after pieces were also cut between words (to keep the pill's preview short), a dictation came out garbled.
+- **Root cause:** each cut leaves the model less context around the words next to it. On 80 s of unbroken speech, typed text cut only at pauses had 3.3% words wrong; also cut between words, 4.7–5.2%.
+- **Fix:** two kinds of cut. Pieces (typed) only at real pauses; glimpses (pill only) between words. A glimpse never reaches the typed text.
+- **Rule:** a speed-up for the preview must never change the audio the final text is made from. Score the typed text against what was said (`preview_check … said.txt`) before and after.

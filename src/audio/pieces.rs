@@ -58,10 +58,12 @@ pub fn find_cut(mono: &[f32], rate: u32) -> Option<usize> {
     None
 }
 
-/// Like `find_cut`, but never lets more than about `keep_secs` (plus a second) wait without
-/// a cut: with no pause, it cuts at the quietest slice (usually the gap between two words)
-/// in the stretch that would leave at most `keep_secs` behind. The pill's preview covers
-/// everything not yet in a piece, so this keeps the preview short and quick.
+/// Like `find_cut`, but with no pause it still cuts once more than about `keep_secs` (plus
+/// a second) is waiting, at a gap between two words: the quietest 100 ms in the stretch that
+/// leaves at most `keep_secs` behind. That gap must be clearly quieter than speech (under a
+/// third of the usual level); a single quiet 20 ms slice can be inside a word ("sp-eed"), and
+/// cutting there makes both halves misheard. With no such gap it doesn't cut. The pill's
+/// preview covers everything not yet in a piece, so this keeps the preview short and quick.
 pub fn find_cut_within(mono: &[f32], rate: u32, keep_secs: f32) -> Option<usize> {
     if let Some(cut) = find_cut(mono, rate) {
         return Some(cut);
@@ -71,12 +73,23 @@ pub fn find_cut_within(mono: &[f32], rate: u32, keep_secs: f32) -> Option<usize>
     }
     let frame = ((rate as f32 * FRAME_SECS) as usize).max(1);
     let levels: Vec<f32> = mono.chunks(frame).map(rms).collect();
+    const GAP_FRAMES: usize = 5; // 100 ms
     let per_sec = (1.0 / FRAME_SECS) as usize;
     let min_piece = (MIN_PIECE_SECS / FRAME_SECS) as usize;
     let from = levels.len().saturating_sub(((keep_secs + 1.0) / FRAME_SECS) as usize).max(min_piece);
-    let to = levels.len().saturating_sub(per_sec).max(from + 1).min(levels.len());
-    let quietest = (from..to).min_by(|&a, &b| levels[a].total_cmp(&levels[b]))?;
-    Some((quietest * frame + frame / 2).min(mono.len()))
+    let to = levels.len().saturating_sub(per_sec + GAP_FRAMES);
+    if to <= from {
+        return None;
+    }
+    let mut sorted = levels.clone();
+    sorted.sort_by(f32::total_cmp);
+    let usual = sorted[sorted.len() / 2];
+    let gap_level = |i: usize| levels[i..i + GAP_FRAMES].iter().sum::<f32>() / GAP_FRAMES as f32;
+    let quietest = (from..to).min_by(|&a, &b| gap_level(a).total_cmp(&gap_level(b)))?;
+    if gap_level(quietest) >= usual / 3.0 {
+        return None;
+    }
+    Some(((quietest + GAP_FRAMES / 2) * frame + frame / 2).min(mono.len()))
 }
 
 fn rms(chunk: &[f32]) -> f32 {
@@ -93,17 +106,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn with_no_pause_a_cut_comes_before_too_much_is_waiting() {
-        // 8 s of unbroken speech: find_cut waits (no pause, under 20 s), find_cut_within
-        // cuts so at most about 4 s (+1) is left behind, and never in the first 3 s.
-        let mono = speech(&[(8.0, true)]);
+    fn with_no_pause_a_cut_comes_at_a_gap_between_words() {
+        // 8 s of words with 0.15 s gaps (too short to be a pause): find_cut waits,
+        // find_cut_within cuts inside a gap, leaving at most about 4 s (+1), never in the first 3 s.
+        let words: Vec<(f32, bool)> = (0..20).flat_map(|_| [(0.25, true), (0.15, false)]).collect();
+        let mono = speech(&words);
         assert_eq!(find_cut(&mono, RATE), None);
         let cut = find_cut_within(&mono, RATE, 4.0).expect("a cut");
         let left = (mono.len() - cut) as f32 / RATE as f32;
         assert!((1.0..=5.1).contains(&left), "left {left} s");
-        assert!(cut as f32 / RATE as f32 >= MIN_PIECE_SECS);
+        assert!(secs(cut) >= MIN_PIECE_SECS);
+        let into_word = secs(cut) % 0.4;
+        assert!(into_word > 0.25, "cut at {} s is inside a word", secs(cut));
         // Short speech is left alone.
         assert_eq!(find_cut_within(&speech(&[(5.0, true)]), RATE, 4.0), None);
+    }
+
+    #[test]
+    fn with_no_gap_at_all_it_does_not_cut() {
+        assert_eq!(find_cut_within(&speech(&[(8.0, true)]), RATE, 4.0), None);
     }
 
     #[test]

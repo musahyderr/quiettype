@@ -91,6 +91,8 @@ impl Control {
         // The dictation's number, and how much of it has gone off in finished pieces.
         let mut session = 0u64;
         let mut done_upto = 0usize;
+        // Where the pill's glimpses reach (never before `done_upto`).
+        let mut glimpsed_upto = 0usize;
         loop {
             // While recording, wake every 50 ms to send your voice level to the pill.
             let event = if recording_now {
@@ -116,16 +118,30 @@ impl Control {
                                 last_preview = Instant::now();
                                 let per_sec = rec.sample_rate() as usize * rec.channels() as usize;
                                 let len = rec.len();
-                                if len - done_upto >= (PIECE_AFTER_SECS * per_sec as f32) as usize {
+                                let after = (PIECE_AFTER_SECS * per_sec as f32) as usize;
+                                // A piece (typed): only at a real pause.
+                                if len - done_upto >= after {
                                     let waiting = rec.copy_range(done_upto, len);
                                     let mono = to_mono(&waiting.samples, waiting.channels);
-                                    if let Some(cut) = pieces::find_cut_within(&mono, waiting.sample_rate, PREVIEW_MAX_SECS) {
+                                    if let Some(cut) = pieces::find_cut(&mono, waiting.sample_rate) {
                                         let end = done_upto + cut * waiting.channels as usize;
                                         self.send(rec.copy_range(done_upto, end), JobKind::Piece, session);
                                         done_upto = end;
+                                        glimpsed_upto = end;
                                     }
                                 }
-                                self.send(rec.copy_range(done_upto, len), JobKind::Preview, session);
+                                // A glimpse (pill only): between words, so the preview stays short.
+                                glimpsed_upto = glimpsed_upto.max(done_upto);
+                                if len - glimpsed_upto >= after {
+                                    let waiting = rec.copy_range(glimpsed_upto, len);
+                                    let mono = to_mono(&waiting.samples, waiting.channels);
+                                    if let Some(cut) = pieces::find_cut_within(&mono, waiting.sample_rate, PREVIEW_MAX_SECS) {
+                                        let end = glimpsed_upto + cut * waiting.channels as usize;
+                                        self.send(rec.copy_range(glimpsed_upto, end), JobKind::Glimpse, session);
+                                        glimpsed_upto = end;
+                                    }
+                                }
+                                self.send(rec.copy_range(glimpsed_upto, len), JobKind::Preview, session);
                             }
                         }
                         continue;
@@ -183,6 +199,7 @@ impl Control {
                         } else {
                             0
                         };
+                        glimpsed_upto = done_upto;
                         last_preview = Instant::now();
                         (self.notify)(AppEvent::Status(Status::Listening));
                         println!("Listening...");
@@ -228,6 +245,7 @@ impl Control {
                     (self.notify)(AppEvent::Status(Status::Working));
                     self.finishing.store(true, Ordering::Relaxed);
                     let spoken_secs = recording.seconds();
+                    keep_for_checking(&recording);
                     let ch = recording.channels.max(1) as usize;
                     let start = (done_upto / ch * ch).min(recording.samples.len());
                     let job = Job {
@@ -251,6 +269,33 @@ impl Control {
                 }
             }
         }
+    }
+}
+
+
+/// Developer switch, off unless the MELLO_KEEP_LAST environment variable is set: saves your
+/// last dictation as debug\last.wav (overwritten each time, never sent anywhere), so a bad
+/// result can be replayed with examples/preview_check. mello otherwise keeps no recordings.
+fn keep_for_checking(rec: &crate::audio::capture::Recording) {
+    if std::env::var_os("MELLO_KEEP_LAST").is_none() {
+        return;
+    }
+    let dir = crate::paths::data_dir().join("debug");
+    let spec = hound::WavSpec {
+        channels: rec.channels,
+        sample_rate: rec.sample_rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let saved = std::fs::create_dir_all(&dir).map_err(anyhow::Error::from).and_then(|_| {
+        let mut w = hound::WavWriter::create(dir.join("last.wav"), spec)?;
+        rec.samples.iter().try_for_each(|&s| w.write_sample(s))?;
+        w.finalize()?;
+        Ok(())
+    });
+    match saved {
+        Ok(()) => println!("  kept for checking: {}", dir.join("last.wav").display()),
+        Err(e) => println!("  couldn't keep the recording: {e:#}"),
     }
 }
 

@@ -39,6 +39,11 @@ pub enum JobKind {
     Preview,
     /// A finished piece of a long dictation, cut at a pause while you speak.
     Piece,
+    /// A stretch cut between two words while you speak with no pause, only so the pill's
+    /// preview stays short and quick. Shown in the pill, never typed: the typed text is cut
+    /// only at real pauses, because every extra cut leaves the model less context
+    /// (80 s of speech: 3.3% words wrong cut at pauses, 4.7–5.2% also cut between words).
+    Glimpse,
     /// The rest, after you let go: joined with the pieces and typed.
     Final,
 }
@@ -80,15 +85,22 @@ pub fn run_worker(
 }
 
 /// Drops previews that are out of date: only the newest preview is kept, and none at all
-/// once a piece or the end of a dictation is waiting behind it (those matter more).
-/// Pieces and ends are never dropped, and keep their order.
+/// once something else is waiting behind it. A glimpse is dropped once a piece or the end
+/// of a dictation waits behind it (a piece replaces glimpses). Pieces and ends are never
+/// dropped, and keep their order.
 fn worth_doing(jobs: Vec<Job>) -> Vec<Job> {
     let is_preview = |j: &Job| j.kind == JobKind::Preview;
+    let typed = |j: &Job| matches!(j.kind, JobKind::Piece | JobKind::Final);
     let last_other = jobs.iter().rposition(|j| !is_preview(j));
     let last_preview = jobs.iter().rposition(is_preview);
+    let last_typed = jobs.iter().rposition(typed);
     jobs.into_iter()
         .enumerate()
-        .filter(|(i, j)| !is_preview(j) || (Some(*i) == last_preview && last_other.is_none_or(|f| f < *i)))
+        .filter(|(i, j)| match j.kind {
+            JobKind::Preview => Some(*i) == last_preview && last_other.is_none_or(|f| f < *i),
+            JobKind::Glimpse => last_typed.is_none_or(|t| t < *i),
+            _ => true,
+        })
         .map(|(_, j)| j)
         .collect()
 }
@@ -98,6 +110,8 @@ fn worth_doing(jobs: Vec<Job>) -> Vec<Job> {
 struct Dictation {
     session: u64,
     pieces: Vec<String>,
+    /// Text of the glimpses since the last piece: for the pill only.
+    glimpses: Vec<String>,
 }
 
 impl Dictation {
@@ -106,11 +120,17 @@ impl Dictation {
         if job.session != self.session {
             self.session = job.session;
             self.pieces.clear();
+            self.glimpses.clear();
         }
         match job.kind {
             JobKind::Piece => {
                 self.pieces.push(transcribe_quietly(engine, &job.recording));
+                self.glimpses.clear();
                 Outcome::Preview(pieces::join(&self.pieces))
+            }
+            JobKind::Glimpse => {
+                self.glimpses.push(transcribe_quietly(engine, &job.recording));
+                Outcome::Preview(pieces::join(&[self.pieces.clone(), self.glimpses.clone()].concat()))
             }
             JobKind::Preview => {
                 let tail = transcribe_quietly(engine, &job.recording);
@@ -121,11 +141,12 @@ impl Dictation {
                         job.released_at.elapsed().as_millis()
                     );
                 }
-                let mut all = self.pieces.clone();
+                let mut all = [self.pieces.clone(), self.glimpses.clone()].concat();
                 all.push(tail);
                 Outcome::Preview(pieces::join(&all))
             }
             JobKind::Final => {
+                self.glimpses.clear();
                 let done = std::mem::take(&mut self.pieces);
                 finish(engine, job, done)
             }
@@ -133,10 +154,17 @@ impl Dictation {
     }
 }
 
+/// The model's text, tidied: tags removed, and for English-only models ("…-en") the
+/// hesitation sounds ("uh", "um") too.
+fn tidy(model_id: &str, raw: &str) -> String {
+    let text = clean_text(raw);
+    if model_id.ends_with("-en") { crate::typing::drop_fillers(&text) } else { text }
+}
+
 /// A piece or a preview: just its words (or nothing), no messages.
 fn transcribe_quietly(engine: &mut dyn Transcriber, rec: &Recording) -> String {
     match prep::prepare(rec) {
-        Ok(Some(audio)) => engine.transcribe(&audio).map(|raw| clean_text(&raw)).unwrap_or_default(),
+        Ok(Some(audio)) => engine.transcribe(&audio).map(|raw| tidy(engine.model_id(), &raw)).unwrap_or_default(),
         _ => String::new(),
     }
 }
@@ -168,7 +196,7 @@ fn finish(engine: &mut dyn Transcriber, job: &Job, mut done: Vec<String>) -> Out
     if let Some(audio) = audio {
         engine.use_words(&job.words.words);
         match engine.transcribe(&audio) {
-            Ok(raw) => done.push(clean_text(&raw)),
+            Ok(raw) => done.push(tidy(engine.model_id(), &raw)),
             Err(e) => return Outcome::Failed(format!("{e:#}")),
         }
     }
@@ -339,6 +367,28 @@ mod tests {
         assert_eq!(kinds(vec![speech(1.0), preview_job(2.0), speech(1.5)]), vec![(false, 16_000), (false, 24_000)]);
         // A piece waiting behind a preview makes the preview stale too.
         assert_eq!(kinds(vec![preview_job(1.0), piece(4.0)]), vec![(false, 64_000)]);
+    }
+
+    fn glimpse(seconds: f32) -> Job {
+        Job { kind: JobKind::Glimpse, ..speech(seconds) }
+    }
+
+    #[test]
+    fn glimpses_show_in_the_pill_but_are_never_typed() {
+        // A glimpse covers a stretch the final will transcribe again, as part of the last bit.
+        // Handled one by one (as when nothing is waiting), so none is dropped as stale.
+        let mut engine = Fake { calls: 0, fail_on: None };
+        let mut d = Dictation::default();
+        let out: Vec<Outcome> = [piece(4.0), glimpse(4.0), preview_job(2.0), speech(6.0)].iter().map(|j| d.handle(&mut engine, j)).collect();
+        assert_eq!(texts(&out), vec!["preview: clip 1", "preview: clip 1 clip 2", "preview: clip 1 clip 2 clip 3", "clip 1 clip 4"]);
+    }
+
+    #[test]
+    fn a_glimpse_is_dropped_once_a_piece_or_end_waits_behind_it() {
+        let kinds = |jobs: Vec<Job>| worth_doing(jobs).iter().map(|j| j.kind).collect::<Vec<_>>();
+        assert_eq!(kinds(vec![glimpse(4.0), piece(5.0)]), vec![JobKind::Piece]);
+        assert_eq!(kinds(vec![glimpse(4.0), speech(1.0)]), vec![JobKind::Final]);
+        assert_eq!(kinds(vec![glimpse(4.0), preview_job(1.0)]), vec![JobKind::Glimpse, JobKind::Preview]);
     }
 
     #[test]
