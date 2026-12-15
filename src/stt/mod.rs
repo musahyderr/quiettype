@@ -11,6 +11,18 @@ pub mod vulkan;
 pub mod whisper;
 
 /// Anything that can turn 16 kHz mono audio into text.
+/// Stands in until you've chosen a voice in the welcome: says so instead of typing.
+pub struct NoVoice;
+
+impl Transcriber for NoVoice {
+    fn transcribe(&mut self, _audio_16k: &[f32]) -> anyhow::Result<String> {
+        anyhow::bail!("choose a voice in mello's window first")
+    }
+    fn model_id(&self) -> &str {
+        "none"
+    }
+}
+
 pub trait Transcriber: Send {
     /// `audio_16k`: mono samples at 16 000 per second (what `audio::prep::prepare` gives).
     fn transcribe(&mut self, audio_16k: &[f32]) -> anyhow::Result<String>;

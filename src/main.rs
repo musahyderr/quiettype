@@ -5,7 +5,7 @@
 //!   main thread    → starts / stops the microphone, hands finished recordings on
 //!   worker thread  → audio prep → Whisper → clean text → paste at the cursor
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
@@ -51,6 +51,8 @@ fn main() -> anyhow::Result<()> {
     // 3. Language and model: asked on first run (with a download), remembered after that.
     //    `-- --choose-language` asks for both again; `-- --choose-model` only the model.
     //    Your history is always kept.
+    //    With nothing saved yet, the welcome in the window asks instead (and mello starts with
+    //    no voice until you've chosen one).
     let flag = |name: &str| std::env::args().any(|a| a == name);
     if flag("--choose-language") {
         repo::forget_setting(&conn, "language")?;
@@ -58,15 +60,27 @@ fn main() -> anyhow::Result<()> {
     } else if flag("--choose-model") {
         repo::forget_setting(&conn, "model_id")?;
     }
-    let (language, info) = setup::choose(&conn)?;
-    let started = Instant::now();
-    let dir = paths::models_dir().join(info.id);
-    let (engine, device) =
-        setup::load_with_repair(|| setup::load_fastest(info, &dir, &language, &conn), || setup::fetch(info, &conn))?;
-    let on = if device == mello::stt::Device::Gpu { "graphics card" } else { "processor" };
-    // What the app window's Model page shows.
-    let about = About { language: language.clone(), model: info, device: on };
-    println!("{} loaded on the {on} in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
+    let in_console = flag("--choose-language") || flag("--choose-model");
+    let chosen = if in_console { Some(setup::choose(&conn)?) } else { setup::saved(&conn)? };
+    let welcome = chosen.is_none();
+    let (engine, mut about): (Box<dyn mello::stt::Transcriber>, About) = match chosen {
+        Some((language, info)) => {
+            let started = Instant::now();
+            let dir = paths::models_dir().join(info.id);
+            let (engine, device) =
+                setup::load_with_repair(|| setup::load_fastest(info, &dir, &language, &conn), || setup::fetch(info, &conn))?;
+            let on = device_name(device);
+            println!("{} loaded on the {on} in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
+            (engine, About { language, model: Some(info), device: on })
+        }
+        None => {
+            println!("No voice chosen yet: the welcome in mello's window will ask.");
+            (Box::new(mello::stt::NoVoice), About { language: "en".into(), model: None, device: "processor" })
+        }
+    };
+    // The language dictations are saved under; changes when you choose another voice.
+    let language = Arc::new(Mutex::new(about.language.clone()));
+    let laptop = mello::hardware::detect();
 
     // 4. The window event loop. It must be made on the main thread, before anything that
     //    wants to send it events. Other threads talk to it through `notify`.
@@ -81,6 +95,10 @@ fn main() -> anyhow::Result<()> {
     //    It gets its own database connection, since it runs on its own thread.
     let history = db::open(&paths::db_path())?;
     let (job_tx, job_rx) = mpsc::channel::<Job>();
+    // A newly chosen voice, loaded on another thread, goes to the worker this way.
+    let (swap_tx, swap_rx) = mpsc::channel::<Box<dyn mello::stt::Transcriber>>();
+    let switching = Arc::new(AtomicBool::new(false));
+    let worker_language = language.clone();
     let worker_notify = notify.clone();
     let worker_paused = paused.clone();
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -91,7 +109,7 @@ fn main() -> anyhow::Result<()> {
     let settings = db::open(&paths::db_path())?;
     let sounds_on = repo::get_setting(&settings, sound::SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
     sound::set_on(sounds_on);
-    let _worker = pipeline::run_worker(job_rx, engine, move |outcome| {
+    let _worker = pipeline::run_worker(job_rx, swap_rx, engine, move |outcome| {
         if !matches!(outcome, Outcome::Preview(_)) {
             worker_finishing.store(false, Ordering::Relaxed);
         }
@@ -124,7 +142,7 @@ fn main() -> anyhow::Result<()> {
                 }
                 let row = repo::NewTranscript {
                     duration_ms,
-                    language: language.clone(),
+                    language: worker_language.lock().map(|l| l.clone()).unwrap_or_default(),
                     model_id: Some(model_id),
                     text,
                     latency_ms,
@@ -184,8 +202,9 @@ fn main() -> anyhow::Result<()> {
                     Ok(t) => tray = Some(t),
                     Err(e) => println!("Couldn't show the tray icon: {e:#}"),
                 }
-                // `mello --open` opens the app window straight away.
-                if std::env::args().any(|a| a == "--open") {
+                // `mello --open` opens the app window straight away; so does a first start,
+                // where the window's welcome asks for a language and voice.
+                if welcome || std::env::args().any(|a| a == "--open") {
                     notify(AppEvent::Menu(MenuChoice::Open));
                 }
                 let cancel_notify = notify.clone();
@@ -256,7 +275,11 @@ fn main() -> anyhow::Result<()> {
             }
             Event::UserEvent(AppEvent::Window(Request::Ready)) => {
                 if let Some(w) = &app_window {
-                    w.send(&everything(&settings, &about, &words_file, status_now));
+                    let mut all = everything(&settings, &about, &words_file, status_now);
+                    all["catalog"] = voices_on_offer(&laptop);
+                    all["laptop"] = json!(laptop.describe());
+                    all["welcome"] = json!(about.model.is_none());
+                    w.send(&all);
                     w.show();
                 }
             }
@@ -284,6 +307,46 @@ fn main() -> anyhow::Result<()> {
                     let _ = repo::set_setting(&settings, mello::app::window::THEME_SETTING, &serde_json::Value::String(name));
                 }
             }
+            Event::UserEvent(AppEvent::Window(Request::UseVoice { language: lang, model })) => {
+                let notify = notify.clone();
+                match voice_to_use(&lang, &model) {
+                    None => notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: "That voice isn't offered for this language.".into() }),
+                    Some(_) if switching.swap(true, Ordering::SeqCst) => {
+                        notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: "Another voice is still being set up.".into() })
+                    }
+                    Some(info) => {
+                        let (swap_tx, switching) = (swap_tx.clone(), switching.clone());
+                        std::thread::spawn(move || {
+                            if let Err(e) = switch_voice(&lang, info, &swap_tx, &notify) {
+                                println!("Couldn't switch voice: {e:#}");
+                                notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: format!("{e:#}") });
+                            }
+                            switching.store(false, Ordering::SeqCst);
+                        });
+                    }
+                }
+            }
+            Event::UserEvent(AppEvent::Voice { stage, done, total, detail }) => {
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "voice": { "stage": stage, "done": done, "total": total, "detail": detail } }));
+                }
+            }
+            Event::UserEvent(AppEvent::VoiceReady { language: lang, model, device }) => {
+                if let Some(info) = mello::catalog::find(model) {
+                    if let Ok(mut l) = language.lock() {
+                        *l = lang.clone();
+                    }
+                    about = About { language: lang, model: Some(info), device };
+                    println!("Now using {} ({}).", info.display_name, about.language);
+                }
+                if let Some(w) = &app_window {
+                    let mut all = everything(&settings, &about, &words_file, status_now);
+                    all["catalog"] = voices_on_offer(&laptop);
+                    all["voice"] = json!({ "stage": "ready", "done": 0, "total": 0, "detail": "" });
+                    w.send(&all);
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => println!("Welcome finished."),
             Event::UserEvent(AppEvent::Window(Request::OpenFolder)) => {
                 let _ = std::process::Command::new("explorer.exe").arg(paths::data_dir()).spawn();
             }
@@ -327,11 +390,72 @@ fn main() -> anyhow::Result<()> {
     })
 }
 
-/// What the app window's Model page describes.
+/// What the app window's Model page describes. `model` is None until a voice is chosen.
 struct About {
     language: String,
-    model: &'static ModelInfo,
+    model: Option<&'static ModelInfo>,
     device: &'static str,
+}
+
+fn device_name(device: mello::stt::Device) -> &'static str {
+    if device == mello::stt::Device::Gpu { "graphics card" } else { "processor" }
+}
+
+/// A voice from the window, only if it is offered for that language.
+fn voice_to_use(language: &str, model: &str) -> Option<&'static ModelInfo> {
+    setup::offered(language).into_iter().find(|m| m.id == model)
+}
+
+/// Downloads (if needed), checks and loads a voice, hands it to the worker and remembers the
+/// choice. Runs on its own thread; the window hears how it's going.
+fn switch_voice(
+    language: &str,
+    info: &'static ModelInfo,
+    swap: &mpsc::Sender<Box<dyn mello::stt::Transcriber>>,
+    notify: &Notify,
+) -> anyhow::Result<()> {
+    let conn = db::open(&paths::db_path())?;
+    let total = info.total_bytes();
+    println!("Setting up {} for {language}...", info.display_name);
+    let mut shown = u64::MAX;
+    mello::download::download(info, &paths::models_dir(), &conn, &mut |done, total| {
+        let pct = done * 100 / total.max(1);
+        if pct != shown {
+            shown = pct;
+            notify(AppEvent::Voice { stage: "download", done, total, detail: String::new() });
+        }
+    })?;
+    notify(AppEvent::Voice { stage: "check", done: total, total, detail: String::new() });
+    let dir = paths::models_dir().join(info.id);
+    let (engine, device) = setup::load_fastest(info, &dir, language, &conn)?;
+    swap.send(engine).map_err(|_| anyhow::anyhow!("mello's worker has stopped"))?;
+    repo::set_setting(&conn, "language", &json!(language))?;
+    repo::set_setting(&conn, "model_id", &json!(info.id))?;
+    notify(AppEvent::VoiceReady { language: language.to_string(), model: info.id, device: device_name(device) });
+    Ok(())
+}
+
+/// Every offered language with its voices, the one that suits this laptop first.
+fn voices_on_offer(laptop: &mello::hardware::Laptop) -> serde_json::Value {
+    let power = laptop.power();
+    let langs: Vec<_> = mello::languages::offered()
+        .into_iter()
+        .map(|l| {
+            let best = mello::catalog::recommended_for(l.code, power).map(|m| m.id);
+            let voices: Vec<_> = setup::options_for_laptop(l.code, power)
+                .into_iter()
+                .map(|m| json!({
+                    "id": m.id, "name": m.display_name, "blurb": m.blurb,
+                    "size": setup::megabytes(m.total_bytes()),
+                    "installed": setup::is_downloaded(m),
+                    "recommended": Some(m.id) == best,
+                    "heavy": !m.weight.suits(power),
+                }))
+                .collect();
+            json!({ "code": l.code, "english": l.english, "native": l.native, "voices": voices })
+        })
+        .collect();
+    json!(langs)
 }
 
 fn status_name(status: Status) -> &'static str {
@@ -388,7 +512,6 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
     let text = std::fs::read_to_string(words_file).unwrap_or_default();
     let (plain, fixes) = mello::words::for_editing(&text);
     let lang = mello::languages::find(&about.language);
-    let m = about.model;
     let installed: Vec<_> = repo::installed_models(conn, &about.language)
         .unwrap_or_default()
         .into_iter()
@@ -407,13 +530,13 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
             "english": lang.map_or(about.language.as_str(), |l| l.english),
             "native": lang.map_or(about.language.as_str(), |l| l.native),
         },
-        "model": { "id": m.id, "name": m.display_name, "blurb": m.blurb, "credit": m.credit, "licence": m.licence,
-                   "source": m.source_url, "device": format!("This laptop's {}", about.device) },
+        "model": about.model.map(|m| json!({ "id": m.id, "name": m.display_name, "blurb": m.blurb, "credit": m.credit,
+                   "licence": m.licence, "source": m.source_url, "device": format!("This laptop's {}", about.device) })),
         "installed": installed,
         "donate": DONATE_URL,
         "credits": [
-            { "name": m.display_name, "what": format!("{} ({})", m.credit, m.licence), "url": m.source_url },
-            { "name": "sherpa-onnx", "what": "runs the model (Apache-2.0)", "url": "https://github.com/k2-fsa/sherpa-onnx" },
+            { "name": "sherpa-onnx", "what": "runs Parakeet, SenseVoice, Dolphin and Omnilingual (Apache-2.0)", "url": "https://github.com/k2-fsa/sherpa-onnx" },
+            { "name": "whisper.cpp", "what": "runs Whisper (MIT)", "url": "https://github.com/ggml-org/whisper.cpp" },
             { "name": "Manrope", "what": "typeface by Mikhail Sharanda (SIL OFL 1.1)", "url": "https://github.com/sharanda/manrope" },
             { "name": "Instrument Serif", "what": "typeface by Instrument (SIL OFL 1.1)", "url": "https://github.com/Instrument/instrument-serif" },
             { "name": "tao, wry and tray-icon", "what": "windows, pages and the tray (MIT / Apache-2.0)", "url": "https://github.com/tauri-apps/wry" },
@@ -421,6 +544,9 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
     });
     if let (Some(all), Some(extra)) = (all.as_object_mut(), extra.as_object()) {
         all.extend(extra.clone());
+    }
+    if let (Some(m), Some(list)) = (about.model, all["credits"].as_array_mut()) {
+        list.insert(0, json!({ "name": m.display_name, "what": format!("{} ({})", m.credit, m.licence), "url": m.source_url }));
     }
     all
 }

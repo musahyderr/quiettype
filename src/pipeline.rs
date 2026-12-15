@@ -63,8 +63,11 @@ pub enum Outcome {
 
 /// Starts the worker thread. It handles jobs strictly in the order they arrive and calls
 /// `sink` with each outcome. It stops when every sender of `rx` has been dropped.
+/// `swaps`: a newly loaded engine (you chose another voice in the window). It is used from
+/// the next job on, and the old one is dropped, giving its memory back.
 pub fn run_worker(
     rx: Receiver<Job>,
+    swaps: Receiver<Box<dyn Transcriber>>,
     mut engine: Box<dyn Transcriber>,
     mut sink: impl FnMut(Outcome) + Send + 'static,
 ) -> JoinHandle<()> {
@@ -74,6 +77,9 @@ pub fn run_worker(
             let mut dictation = Dictation::default();
             // Take everything that's waiting, keep only what's worth doing, then do it.
             while let Ok(first) = rx.recv() {
+                while let Ok(new) = swaps.try_recv() {
+                    engine = new;
+                }
                 let mut waiting = vec![first];
                 waiting.extend(rx.try_iter());
                 for job in worth_doing(waiting) {
@@ -248,7 +254,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let sink_seen = Arc::clone(&seen);
-        let worker = run_worker(rx, Box::new(engine), move |o| sink_seen.lock().unwrap().push(o));
+        let (_swap_tx, swaps) = mpsc::channel();
+        let worker = run_worker(rx, swaps, Box::new(engine), move |o| sink_seen.lock().unwrap().push(o));
         for j in jobs {
             tx.send(j).unwrap();
         }

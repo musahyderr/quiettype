@@ -101,6 +101,15 @@ kbd { white-space: nowrap; font: 500 13px var(--mono); padding: 6px 11px; border
 .button:hover { filter: brightness(1.06); }
 .button:active { transform: scale(.97); }
 .button.ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.vselect { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 0; border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--line); padding: 7px 10px; min-width: 200px; }
+.vselect option { color: #111; }
+.vlist li { align-items: center; }
+.vlist .vb { display: grid; gap: 3px; }
+.vlist .vb small { color: var(--muted, #8a8f9c); font-size: 13.5px; }
+.vlist .tag { margin-left: 8px; }
+.vbar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 8px; }
+.vbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .button.ghost:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .button:disabled { opacity: .35; cursor: default; }
 .switch { appearance: none; flex: none; width: 36px; height: 20px; border-radius: 99px; background: color-mix(in srgb, var(--mid) 35%, transparent);
@@ -442,7 +451,11 @@ body.welcoming .app { visibility: hidden; }
           </dl>
           <div class="qt-group-title">Downloaded for this language</div>
           <ul class="list" id="installed"></ul>
-          <p class="muted" style="margin-top:18px">Switching language or voice from this window comes next.</p>
+          <div class="qt-group-title">Change language or voice</div>
+          <div class="row"><div><div class="t">Language</div><div class="d">The language you'll speak. Each has its own voices.</div></div>
+            <select class="vselect" id="vlang" aria-label="Language"></select></div>
+          <ul class="list vlist" id="vlist"></ul>
+          <p class="muted" id="vmsg" aria-live="polite"></p>
         </section>
 
         <section id="words">
@@ -1430,6 +1443,7 @@ $("save").addEventListener("click", () => ask({ do: "save_words", words: S.words
 
 // ---- Voices and About ----
 function showModel(m, lang, installed) {
+  if (!m) { $("mname").textContent = "No voice yet"; $("vname").textContent = "No voice yet"; $("statusmodel").textContent = ""; return; }
   $("mname").textContent = m.name; $("vname").textContent = m.name;
   $("vdesc").textContent = lang.english + "  ·  runs on " + m.device.replace(/^This laptop's /, "the ");
   $("statusmodel").textContent = m.name;
@@ -1449,6 +1463,55 @@ function showModel(m, lang, installed) {
     list.append(li);
   }
 }
+// Change language or voice: the offered languages, each with its voices (the one that
+// suits this laptop first). Choosing one asks Rust to download (if needed), check and load
+// it; progress comes back as {voice: {stage, done, total, detail}}.
+const V = { busy: null };
+function showVoicePicker() {
+  if (!S.catalog) return;
+  const sel = $("vlang"), cur = sel.value || S.lang || "en";
+  sel.replaceChildren(...S.catalog.map((l) => { const o = el("option", null, l.english + (l.native !== l.english ? "  ·  " + l.native : "")); o.value = l.code; return o; }));
+  sel.value = S.catalog.some((l) => l.code === cur) ? cur : "en";
+  showVoiceList();
+}
+function showVoiceList() {
+  const code = $("vlang").value, lang = S.catalog.find((l) => l.code === code), list = $("vlist");
+  list.replaceChildren();
+  for (const v of lang ? lang.voices : []) {
+    const li = el("li"), body = el("div", "vb"), name = el("span", null, v.name);
+    if (v.recommended) name.append(el("span", "tag", "suits this laptop"));
+    if (v.heavy) name.append(el("span", "tag", "slow here"));
+    body.append(name, el("small", null, v.blurb + "  ·  " + v.size + (v.installed ? ", downloaded" : "")));
+    const inUse = S.model && S.model.id === v.id && S.lang === code;
+    const b = el("button", "button" + (inUse ? " ghost" : ""), inUse ? "In use" : v.installed ? "Use" : "Download and use");
+    b.disabled = inUse || !!V.busy;
+    b.onclick = () => { V.busy = { code, id: v.id, name: v.name }; $("vmsg").textContent = "Setting up " + v.name + "…"; showVoiceList(); ask({ do: "use_voice", language: code, model: v.id }); };
+    if (V.busy && V.busy.id === v.id && V.busy.code === code) { const bar = el("div", "vbar"); bar.append(el("i")); bar.id = "vbar"; body.append(bar); }
+    li.append(body, b);
+    list.append(li);
+  }
+}
+$("vlang").addEventListener("change", showVoiceList);
+// Progress of a voice being set up, for the Voices page and the welcome alike.
+function onVoice(p) {
+  const mb = (n) => Math.round(n / 1e6) + " MB";
+  if (p.stage === "download") {
+    const k = p.done / Math.max(1, p.total);
+    if ($("vbar")) $("vbar").firstChild.style.width = Math.round(k * 100) + "%";
+    if (V.busy) $("vmsg").textContent = "Downloading " + V.busy.name + ": " + mb(p.done) + " of " + mb(p.total);
+  } else if (p.stage === "check") {
+    if (V.busy) $("vmsg").textContent = "Checking its fingerprint and finding the fastest way to run it…";
+  } else if (p.stage === "ready") {
+    if (V.busy) $("vmsg").textContent = V.busy.name + " is ready. mello uses it from now on.";
+    V.busy = null;
+  } else if (p.stage === "error") {
+    $("vmsg").textContent = "That didn't work: " + p.detail;
+    V.busy = null;
+  }
+  if (S.catalog) showVoiceList();
+  welcomeVoice(p);
+}
+
 function showCredits(credits) {
   const list = $("credits");
   list.replaceChildren();
@@ -1476,15 +1539,27 @@ function showDonate(url) {
 const SAMPLE_WELCOME = {
   laptop: "This laptop: Intel Core i7, 6 cores, 16 GB. Voices run on its processor.",
   languages: [["en","English","English"],["ar","Arabic","العربية"],["bg","Bulgarian","Български"],["yue","Cantonese","粵語"],["zh","Chinese (Mandarin)","中文"],["hr","Croatian","Hrvatski"],["cs","Czech","Čeština"],["da","Danish","Dansk"],["nl","Dutch","Nederlands"],["et","Estonian","Eesti"],["fi","Finnish","Suomi"],["fr","French","Français"],["de","German","Deutsch"],["el","Greek","Ελληνικά"],["hi","Hindi","हिन्दी"],["hu","Hungarian","Magyar"],["id","Indonesian","Bahasa Indonesia"],["it","Italian","Italiano"],["ja","Japanese","日本語"],["ko","Korean","한국어"],["fa","Persian","فارسی"],["pl","Polish","Polski"],["pt","Portuguese","Português"],["ro","Romanian","Română"],["ru","Russian","Русский"],["sk","Slovak","Slovenčina"],["sl","Slovenian","Slovenščina"],["es","Spanish","Español"],["th","Thai","ไทย"],["tr","Turkish","Türkçe"],["uk","Ukrainian","Українська"],["ur","Urdu","اردو"],["vi","Vietnamese","Tiếng Việt"]],
-  voices: [
+  voices: { en: [
     { id: "parakeet", name: "Parakeet (English)", blurb: "Fast and accurate. The best choice for English on this laptop.", size: "661 MB", tag: "Recommended" },
     { id: "whisper-small", name: "Whisper small (English)", blurb: "Careful with accents, but slower: about 6 seconds a sentence here.", size: "488 MB" },
     { id: "whisper-base", name: "Whisper base (English)", blurb: "The smallest download. Quick, a little less accurate.", size: "148 MB" },
-  ],
+  ] },
 };
+// The welcome's data from what Rust sends on a first start.
+function welcomeData(msg) {
+  return {
+    laptop: "This laptop: " + msg.laptop + ".",
+    languages: msg.catalog.map((l) => [l.code, l.english, l.native]),
+    voices: Object.fromEntries(msg.catalog.map((l) => [l.code, l.voices.map((v) => ({
+      id: v.id, name: v.name, blurb: v.blurb + (v.heavy ? " Slow on this laptop." : ""), size: v.size,
+      tag: v.recommended ? "Recommended" : v.installed ? "Downloaded" : "" }))])),
+  };
+}
+// The voices for the language picked in the welcome (the preview only has English's).
+const welcomeVoices = () => W.data.voices[W.lang] || (W.preview ? W.data.voices.en : []) || [];
 const W = { steps: ["hello", "language", "voice", "download", "try", "done"], at: 0, lang: "en", voice: null, data: null, preview: false };
 function startWelcome(data, preview) {
-  W.data = data; W.preview = preview; W.at = 0; W.voice = data.voices[0] && data.voices[0].id;
+  W.data = data; W.preview = preview; W.at = 0; W.voice = null;
   $("wdots").replaceChildren(...W.steps.map(() => el("li")));
   $("wlaptop").textContent = data.laptop;
   showLangs("");
@@ -1498,6 +1573,11 @@ function showStep() {
   const name = W.steps[W.at];
   document.querySelectorAll(".w-step").forEach((s) => s.classList.toggle("on", s.dataset.step === name));
   [...$("wdots").children].forEach((d, i) => { d.className = i === W.at ? "on" : i < W.at ? "done" : ""; });
+  if (name === "voice") {
+    const vs = welcomeVoices();
+    if (!vs.some((v) => v.id === W.voice)) W.voice = vs[0] && vs[0].id;
+    showVoices();
+  }
   if (name === "download") runDownload();
   $("wskip").hidden = name === "download" || name === "done";
   if (name === "language") setTimeout(() => $("wsearch").focus(), 50);
@@ -1517,7 +1597,7 @@ function showLangs(q) {
 }
 function showVoices() {
   const box = $("wvoices"); box.replaceChildren();
-  for (const v of W.data.voices) {
+  for (const v of welcomeVoices()) {
     const b = el("button", "w-voice"); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(v.id === W.voice));
     const name = el("b", null, v.name); if (v.tag) name.append(el("span", "w-tag", v.tag));
     b.append(name, el("span", "w-size", v.size), el("span", "w-blurb", v.blurb));
@@ -1528,11 +1608,15 @@ function showVoices() {
 let wProgress = 0;
 function runDownload() {
   // The preview fakes the download; on a real first start Rust sends the progress.
-  const checks = [...$("wchecks").children], v = W.data.voices.find((x) => x.id === W.voice) || W.data.voices[0];
+  const vs = welcomeVoices(), checks = [...$("wchecks").children], v = vs.find((x) => x.id === W.voice) || vs[0];
+  if (!v) return;
+  W.voice = v.id; W.voiceName = v.name;
+  if (W.readyFor === W.lang + "/" + v.id) { checks.forEach((c) => (c.className = "done")); wProgress = 1; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet."; $("wdlgo").disabled = false; return; }
   const total = parseFloat(v.size) || 600;
   checks.forEach((c) => (c.className = "")); checks[0].className = "doing";
-  $("wdlgo").disabled = true; $("wdlhead").textContent = "Downloading your voice"; wProgress = 0;
-  if (!W.preview) return;
+  $("wdlgo").disabled = true; $("wdlgo").textContent = "Continue"; W.failed = false;
+  $("wdlhead").textContent = "Downloading your voice"; $("wdlline").textContent = v.name + ": starting…"; wProgress = 0;
+  if (!W.preview) { ask({ do: "use_voice", language: W.lang, model: v.id }); return; }
   const t0 = performance.now();
   const tick = (now) => {
     if (W.steps[W.at] !== "download") return;
@@ -1544,6 +1628,26 @@ function runDownload() {
     setTimeout(() => { checks[2].className = "done"; $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet."; $("wdlgo").disabled = false; }, 2400);
   };
   requestAnimationFrame(tick);
+}
+// Real progress from Rust during the welcome's download step.
+function welcomeVoice(p) {
+  if ($("welcome").hidden || W.preview || W.steps[W.at] !== "download") return;
+  const checks = [...$("wchecks").children], mb = (n) => Math.round(n / 1e6) + " MB";
+  if (p.stage === "download") {
+    wProgress = p.done / Math.max(1, p.total);
+    checks[0].className = "doing";
+    $("wdlline").textContent = W.voiceName + ": " + mb(p.done) + " of " + mb(p.total);
+  } else if (p.stage === "check") {
+    wProgress = 1; checks[0].className = "done"; checks[1].className = "doing"; checks[2].className = "doing";
+    $("wdlline").textContent = "Making sure the file is exactly what its maker published, then finding the fastest way to run it.";
+  } else if (p.stage === "ready") {
+    wProgress = 1; checks.forEach((c) => (c.className = "done")); W.readyFor = W.lang + "/" + W.voice;
+    $("wdlhead").textContent = "Your voice is ready"; $("wdlline").textContent = "From now on mello works without the internet.";
+    $("wdlgo").disabled = false;
+  } else if (p.stage === "error") {
+    $("wdlhead").textContent = "That didn't work"; $("wdlline").textContent = p.detail + " Check your internet connection and try again.";
+    W.failed = true; $("wdlgo").textContent = "Try again"; $("wdlgo").disabled = false;
+  }
 }
 function demoTry() {
   // Shows what happens: the key goes down, the pill listens, the words appear.
@@ -1585,18 +1689,19 @@ function drawWelcome(now) {
 document.querySelectorAll("#welcome [data-next]").forEach((b) => (b.onclick = () => { W.at = Math.min(W.steps.length - 1, W.at + 1); showStep(); }));
 document.querySelectorAll("#welcome [data-back]").forEach((b) => (b.onclick = () => { W.at = Math.max(0, W.at - 1); showStep(); }));
 $("wsearch").addEventListener("input", (e) => showLangs(e.target.value));
+$("wdlgo").onclick = () => { if (W.failed) runDownload(); else { W.at++; showStep(); } };
 $("wdemo").onclick = demoTry;
 $("wskip").onclick = () => {
   const name = W.steps[W.at];
   // Before a voice is downloaded, mello can't type anything, so Skip takes the
   // recommended voice for the language and goes straight to the download.
-  if (["hello", "language", "voice"].includes(name)) { W.voice = W.data.voices[0] && W.data.voices[0].id; W.at = W.steps.indexOf("download"); showStep(); return; }
+  if (["hello", "language", "voice"].includes(name)) { const vs = welcomeVoices(); W.voice = vs[0] && vs[0].id; W.at = W.steps.indexOf("download"); showStep(); return; }
   if (name === "download") return; // the download has to finish first
   $("wfinish").onclick();
 };
 $("wfinish").onclick = () => {
   $("welcome").hidden = true; document.body.classList.remove("welcoming");
-  if (!W.preview) ask({ do: "welcome_done", language: W.lang, voice: W.voice });
+  if (!W.preview) ask({ do: "welcome_done" });
 };
 if (location.hash === "#welcome") startWelcome(SAMPLE_WELCOME, true);
 
@@ -1622,7 +1727,10 @@ window.app = {
     }
     if (msg.saved) { S.saved = current(); markDirty(); $("savemsg").textContent = "Saved"; }
     if (msg.error) $("savemsg").textContent = msg.error;
-    if (msg.model) showModel(msg.model, msg.language, msg.installed || []);
+    if ("model" in msg) { S.model = msg.model; if (msg.language) S.lang = msg.language.code; showModel(msg.model, msg.language, msg.installed || []); }
+    if (msg.catalog) { S.catalog = msg.catalog; $("vlang").value = S.lang || "en"; showVoicePicker(); }
+    if (msg.welcome && msg.catalog && !W.started) { W.started = true; startWelcome(welcomeData(msg), false); }
+    if (msg.voice) onVoice(msg.voice);
     if (msg.credits) showCredits(msg.credits);
     if ("donate" in msg) showDonate(msg.donate);
     S.first = false;

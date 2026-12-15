@@ -45,6 +45,10 @@ pub enum Request {
     OpenLink { url: String },
     /// Use this colour theme (one of `THEMES`).
     Theme { name: String },
+    /// Speak this language with this voice: downloaded first if needed, then switched to.
+    UseVoice { language: String, model: String },
+    /// The welcome is finished.
+    WelcomeDone,
 }
 
 impl Request {
@@ -191,6 +195,11 @@ mod tests {
         assert_eq!(Request::read(r#"{"do":"sounds","on":false}"#), Some(Request::Sounds { on: false }));
         assert_eq!(Request::read(r#"{"do":"open_folder"}"#), Some(Request::OpenFolder));
         assert_eq!(Request::read(r#"{"do":"theme","name":"candy"}"#), Some(Request::Theme { name: "candy".into() }));
+        assert_eq!(
+            Request::read(r#"{"do":"use_voice","language":"zh","model":"sense-voice-small"}"#),
+            Some(Request::UseVoice { language: "zh".into(), model: "sense-voice-small".into() })
+        );
+        assert_eq!(Request::read(r#"{"do":"welcome_done"}"#), Some(Request::WelcomeDone));
         assert_eq!(Request::read(r#"{"do":"format_disk"}"#), None);
         assert_eq!(Request::read("not json"), None);
     }

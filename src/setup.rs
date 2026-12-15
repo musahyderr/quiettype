@@ -211,6 +211,26 @@ Which language will you speak?");
     Ok(list[pick].code.to_string())
 }
 
+/// The saved language and model, if both are still usable; never asks. None means the
+/// welcome in the window should ask.
+pub fn saved(conn: &Connection) -> anyhow::Result<Option<(String, &'static ModelInfo)>> {
+    let saved_lang = repo::get_setting(conn, "language")?.and_then(|v| v.as_str().map(String::from));
+    let Some(language) = saved_language_if_offered(saved_lang.as_deref()) else { return Ok(None) };
+    let saved = repo::get_setting(conn, "model_id")?.and_then(|v| v.as_str().map(String::from));
+    let installed: Vec<String> = repo::installed_models(conn, &language)?.into_iter().map(|m| m.id).collect();
+    Ok(saved_model_if_it_serves(&language, saved.as_deref(), &installed).map(|info| (language, info)))
+}
+
+/// Is every file of this model on this laptop (a quick look by size)?
+pub fn is_downloaded(info: &ModelInfo) -> bool {
+    looks_downloaded(info)
+}
+
+/// Megabytes, rounded, for showing a download's size.
+pub fn megabytes(bytes: u64) -> String {
+    size_text(bytes)
+}
+
 /// Returns the language and model to use, asking (and downloading) only when needed.
 pub fn choose(conn: &Connection) -> anyhow::Result<(String, &'static ModelInfo)> {
     // 1. Language: the saved one, if it's still offered; otherwise ask.
