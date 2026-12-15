@@ -337,5 +337,8 @@
   "Small": "Pequeño",
   "Medium": "Mediano",
   "Large": "Grande",
-  "No Right Ctrl on your keyboard? Pick another key": "¿Tu teclado no tiene Ctrl derecho? Elige otra tecla"
+  "No Right Ctrl on your keyboard? Pick another key": "¿Tu teclado no tiene Ctrl derecho? Elige otra tecla",
+  "Something wrong?": "¿Algo va mal?",
+  "Copy details for a bug report": "Copiar los detalles para informar de un error",
+  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "Tu versión, Windows, voz y ajustes, listos para pegar en un correo o en una incidencia de GitHub. No se envía nada y tus dictados nunca se incluyen."
 }

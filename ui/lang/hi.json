@@ -337,5 +337,8 @@
   "Small": "छोटा",
   "Medium": "मध्यम",
   "Large": "बड़ा",
-  "No Right Ctrl on your keyboard? Pick another key": "कीबोर्ड पर दायाँ Ctrl नहीं है? कोई और कुंजी चुनें"
+  "No Right Ctrl on your keyboard? Pick another key": "कीबोर्ड पर दायाँ Ctrl नहीं है? कोई और कुंजी चुनें",
+  "Something wrong?": "कुछ गड़बड़ है?",
+  "Copy details for a bug report": "बग रिपोर्ट के लिए जानकारी कॉपी करें",
+  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "आपका वर्ज़न, Windows, आवाज़ और सेटिंग्स, ईमेल या GitHub issue में चिपकाने के लिए तैयार। कुछ भी भेजा नहीं जाता, और आपकी डिक्टेशन कभी शामिल नहीं होती।"
 }

@@ -337,5 +337,8 @@
   "Small": "Text size choice.",
   "Medium": "Text size choice.",
   "Large": "Text size choice.",
-  "No Right Ctrl on your keyboard? Pick another key": "Welcome, try step: a link under the key for laptops without a Right Ctrl key."
+  "No Right Ctrl on your keyboard? Pick another key": "Welcome, try step: a link under the key for laptops without a Right Ctrl key.",
+  "Something wrong?": "About: group title above the bug-report row.",
+  "Copy details for a bug report": "About row title.",
+  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "Under Copy details for a bug report."
 }

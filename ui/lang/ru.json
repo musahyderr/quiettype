@@ -337,5 +337,8 @@
   "Small": "Мелкий",
   "Medium": "Средний",
   "Large": "Крупный",
-  "No Right Ctrl on your keyboard? Pick another key": "Нет правого Ctrl на клавиатуре? Выберите другую клавишу"
+  "No Right Ctrl on your keyboard? Pick another key": "Нет правого Ctrl на клавиатуре? Выберите другую клавишу",
+  "Something wrong?": "Что-то не так?",
+  "Copy details for a bug report": "Скопировать сведения для отчёта об ошибке",
+  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "Ваша версия, Windows, голос и настройки — готово для вставки в письмо или задачу на GitHub. Ничего не отправляется, и ваши диктовки никогда не включаются."
 }

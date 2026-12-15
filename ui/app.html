@@ -622,6 +622,8 @@ body.welcoming .app { visibility: hidden; }
           <div class="row"><div><div class="t">Every trip online is written down</div><div class="d">Quiet Type keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is only a voice download.</div></div></div>
           <div class="row"><div><div class="t">Only your last 7 dictations are kept</div><div class="d">Their text and sound stay in Quiet Type's folder on this laptop, so you can play them back in History. Each new one deletes the oldest, and nothing is ever uploaded.</div></div></div>
 
+          <div class="qt-group-title">Something wrong?</div>
+          <div class="row"><div><div class="t">Copy details for a bug report</div><div class="d">Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.</div></div><button class="button ghost" id="bugcopy">Copy</button></div>
           <div class="qt-group-title">Questions</div>
           <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. Quiet Type uses the internet only to download a voice you choose.</p></details>
           <details class="faq"><summary>Do I need an account?</summary><p>No. There's no sign-up, no email address and no tracking.</p></details>
@@ -2035,6 +2037,21 @@ window.addEventListener("keydown", (e) => {
   }
 }, true);
 $("hkdefault").onclick = () => ask({ do: "default_key" });
+// About → Copy details for a bug report: facts about the setup only, never your dictations.
+const REPORT = {};
+$("bugcopy").onclick = () => {
+  const lines = [
+    "Quiet Type " + (REPORT.version || "?"),
+    "Windows: " + ((navigator.userAgent.match(/Windows NT [\d.]+/) || ["?"])[0]) + ", " + (navigator.hardwareConcurrency || "?") + " processor threads",
+    "Voice: " + (REPORT.voice || "none yet") + (REPORT.lang ? " (" + REPORT.lang + ")" : ""),
+    "Talk key: " + HOTKEY + ", " + (REPORT.talk || "?"),
+    "App language: " + i18n.lang + ", screen " + screen.width + "x" + screen.height + ", text size " + textSize(),
+    "",
+    "What happened:",
+  ];
+  ask({ do: "copy", text: lines.join("\n") });
+  $("bugcopy").textContent = "Copied"; setTimeout(() => ($("bugcopy").textContent = "Copy"), 2000);
+};
 // In the welcome: many small laptops have no Right Ctrl. Same picking as Talk's Change button.
 $("wnokey").onclick = () => { $("hkchange").onclick(); $("wkey").textContent = "Press a key…"; $("wkey").classList.add("waiting"); };
 // How you talk: hold, tap, or press to start and stop.
@@ -2136,6 +2153,10 @@ if (location.hash === "#welcome") startWelcome(SAMPLE_WELCOME, true);
 // ---- Answers from Rust ----
 window.app = {
   receive(msg) {
+    if (msg.version) REPORT.version = msg.version;
+    if (msg.talk_mode) REPORT.talk = msg.talk_mode;
+    if ("model" in msg && msg.model) REPORT.voice = (msg.model.id || msg.model.name || "") + (msg.model.device ? " on " + msg.model.device.replace(/^This laptop's /, "the ") : "");
+    if (msg.language && msg.language.code) REPORT.lang = msg.language.code;
     if (msg.version) {
       $("statusversion").textContent = "v" + msg.version;
       $("aboutversion").textContent = msg.version + "  ·  offline voice typing for Windows";
