@@ -82,7 +82,7 @@ button { cursor: pointer; }
    space to their left and right is equal; the bottom bar lines up with both. */
 :root { --z: 1; --gutter: max(20px, calc((100vw / var(--z) - 1052px) / 2)); }
 /* A big window shows a bigger page, not a wide empty margin: everything is scaled by --z,
-   set from the window's size (1 for a normal window, up to 1.4 on a full screen). The gutter
+   set from the window's width (1 for a normal window, up to 1.55 on a full screen). The gutter
    is worked out in the scaled page's own pixels, so it stays centred. */
 .qt-rail, .qt-page, .qt-statusbar, .w-top, .w-stage, .w-dots { zoom: var(--z); }
 .qt-page > section { display: none; }
@@ -657,10 +657,11 @@ SCENES_JS
 // Talking to Rust: requests go out as JSON; answers come back through app.receive().
 const ask = (msg) => window.ipc && window.ipc.postMessage(JSON.stringify(msg));
 
-// Bigger window, bigger page (see --z in the styles): scaled by the narrower of width and height.
+// Bigger window, bigger page (see --z in the styles): scaled by the window's width, so the
+// page reaches out towards the sides; the page scrolls, so height doesn't limit it.
 (() => {
   const fit = () => {
-    const z = Math.min(1.4, Math.max(1, Math.min(innerWidth / 1150, innerHeight / 740)));
+    const z = Math.min(1.55, Math.max(1, innerWidth / 1180));
     document.documentElement.style.setProperty("--z", z.toFixed(3));
   };
   addEventListener("resize", fit);

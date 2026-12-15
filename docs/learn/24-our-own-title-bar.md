@@ -32,7 +32,7 @@ wry version doesn't switch on, so a plain message is simpler and works everywher
 ## A big window, a bigger page
 
 Maximised on a large screen, the page used to stay its normal size, with wide empty margins.
-Now a small script sets `--z` from the window's size (1 for a normal window, up to 1.4 on a
+Now a small script sets `--z` from the window's width (1 for a normal window, up to 1.55 on a
 full screen), and the CSS `zoom` property scales the side menu, the page and the status line
 by it. The side margin (`--gutter`) is worked out in the scaled page's own pixels, so
 everything stays centred.
