@@ -107,7 +107,7 @@ const DOLPHIN_FIRST: &[&str] = &["th", "vi"];
 const OMNILINGUAL_FIRST: &[&str] = &["tr", "fa"];
 
 /// Whisper turbo is recommended for the rest of the Whisper-only languages.
-const TURBO_FIRST: &[&str] = &["hi", "ur", "ar", "ko", "id", "bn"];
+const TURBO_FIRST: &[&str] = &["ur", "ar", "ko", "id", "bn"];
 
 /// Every language multilingual Whisper is offered for (the two lists above).
 const WHISPER_LANGS: &[&str] = &[
@@ -163,6 +163,20 @@ macro_rules! omnilingual {
     ($file:literal) => {
         concat!(
             "https://huggingface.co/csukuangfj/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/resolve/6abf1ece20cd2308bdb7d13cd78ec1c44fa4c094/",
+            $file
+        )
+    };
+}
+
+/// Languages the larger Omnilingual passed, and is recommended for: Hindi (23.1% words wrong,
+/// against Whisper turbo's 28.6%), and Telugu, Gujarati and Punjabi, which nothing else passed.
+/// It failed Urdu, Bengali, Tamil, Marathi and Korean.
+const OMNILINGUAL_1B_LANGS: &[&str] = &["hi", "te", "gu", "pa"];
+
+macro_rules! omnilingual_1b {
+    ($file:literal) => {
+        concat!(
+            "https://huggingface.co/csukuangfj/sherpa-onnx-omnilingual-asr-1600-languages-1B-ctc-int8-2025-11-12/resolve/17db76eab583b0b868ffb0df104ab879145087e5/",
             $file
         )
     };
@@ -373,6 +387,32 @@ pub static CATALOG: &[ModelInfo] = &[
         ],
     },
     ModelInfo {
+        id: "omnilingual-1b",
+        family: "omnilingual",
+        languages: OMNILINGUAL_1B_LANGS,
+        display_name: "Omnilingual (large)",
+        blurb: "Meta's larger model for over 1,600 languages. Writes no punctuation or capitals.",
+        licence: "Apache 2.0",
+        credit: "Omnilingual ASR 1B by Meta; ONNX export by the sherpa-onnx project (k2-fsa).",
+        source_url: "https://github.com/facebookresearch/omnilingual-asr",
+        weight: Weight::Medium,
+        recommended_for: OMNILINGUAL_1B_LANGS,
+        files: &[
+            ModelFile {
+                name: "model.int8.onnx",
+                url: omnilingual_1b!("model.int8.onnx"),
+                size_bytes: 1_031_628_252,
+                sha256: "f7b74c964039162423b83e3fa950ce24810c9a635d9ff8468b5f4d142b7c1e8c",
+            },
+            ModelFile {
+                name: "tokens.txt",
+                url: omnilingual_1b!("tokens.txt"),
+                size_bytes: 86_423,
+                sha256: "a7a044c52cb29cbe8b0dc1953e92cefd4ca16b0ed968177b6beab21f9a7d0b31",
+            },
+        ],
+    },
+    ModelInfo {
         id: "whisper-large-v3-turbo-q5",
         family: "whisper",
         languages: WHISPER_LANGS,
@@ -474,6 +514,10 @@ pub const PASSED_CHECK: &[(&str, &str)] = &[
     ("vi", "dolphin-small"),               // 25.1%
     ("tr", "omnilingual-300m"),            // 23.1%, 2.2 s a clip
     ("fa", "omnilingual-300m"),            // 27.1%
+    ("hi", "omnilingual-1b"),              // 23.1%, about 10 s a clip with other tests running
+    ("te", "omnilingual-1b"),              // 24.3%
+    ("gu", "omnilingual-1b"),              // 22.7%
+    ("pa", "omnilingual-1b"),              // 29.4%
     ("ar", "omnilingual-300m"),            // 24.6%, 2.5 s (Whisper turbo: 19.7%, far slower)
     ("hi", "whisper-large-v3-turbo-q5"),   // 28.8%
     ("ur", "whisper-large-v3-turbo-q5"),   // 23.7%
@@ -564,8 +608,9 @@ mod tests {
     }
 
     #[test]
-    fn hindi_offers_turbo_first() {
-        assert_eq!(offered_ids("hi"), ["whisper-large-v3-turbo-q8", "whisper-large-v3-turbo-q5"]);
+    fn hindi_offers_omnilingual_large_first() {
+        assert_eq!(offered_ids("hi"), ["omnilingual-1b", "whisper-large-v3-turbo-q5", "whisper-large-v3-turbo-q8"]);
+        assert_eq!(offered_ids("ur"), ["whisper-large-v3-turbo-q8", "whisper-large-v3-turbo-q5"], "it failed Urdu");
         assert!(ids("hi").contains(&"whisper-small-q5"), "the catalog still knows it; it just failed");
     }
 
@@ -605,8 +650,9 @@ mod tests {
     #[test]
     fn low_power_laptop_gets_a_light_model() {
         use crate::hardware::Power;
-        // No light model passed for Hindi: the lightest one that did is offered instead.
-        assert_eq!(recommended_for("hi", Power::Low).unwrap().id, "whisper-large-v3-turbo-q5");
+        // No light model passed for Urdu: the lightest one that did is offered instead.
+        assert_eq!(recommended_for("ur", Power::Low).unwrap().id, "whisper-large-v3-turbo-q5");
+        assert_eq!(recommended_for("hi", Power::Low).unwrap().id, "omnilingual-1b");
         assert!(recommended_for("sv", Power::High).is_none(), "a hidden language has no pick");
         assert_eq!(recommended_for("de", Power::Low).unwrap().id, "parakeet-tdt-0.6b-v3", "the only one checked");
         assert_eq!(recommended_for("en", Power::Low).unwrap().weight, Weight::Light);
@@ -622,7 +668,8 @@ mod tests {
             assert_eq!(recommended_for(lang, Power::Medium).unwrap().id, offered_for(lang)[0].id, "{lang}");
         }
         // turbo q8 is Heavy: a medium laptop gets q5 for the Whisper-only languages.
-        assert_eq!(recommended_for("hi", Power::Medium).unwrap().id, "whisper-large-v3-turbo-q5");
+        assert_eq!(recommended_for("ur", Power::Medium).unwrap().id, "whisper-large-v3-turbo-q5");
+        assert_eq!(recommended_for("hi", Power::Medium).unwrap().id, "omnilingual-1b");
     }
 
     #[test]

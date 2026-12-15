@@ -69,8 +69,11 @@ pub fn trim_silence(samples: &[f32], rate: u32, threshold_rms: f32) -> Vec<f32> 
 
 /// Quiet recordings are made louder until their loudest moment reaches this.
 const TARGET_PEAK: f32 = 0.5;
-/// ...but never by more than this.
-const MAX_GAIN: f32 = 30.0;
+/// ...but never by more than this. It was 30: a microphone 50 dB down (loudest moment
+/// 0.0016) stayed under the silence line, so quiet words at the edges were trimmed off
+/// (80 s test: 14.7% words wrong; at 300, 4.7%). Hiss alone is still never boosted
+/// (`STANDS_OUT`).
+const MAX_GAIN: f32 = 300.0;
 /// Only turn up a recording whose loudest moment stands this far above the room's
 /// background noise: a voice does, an empty room's hiss doesn't.
 const STANDS_OUT: f32 = 8.0;
@@ -156,9 +159,18 @@ mod tests {
     }
 
     #[test]
-    fn boost_is_capped() {
-        // A very faint voice: 0.005 would need 100x; it gets 30x at most.
+    fn a_very_faint_voice_is_turned_up_fully() {
+        // 0.005 needs 100x, within the limit, so it reaches about 0.5.
         let mut faint = quiet_voice(0.005, 0.0001).samples;
+        boost(&mut faint, 16_000);
+        let peak = faint.iter().fold(0f32, |m, s| m.max(s.abs()));
+        assert!((0.45..0.55).contains(&peak), "{peak}");
+    }
+
+    #[test]
+    fn boost_is_capped() {
+        // 0.0005 would need 1000x; it gets 300x at most.
+        let mut faint = quiet_voice(0.0005, 0.00001).samples;
         boost(&mut faint, 16_000);
         let peak = faint.iter().fold(0f32, |m, s| m.max(s.abs()));
         assert!((0.14..0.16).contains(&peak), "{peak}");

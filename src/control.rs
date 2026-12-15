@@ -94,6 +94,10 @@ impl Control {
     pub fn run(self) {
         let mut recorder = open_microphone(&self.notify);
         let mut pressed_at = Instant::now();
+        // When the recording started, and Windows' lost-sound count then: after each dictation
+        // mello says if part of what you said never arrived.
+        let mut started_at = Instant::now();
+        let mut glitches_at_start = 0u32;
         let mut recording_now = false;
         // Hands-free: a tap started it, and the next press finishes it.
         let mut hands_free = false;
@@ -208,6 +212,8 @@ impl Control {
                     }
                     if let Some(rec) = recorder.as_mut() {
                         rec.start();
+                        started_at = Instant::now();
+                        glitches_at_start = crate::audio::capture::glitches();
                         recording_now = true;
                         session += 1;
                         sound::play(Cue::Start);
@@ -264,6 +270,7 @@ impl Control {
                     (self.notify)(AppEvent::Status(Status::Working));
                     self.finishing.store(true, Ordering::Relaxed);
                     let spoken_secs = recording.seconds();
+                    report_lost_sound(spoken_secs, started_at.elapsed().as_secs_f32(), crate::audio::capture::glitches() - glitches_at_start);
                     keep_for_checking(&recording);
                     let ch = recording.channels.max(1) as usize;
                     let start = (done_upto / ch * ch).min(recording.samples.len());
@@ -295,6 +302,13 @@ impl Control {
 /// Developer switch, off unless the MELLO_KEEP_LAST environment variable is set: saves your
 /// last dictation as debug\last.wav (overwritten each time, never sent anywhere), so a bad
 /// result can be replayed with examples/preview_check. mello otherwise keeps no recordings.
+/// Prints how much of the dictation arrived, when Windows reported lost sound during it.
+fn report_lost_sound(got_secs: f32, held_secs: f32, glitches: u32) {
+    if glitches > 0 && held_secs > 0.0 {
+        println!("  microphone: {:.1}% of the sound arrived ({glitches} warnings while recording)", (got_secs / held_secs * 100.0).min(100.0));
+    }
+}
+
 fn keep_for_checking(rec: &crate::audio::capture::Recording) {
     if std::env::var_os("MELLO_KEEP_LAST").is_none() {
         return;

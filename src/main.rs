@@ -425,9 +425,11 @@ fn switch_voice(
     let total = info.total_bytes();
     println!("Setting up {} for {language}...", info.display_name);
     let mut shown = u64::MAX;
+    // Already on this laptop: the files are only re-checked, so don't say "Downloading".
+    let already = setup::is_downloaded(info);
     mello::download::download(info, &paths::models_dir(), &conn, &mut |done, total| {
         let pct = done * 100 / total.max(1);
-        if pct != shown {
+        if !already && pct != shown {
             shown = pct;
             notify(AppEvent::Voice { stage: "download", done, total, detail: String::new() });
         }

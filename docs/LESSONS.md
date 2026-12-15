@@ -183,3 +183,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** the export was made with a new script on 2026-12-12; sherpa-onnx added runtime support the same day, after its newest release (2.0.4, 2026-12-09). The pinned engine only knows the first Cohere version.
 - **Fix:** download deleted; the engine code (`stt::cohere`) stays; the catalog entry waits for a sherpa-onnx release after 2.0.4.
 - **Rule:** before downloading a model, compare the date it was exported with the date of the pinned engine release, and look for a "runtime support" change in between.
+
+## A very quiet microphone lost words (2026-12-15)
+- **What happened:** asked "what if a new user's microphone is set to 30?", copies of an 80 s test were made 30, 40 and 50 dB quieter and scored.
+- **Root cause:** 30 and 40 dB quieter were fine (3.8% words wrong, as normal). At 50 dB (loudest moment 0.0016) mello typed 14.7%, while the model read the same audio in one go at 6.2%: the boost stopped at 30x, so speech stayed under the fixed silence line (0.01) and quiet words at the edges of each piece were trimmed off.
+- **Fix:** the boost may go up to 300x (still only when a voice stands 8x above the room's hiss). 50 dB down: 4.7%; normal and far-with-noise unchanged.
+- **Rule:** any fixed loudness line (silence, speech) must sit after the boost, and the boost must reach it for every level a real microphone can give. Test at the extremes, not just the usual level.

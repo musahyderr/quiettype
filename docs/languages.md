@@ -21,7 +21,7 @@ every result, including the failures. The code's copy of the passes is `catalog:
 
 ## Results (December 2026)
 
-### Offered: 33 languages
+### Offered: 36 languages
 
 | Language | Model | Error | Time per clip |
 |---|---|---|---|
@@ -57,6 +57,10 @@ every result, including the failures. The code's copy of the passes is `catalog:
 | Turkish | Omnilingual | 23.1% | 2.2 s |
 | Arabic | Omnilingual | 24.6% | 2.5 s |
 | Persian | Omnilingual | 27.1% | 2.7 s |
+| Gujarati | Omnilingual (large) | 22.7% | 10.8 s* |
+| Hindi | Omnilingual (large) | 23.1% | 10.9 s* |
+| Telugu | Omnilingual (large) | 24.3% | 8.8 s* |
+| Punjabi | Omnilingual (large) | 29.4% | 10.6 s* |
 | Korean | Whisper turbo (high precision) | 18.8% | 25.4 s* |
 | Arabic | Whisper turbo (high precision) | 19.7% | 35.5 s* |
 | Indonesian | Whisper turbo (high precision) | 20.3% | 9.7 s |
@@ -68,7 +72,7 @@ every result, including the failures. The code's copy of the passes is `catalog:
 \* Measured while something else was using the laptop. Hindi's time on an idle laptop was
 about a third of its time on a busy one.
 
-### Not offered: 10 languages
+### Not offered: 7 languages
 
 | Language | Best result | Why it's hidden |
 |---|---|---|
@@ -76,16 +80,12 @@ about a third of its time on a busy one.
 | Lithuanian | 32.3% (Parakeet v3), 55.3% (Whisper turbo) | over 30% |
 | Maltese | 39.9% (Parakeet v3), 74.9% (Whisper turbo) | over 30% |
 | Swedish | 31.1% (Parakeet v3), 44.3% (Whisper turbo) | over 30% |
-| Tamil | 56.3% (Omnilingual), 69.6% (Dolphin) | over 30% |
-| Telugu | 35.0% (Omnilingual), 60.2% (Dolphin) | over 30% |
-| Marathi | 51.8% (Omnilingual), 66.2% (Dolphin) | over 30% |
-| Gujarati | 38.8% (Omnilingual), 81.6% (Dolphin) | over 30% |
-| Punjabi | 41.0% (Omnilingual), 63.8% (Dolphin) | over 30% |
-| Bengali | 87.7% (Whisper turbo) | far over 30% |
+| Tamil | 48.1% (Omnilingual large), 56.3% (Omnilingual), 69.6% (Dolphin) | over 30% |
+| Marathi | 36.6% (Omnilingual large), 51.8% (Omnilingual), 66.2% (Dolphin) | over 30% |
+| Bengali | 31.9% (Omnilingual large), 87.7% (Whisper turbo) | just over 30% |
 
-Hindi (34.1%), Telugu (35.0%) and Gujarati (38.8%) came closest with Omnilingual. They stay hidden, because
-the bar is the same for every language. A test on more clips, or on a speaker's own
-recordings, could bring them in.
+Bengali came closest (31.9%). It stays hidden, because the bar is the same for every
+language. A test on more clips, or on a speaker's own recordings, could bring it in.
 
 ### Models that failed where they were tried
 
@@ -141,6 +141,15 @@ It failed Hindi (34.1%), Urdu (61.0%), Bengali, Tamil, Telugu (35.0%), Marathi, 
 Punjabi and Korean. Hindi and Urdu clips were often right word for word but written in the
 other language's script: Hindi in Urdu letters, Urdu in Devanagari. The two are spoken almost
 alike, and this build can't be told which one you mean.
+
+### The larger Omnilingual (1B)
+
+The 1B version (1.03 GB, Apache 2.0) passed Hindi (23.1%, better than Whisper turbo's 28.6%,
+so it is now Hindi's first choice) and three new languages: Telugu (24.3%), Gujarati (22.7%)
+and Punjabi (29.4%). It failed Urdu (49.0%), Bengali (31.9%), Tamil (48.1%), Marathi
+(36.6%) and Korean (43.1%). Its times (about 9–11 s a clip) were measured with other tests
+running, so they are slower than it would be on an idle laptop. Like the 300M version it
+writes no punctuation or capitals.
 
 ## Speed findings
 

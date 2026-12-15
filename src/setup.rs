@@ -338,10 +338,10 @@ mod tests {
     #[test]
     fn the_laptop_pick_is_listed_first() {
         use crate::hardware::Power;
-        let low = options_for_laptop("hi", Power::Low);
+        let low = options_for_laptop("ur", Power::Low);
         assert_eq!(low[0].id, "whisper-large-v3-turbo-q5");
         assert_eq!(low.len(), 2, "the other model is still offered");
-        assert_eq!(options_for_laptop("hi", Power::High)[0].id, "whisper-large-v3-turbo-q8");
+        assert_eq!(options_for_laptop("ur", Power::High)[0].id, "whisper-large-v3-turbo-q8");
     }
 
     /// Review finding: a saved language that is no longer offered crashed mello at start-up.
