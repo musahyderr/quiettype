@@ -30,7 +30,23 @@ use wry::WebContext;
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use mello::{instance, paths, setup, typing};
 
-fn main() -> anyhow::Result<()> {
+fn main() {
+    // A windowed program has no terminal to show a problem in, so a problem that stops
+    // Quiet Type from starting (or a crash on the main thread) is shown in a message box.
+    std::panic::set_hook(Box::new(|info| {
+        eprintln!("{info}");
+        if std::thread::current().name() == Some("main") {
+            mello::console::show_problem(&format!("Quiet Type stopped unexpectedly.\n\n{info}"));
+        }
+    }));
+    if let Err(e) = run() {
+        eprintln!("Error: {e:#}");
+        mello::console::show_problem(&format!("Quiet Type couldn't start.\n\n{e:#}"));
+        std::process::exit(1);
+    }
+}
+
+fn run() -> anyhow::Result<()> {
     // 0. Started from a terminal? Print there, in UTF-8 so every script shows (Hindi, Arabic, Chinese…).
     mello::console::attach();
     mello::console::use_utf8();
@@ -50,7 +66,7 @@ fn main() -> anyhow::Result<()> {
     };
 
     // 2. The database: settings, installed models and your history, kept only on this laptop.
-    let conn = db::open(&paths::db_path()).context("Couldn't open mello's database")?;
+    let conn = db::open(&paths::db_path()).context("Couldn't open Quiet Type's database (your settings and history)")?;
 
     // 3. Language and model: asked on first run (with a download), remembered after that.
     //    `-- --choose-language` asks for both again; `-- --choose-model` only the model.

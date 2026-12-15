@@ -38,3 +38,19 @@ pub fn open_own() {
         }
     }
 }
+
+/// Shows a problem in a plain Windows message box: the only place a windowed program can
+/// tell you something went wrong before its own window exists.
+pub fn show_problem(text: &str) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        use windows::core::PCWSTR;
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (body, title) = (wide(text), wide("Quiet Type"));
+        // SAFETY: both strings end in a zero and live until the box is closed.
+        unsafe { MessageBoxW(None, PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
+    }
+    #[cfg(not(windows))]
+    let _ = text;
+}

@@ -45,3 +45,10 @@ part of the registry (`HKCU\...\CurrentVersion\Run`), which Windows reads at sig
 the program without `--open`, so Quiet Type starts by the clock without opening its window.
 Turning the switch off deletes the value, and so does uninstalling. The tests check only how the
 command is written: they never change this laptop's sign-in programs.
+
+## When something goes wrong before the window opens
+
+Without a terminal window, an error at start-up (say, the settings file can't be opened) would
+leave you with nothing at all. `main` now runs the app inside `run()`; if `run()` fails, or the
+main thread crashes, `console::show_problem` shows a plain Windows message box saying what went
+wrong. Started from a terminal, the same text is printed there too.
