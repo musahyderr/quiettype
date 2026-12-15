@@ -94,6 +94,15 @@ Filename: "{app}\{#AppExe}"; Parameters: "--open"; Flags: nowait skipifsilent
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM ""{#AppExe}"" /F"; Flags: runhidden; RunOnceId: "StopQuietType"
 
 [Code]
+// Updating while Quiet Type runs: close it first, so no "close the app" page asks you to.
+// It opens again by itself when the update is done ([Run] above).
+function InitializeSetup(): Boolean;
+var Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM "{#AppExe}" /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := True;
+end;
+
 // Your voices, dictations and settings: removed only if you say so.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var Data: String;
