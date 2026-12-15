@@ -214,7 +214,9 @@ fn main() -> anyhow::Result<()> {
                     notify(AppEvent::Menu(MenuChoice::Open));
                 }
                 let cancel_notify = notify.clone();
-                match Pill::new(target, &mut web_context, move || cancel_notify(AppEvent::Cancel)) {
+                let theme = repo::get_setting(&settings, mello::app::window::THEME_SETTING).ok().flatten()
+                    .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "prism".into());
+                match Pill::new(target, &mut web_context, &theme, move || cancel_notify(AppEvent::Cancel)) {
                     Ok(p) => pill = Some(p),
                     Err(e) => println!("Couldn't show the pill (is Microsoft Edge WebView2 installed?): {e:#}"),
                 }
@@ -359,6 +361,9 @@ fn main() -> anyhow::Result<()> {
             }
             Event::UserEvent(AppEvent::Window(Request::Theme { name })) => {
                 if mello::app::window::THEMES.contains(&name.as_str()) {
+                    if let Some(p) = &pill {
+                        p.set_theme(&name);
+                    }
                     let _ = repo::set_setting(&settings, mello::app::window::THEME_SETTING, &serde_json::Value::String(name));
                 }
             }
@@ -506,6 +511,7 @@ fn voices_on_offer(laptop: &mello::hardware::Laptop) -> serde_json::Value {
                 .into_iter()
                 .map(|m| json!({
                     "id": m.id, "name": m.display_name, "blurb": m.blurb,
+                    "accuracy": mello::catalog::accuracy_line(l.code, m.id),
                     "size": setup::megabytes(m.total_bytes()),
                     "installed": setup::is_downloaded(m),
                     "recommended": Some(m.id) == best,
@@ -634,6 +640,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
             "native": lang.map_or(about.language.as_str(), |l| l.native),
         },
         "model": about.model.map(|m| json!({ "id": m.id, "name": m.display_name, "blurb": m.blurb, "credit": m.credit,
+                   "accuracy": mello::catalog::accuracy_line(&about.language, m.id),
                    "licence": m.licence, "source": m.source_url, "device": format!("This laptop's {}", about.device) })),
         "installed": installed,
         "donate": DONATE_URL,

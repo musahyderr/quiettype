@@ -169,9 +169,9 @@ macro_rules! omnilingual {
 }
 
 /// Languages the larger Omnilingual passed, and is recommended for: Hindi (23.1% words wrong,
-/// against Whisper turbo's 28.6%), and Telugu, Gujarati and Punjabi, which nothing else passed.
-/// It failed Urdu, Bengali, Tamil, Marathi and Korean.
-const OMNILINGUAL_1B_LANGS: &[&str] = &["hi", "te", "gu", "pa"];
+/// against Whisper turbo's 28.6%), and Telugu and Gujarati, which nothing else passed.
+/// It failed Urdu, Bengali, Tamil, Marathi and Korean, and Punjabi (29.4%) at the 25% bar.
+const OMNILINGUAL_1B_LANGS: &[&str] = &["hi", "te", "gu"];
 
 macro_rules! omnilingual_1b {
     ($file:literal) => {
@@ -274,8 +274,8 @@ pub static CATALOG: &[ModelInfo] = &[
         id: "parakeet-tdt-0.6b-v3",
         family: "parakeet",
         languages: PARAKEET_V3_LANGS,
-        display_name: "Parakeet v3 (24 European languages)",
-        blurb: "Fast and accurate. One download covers all 24 of its languages.",
+        display_name: "Parakeet v3 (European languages)",
+        blurb: "Fast and accurate. One download covers all 16 European languages it offers.",
         licence: "CC BY 4.0",
         credit: "Parakeet TDT 0.6B v3 by NVIDIA; ONNX export by the sherpa-onnx project (k2-fsa).",
         source_url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
@@ -313,7 +313,7 @@ pub static CATALOG: &[ModelInfo] = &[
         family: "sense_voice",
         languages: &["zh", "yue", "ja", "ko"],
         display_name: "SenseVoice",
-        blurb: "Fast for Chinese, Cantonese, Japanese and Korean: about a second, where Whisper takes many.",
+        blurb: "Fast for Chinese, Cantonese and Japanese: about a second, where Whisper takes many.",
         licence: "FunASR Model License 1.1",
         credit: "SenseVoice Small by Alibaba (FunAudioLLM); ONNX export by the sherpa-onnx project (k2-fsa).",
         source_url: "https://github.com/FunAudioLLM/SenseVoice",
@@ -417,7 +417,7 @@ pub static CATALOG: &[ModelInfo] = &[
         family: "whisper",
         languages: WHISPER_LANGS,
         display_name: "Whisper large-v3 turbo",
-        blurb: "OpenAI's multilingual Whisper, compressed. Accurate; slower than Parakeet.",
+        blurb: "OpenAI's Whisper, compressed to save space. Careful, but takes several seconds a sentence.",
         licence: "MIT",
         credit: WHISPER_CREDIT,
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
@@ -435,7 +435,7 @@ pub static CATALOG: &[ModelInfo] = &[
         family: "whisper",
         languages: WHISPER_ONLY_LANGS,
         display_name: "Whisper large-v3 turbo (high precision)",
-        blurb: "The same Whisper, less compressed: a little more accurate, bigger and slower.",
+        blurb: "OpenAI's Whisper at high precision: the most careful, but the biggest and slowest.",
         licence: "MIT",
         credit: WHISPER_CREDIT,
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
@@ -477,60 +477,72 @@ pub fn for_language(lang: &str) -> Vec<&'static ModelInfo> {
 }
 
 /// (language, model) pairs that PASSED the real-speech check (`examples/language_check.rs`):
-/// at most 30% of words wrong (20% of characters for Chinese, Cantonese, Japanese and Thai),
-/// on 10 FLEURS clips.
+/// at most 25% of words wrong (20% of characters for Chinese, Cantonese, Japanese and Thai),
+/// on 10 FLEURS clips. The bar was 30%; at 25% Romanian, Vietnamese, Persian and Punjabi went,
+/// and so did Whisper turbo for Hindi (28.6%), which the larger Omnilingual beats (23.1%).
+/// The number is the share of words (characters, for those four) the voice got wrong.
 /// Only these are offered. A pair that failed, or was never checked, stays hidden (fail closed).
 /// Full results, including the failures: `docs/languages.md`.
-pub const PASSED_CHECK: &[(&str, &str)] = &[
-    ("en", "parakeet-tdt-0.6b-v2-en"),     // 2.8% word errors
-    ("en", "whisper-small-en"),            // 4.8%
-    ("en", "whisper-base-en"),             // 6.9%
-    ("bg", "parakeet-tdt-0.6b-v3"),        // 12.5%
-    ("hr", "parakeet-tdt-0.6b-v3"),        // 18.4%
-    ("cs", "parakeet-tdt-0.6b-v3"),        // 20.3%
-    ("nl", "parakeet-tdt-0.6b-v3"),        // 13.8%
-    ("et", "parakeet-tdt-0.6b-v3"),        // 22.0%
-    ("fi", "parakeet-tdt-0.6b-v3"),        // 17.6%
-    ("fr", "parakeet-tdt-0.6b-v3"),        // 10.1%
-    ("de", "parakeet-tdt-0.6b-v3"),        // 9.8%
-    ("it", "parakeet-tdt-0.6b-v3"),        // 3.8%
-    ("pl", "parakeet-tdt-0.6b-v3"),        // 10.2%
-    ("pt", "parakeet-tdt-0.6b-v3"),        // 7.4%
-    ("ro", "parakeet-tdt-0.6b-v3"),        // 27.7%
-    ("sk", "parakeet-tdt-0.6b-v3"),        // 16.8%
-    ("es", "parakeet-tdt-0.6b-v3"),        // 4.5%
-    ("ru", "parakeet-tdt-0.6b-v3"),        // 6.7%
-    ("uk", "parakeet-tdt-0.6b-v3"),        // 8.5%
-    ("hi", "whisper-large-v3-turbo-q8"),   // 28.6%
-    ("ur", "whisper-large-v3-turbo-q8"),   // 22.6%
-    ("ar", "whisper-large-v3-turbo-q8"),   // 19.7%
-    ("ko", "whisper-large-v3-turbo-q8"),   // 18.8%
-    ("id", "whisper-large-v3-turbo-q8"),   // 20.3%
-    ("th", "whisper-large-v3-turbo-q8"),   // 12.1% character errors
-    ("zh", "sense-voice-small"),           // 6.4% character errors, 0.5 s a clip
-    ("yue", "sense-voice-small"),          // 3.4% character errors (written in Traditional)
-    ("ja", "sense-voice-small"),           // 10.5% character errors
-    ("th", "dolphin-small"),               // 15.9% character errors, 0.7 s a clip
-    ("vi", "dolphin-small"),               // 25.1%
-    ("tr", "omnilingual-300m"),            // 23.1%, 2.2 s a clip
-    ("fa", "omnilingual-300m"),            // 27.1%
-    ("hi", "omnilingual-1b"),              // 23.1%, about 10 s a clip with other tests running
-    ("te", "omnilingual-1b"),              // 24.3%
-    ("gu", "omnilingual-1b"),              // 22.7%
-    ("pa", "omnilingual-1b"),              // 29.4%
-    ("ar", "omnilingual-300m"),            // 24.6%, 2.5 s (Whisper turbo: 19.7%, far slower)
-    ("hi", "whisper-large-v3-turbo-q5"),   // 28.8%
-    ("ur", "whisper-large-v3-turbo-q5"),   // 23.7%
-    ("da", "whisper-large-v3-turbo-q5"),   // 24.5%
-    ("el", "whisper-large-v3-turbo-q5"),   // 14.9%
-    ("hu", "whisper-large-v3-turbo-q5"),   // 23.2%
-    ("sl", "whisper-large-v3-turbo-q5"),   // 22.9%
+pub const PASSED_CHECK: &[(&str, &str, f32)] = &[
+    ("en", "parakeet-tdt-0.6b-v2-en", 2.8),       // 2.8% word errors
+    ("en", "whisper-small-en", 4.8),              // 4.8%
+    ("en", "whisper-base-en", 6.9),               // 6.9%
+    ("bg", "parakeet-tdt-0.6b-v3", 12.5),         // 12.5%
+    ("hr", "parakeet-tdt-0.6b-v3", 18.4),         // 18.4%
+    ("cs", "parakeet-tdt-0.6b-v3", 20.3),         // 20.3%
+    ("nl", "parakeet-tdt-0.6b-v3", 13.8),         // 13.8%
+    ("et", "parakeet-tdt-0.6b-v3", 22.0),         // 22.0%
+    ("fi", "parakeet-tdt-0.6b-v3", 17.6),         // 17.6%
+    ("fr", "parakeet-tdt-0.6b-v3", 10.1),         // 10.1%
+    ("de", "parakeet-tdt-0.6b-v3", 9.8),          // 9.8%
+    ("it", "parakeet-tdt-0.6b-v3", 3.8),          // 3.8%
+    ("pl", "parakeet-tdt-0.6b-v3", 10.2),         // 10.2%
+    ("pt", "parakeet-tdt-0.6b-v3", 7.4),          // 7.4%
+    ("sk", "parakeet-tdt-0.6b-v3", 16.8),         // 16.8%
+    ("es", "parakeet-tdt-0.6b-v3", 4.5),          // 4.5%
+    ("ru", "parakeet-tdt-0.6b-v3", 6.7),          // 6.7%
+    ("uk", "parakeet-tdt-0.6b-v3", 8.5),          // 8.5%
+    ("ur", "whisper-large-v3-turbo-q8", 22.6),    // 22.6%
+    ("ar", "whisper-large-v3-turbo-q8", 19.7),    // 19.7%
+    ("ko", "whisper-large-v3-turbo-q8", 18.8),    // 18.8%
+    ("id", "whisper-large-v3-turbo-q8", 20.3),    // 20.3%
+    ("th", "whisper-large-v3-turbo-q8", 12.1),    // 12.1% character errors
+    ("zh", "sense-voice-small", 6.4),             // 6.4% character errors, 0.5 s a clip
+    ("yue", "sense-voice-small", 3.4),            // 3.4% character errors (written in Traditional)
+    ("ja", "sense-voice-small", 10.5),            // 10.5% character errors
+    ("th", "dolphin-small", 15.9),                // 15.9% character errors, 0.7 s a clip
+    ("tr", "omnilingual-300m", 23.1),             // 23.1%, 2.2 s a clip
+    ("hi", "omnilingual-1b", 23.1),               // 23.1%, about 10 s a clip with other tests running
+    ("te", "omnilingual-1b", 24.3),               // 24.3%
+    ("gu", "omnilingual-1b", 22.7),               // 22.7%
+    ("ar", "omnilingual-300m", 24.6),             // 24.6%, 2.5 s (Whisper turbo: 19.7%, far slower)
+    ("ur", "whisper-large-v3-turbo-q5", 23.7),    // 23.7%
+    ("da", "whisper-large-v3-turbo-q5", 24.5),    // 24.5%
+    ("el", "whisper-large-v3-turbo-q5", 14.9),    // 14.9%
+    ("hu", "whisper-large-v3-turbo-q5", 23.2),    // 23.2%
+    ("sl", "whisper-large-v3-turbo-q5", 22.9),    // 22.9%
 ];
 
 /// The models offered for `lang`: those that passed the check, recommended first.
 /// Empty means the language isn't offered.
 pub fn offered_for(lang: &str) -> Vec<&'static ModelInfo> {
-    for_language(lang).into_iter().filter(|m| PASSED_CHECK.contains(&(lang, m.id))).collect()
+    for_language(lang).into_iter().filter(|m| tested_error(lang, m.id).is_some()).collect()
+}
+
+/// The share of words (or characters) this voice got wrong for `lang` in the check, in %.
+pub fn tested_error(lang: &str, id: &str) -> Option<f32> {
+    PASSED_CHECK.iter().find(|(l, m, _)| *l == lang && *m == id).map(|(_, _, err)| *err)
+}
+
+/// Languages written without spaces between words, so the check counts characters.
+pub const COUNTED_IN_CHARACTERS: &[&str] = &["zh", "yue", "ja", "th"];
+
+/// One line for the user: how well this voice did for `lang` in the check, e.g.
+/// "77% of words right in our test".
+pub fn accuracy_line(lang: &str, id: &str) -> Option<String> {
+    let err = tested_error(lang, id)?;
+    let unit = if COUNTED_IN_CHARACTERS.contains(&lang) { "characters" } else { "words" };
+    Some(format!("{:.0}% of {unit} right in our test", 100.0 - err))
 }
 
 /// The model to recommend for `lang` on a laptop of this `power`: the catalog's pick if the
@@ -590,13 +602,10 @@ mod tests {
             assert_eq!(recommended_for(lang, Power::High).unwrap().id, "sense-voice-small", "{lang}");
         }
         assert_eq!(recommended_for("ko", Power::High).unwrap().id, "whisper-large-v3-turbo-q8", "Korean failed SenseVoice");
-        for lang in ["th", "vi"] {
-            assert_eq!(recommended_for(lang, Power::Low).unwrap().id, "dolphin-small", "{lang}");
-        }
+        assert_eq!(recommended_for("th", Power::Low).unwrap().id, "dolphin-small");
+        assert!(recommended_for("vi", Power::Low).is_none(), "Vietnamese is under the 25% bar");
         assert!(offered_for("hi").iter().all(|m| m.id != "dolphin-small"), "Dolphin failed Hindi");
-        for lang in ["tr", "fa"] {
-            assert_eq!(recommended_for(lang, Power::High).unwrap().id, "omnilingual-300m", "{lang}");
-        }
+        assert_eq!(recommended_for("tr", Power::High).unwrap().id, "omnilingual-300m");
         // Arabic: Whisper turbo where the laptop can run it, Omnilingual (light) where it can't.
         assert_eq!(recommended_for("ar", Power::High).unwrap().id, "whisper-large-v3-turbo-q8");
         assert_eq!(recommended_for("ar", Power::Low).unwrap().id, "omnilingual-300m");
@@ -609,7 +618,7 @@ mod tests {
 
     #[test]
     fn hindi_offers_omnilingual_large_first() {
-        assert_eq!(offered_ids("hi"), ["omnilingual-1b", "whisper-large-v3-turbo-q5", "whisper-large-v3-turbo-q8"]);
+        assert_eq!(offered_ids("hi"), ["omnilingual-1b"], "Whisper turbo got 28.6%, over the 25% bar");
         assert_eq!(offered_ids("ur"), ["whisper-large-v3-turbo-q8", "whisper-large-v3-turbo-q5"], "it failed Urdu");
         assert!(ids("hi").contains(&"whisper-small-q5"), "the catalog still knows it; it just failed");
     }
@@ -619,7 +628,7 @@ mod tests {
     fn only_models_that_passed_the_check_are_offered() {
         for code in crate::languages::LANGUAGES.iter().map(|l| l.code) {
             for m in offered_for(code) {
-                assert!(PASSED_CHECK.contains(&(code, m.id)), "{code} {}", m.id);
+                assert!(tested_error(code, m.id).is_some(), "{code} {}", m.id);
             }
         }
         // Whisper small failed Hindi and Urdu and was never checked elsewhere: offered nowhere.
@@ -629,9 +638,18 @@ mod tests {
 
     #[test]
     fn every_passed_pair_is_a_real_model_for_that_language() {
-        for (lang, id) in PASSED_CHECK {
+        for (lang, id, err) in PASSED_CHECK {
             assert!(find(id).is_some_and(|m| m.serves(lang)), "{lang} {id}");
+            let bar = if COUNTED_IN_CHARACTERS.contains(lang) { 20.0 } else { 25.0 };
+            assert!((0.0..=bar).contains(err), "{lang} {id}: {err}% is over the {bar}% bar");
         }
+    }
+
+    #[test]
+    fn accuracy_is_said_in_plain_words() {
+        assert_eq!(accuracy_line("en", "parakeet-tdt-0.6b-v2-en").unwrap(), "97% of words right in our test");
+        assert_eq!(accuracy_line("zh", "sense-voice-small").unwrap(), "94% of characters right in our test");
+        assert_eq!(accuracy_line("en", "whisper-small-q5"), None, "never checked for English");
     }
 
     #[test]

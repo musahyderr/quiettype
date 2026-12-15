@@ -403,3 +403,39 @@ mod tests {
         assert_eq!(chosen.id, "whisper-base-en");
     }
 }
+
+#[cfg(test)]
+mod every_language {
+    use crate::hardware::Power;
+
+    /// Every offered language must have voices on every kind of laptop, exactly one
+    /// recommended, and a line saying what each voice is.
+    #[test]
+    fn every_offered_language_has_voices_a_pick_and_a_line_on_every_laptop() {
+        for lang in crate::languages::offered() {
+            for power in [Power::Low, Power::Medium, Power::High] {
+                let voices = super::options_for_laptop(lang.code, power);
+                assert!(!voices.is_empty(), "{} has no voice on a {power:?} laptop", lang.code);
+                let best = crate::catalog::recommended_for(lang.code, power).expect("a pick");
+                assert_eq!(voices[0].id, best.id, "{} {power:?}: the pick comes first", lang.code);
+                for v in &voices {
+                    assert!(v.blurb.len() > 20, "{}: {} has no line", lang.code, v.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "prints what each language offers; run with --nocapture"]
+    fn print_every_language() {
+        for lang in crate::languages::offered() {
+            for power in [Power::Low, Power::High] {
+                let voices: Vec<_> = super::options_for_laptop(lang.code, power).iter().map(|m| m.id).collect();
+                println!("{:4} {:7} {}", lang.code, format!("{power:?}"), voices.join(", "));
+            }
+        }
+        for m in crate::catalog::CATALOG {
+            println!("{}: {}", m.id, m.blurb);
+        }
+    }
+}

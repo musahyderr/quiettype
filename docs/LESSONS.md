@@ -189,3 +189,15 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** 30 and 40 dB quieter were fine (3.8% words wrong, as normal). At 50 dB (loudest moment 0.0016) mello typed 14.7%, while the model read the same audio in one go at 6.2%: the boost stopped at 30x, so speech stayed under the fixed silence line (0.01) and quiet words at the edges of each piece were trimmed off.
 - **Fix:** the boost may go up to 300x (still only when a voice stands 8x above the room's hiss). 50 dB down: 4.7%; normal and far-with-noise unchanged.
 - **Rule:** any fixed loudness line (silence, speech) must sit after the boost, and the boost must reach it for every level a real microphone can give. Test at the extremes, not just the usual level.
+
+## The pill ignored the colour theme (2026-12-15)
+- **What happened:** picking a colour theme changed the app window, but the pill at the bottom of the screen always showed the Original rainbow.
+- **Root cause:** the pill is a separate page with its own hard-coded copy of the colours; nothing told it which theme was picked.
+- **Fix:** Rust gives the pill the saved theme when it is made and passes on every change (`pill.theme`). Its glow and glass tint follow the theme; a test checks its colours match the window's.
+- **Rule:** when two pages show the same design, one setting must drive both, and a test must compare their copies of shared values.
+
+## A voice's line spoke about a voice that wasn't there (2026-12-15)
+- **What happened:** Whisper (high precision) said "The same Whisper, less compressed", but for Arabic the other Whisper isn't offered; SenseVoice claimed Korean, which it failed; Parakeet said 24 languages where mello offers 16.
+- **Root cause:** the lines were written per model, while the lists are shown per language and filtered by the test results.
+- **Fix:** every line stands alone and claims only what passed; each voice now also shows its tested accuracy for the chosen language.
+- **Rule:** text shown in a filtered list must make sense with any of its neighbours missing; check it against the list each language really gets.

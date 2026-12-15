@@ -56,6 +56,7 @@ impl Pill {
     pub fn new<T>(
         target: &EventLoopWindowTarget<T>,
         context: &mut WebContext,
+        theme: &str,
         on_cancel: impl Fn() + 'static,
     ) -> anyhow::Result<Self> {
         let window = WindowBuilder::new()
@@ -77,7 +78,7 @@ impl Pill {
         let card = Rc::new(Cell::new(None));
         let page_card = card.clone();
         let view = WebViewBuilder::new_with_web_context(context)
-            .with_html(PAGE)
+            .with_html(PAGE.replace("PILL_THEME", theme))
             .with_transparent(true)
             .with_focused(false)
             // MELLO_PILL_STATS=1 prints the pill's frame rate and drawing cost.
@@ -146,6 +147,11 @@ impl Pill {
             Status::Idle | Status::Paused => "pill.idle()",
         };
         self.run(call);
+    }
+
+    /// The colour theme picked in the app window: the pill's glow and glass follow it.
+    pub fn set_theme(&self, name: &str) {
+        self.run(&format!("pill.theme({})", js_string(name)));
     }
 
     pub fn show_level(&self, level: f32) {
@@ -297,5 +303,28 @@ mod tests {
         for message in ["\"cancel\"", "`card:"] {
             assert!(PAGE.contains(message), "ui/pill.html never sends {message}");
         }
+    }
+
+    #[test]
+    fn the_pill_wears_the_same_colours_as_the_window() {
+        assert!(PAGE.contains("useTheme(\"PILL_THEME\")"), "the pill must start in the saved theme");
+        // The pill's glow colours must be the ones the app window shows for each theme.
+        let numbers = |s: &str| -> Vec<u32> {
+            s.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).filter_map(|n| n.parse().ok()).collect()
+        };
+        let between = |text: &'static str, from: &str, to: &str| -> &'static str {
+            let a = text.find(from).unwrap_or_else(|| panic!("{from}")) + from.len();
+            &text[a..a + text[a..].find(to).unwrap()]
+        };
+        let app = include_str!("../../ui/app.html");
+        let scenes = include_str!("../../ui/scenes.js");
+        let glows = between(PAGE, "const THEME_GLOWS = {", "};");
+        assert_eq!(numbers(between(glows, "prism:", "\n")), numbers(between(app, "pill: [", "] }")), "prism");
+        for theme in ["candy", "lagoon", "aero"] {
+            let pill = numbers(between(glows, &format!("{theme}:"), "\n"));
+            let scene = numbers(between(between(scenes, "const SCENE_GLOWS = {", "\n};"), &format!("{theme}: ["), "\n  ]"));
+            assert_eq!(pill, scene, "{theme}");
+        }
+        assert_eq!(numbers(glows).len(), 4 * 6 * 3, "four themes, six colours each");
     }
 }

@@ -12,7 +12,11 @@ every result, including the failures. The code's copy of the passes is `catalog:
 - **Score:** word error rate (WER), the share of words wrong, missing or extra, after removing
   punctuation and capitals. For Chinese, Cantonese, Japanese and Thai, which don't put spaces
   between words, character error rate (CER) is used instead.
-- **Pass:** WER ≤ 30%, or CER ≤ 20%. The same bar for every language.
+- **Pass:** WER ≤ 25%, or CER ≤ 20%. The same bar for every language. (It was 30% until
+  15 December 2026; raising it took out Romanian, Vietnamese, Persian, Punjabi and Whisper
+  turbo for Hindi.)
+- **Shown in the app:** each voice shows its score as "N% of words right in our test"
+  (characters, for the four languages above), from `catalog::accuracy_line`.
 - **Fairness:** every clip is brought to a normal volume first. A few FLEURS recordings are
   so quiet that mello's silence trimmer would throw them away, and that would test the
   recording rather than the model.
@@ -21,7 +25,7 @@ every result, including the failures. The code's copy of the passes is `catalog:
 
 ## Results (December 2026)
 
-### Offered: 36 languages
+### Offered: 32 languages
 
 | Language | Model | Error | Time per clip |
 |---|---|---|---|
@@ -43,7 +47,6 @@ every result, including the failures. The code's copy of the passes is `catalog:
 | Croatian | Parakeet v3 | 18.4% | 1.9 s |
 | Czech | Parakeet v3 | 20.3% | 2.2 s |
 | Estonian | Parakeet v3 | 22.0% | 2.4 s |
-| Romanian | Parakeet v3 | 27.7% | 3.4 s |
 | Greek | Whisper turbo | 14.9% | 16.7 s |
 | Slovenian | Whisper turbo | 22.9% | 8.6 s |
 | Hungarian | Whisper turbo | 23.2% | 21.5 s |
@@ -53,39 +56,41 @@ every result, including the failures. The code's copy of the passes is `catalog:
 | Chinese (Mandarin) | SenseVoice | 6.4% CER | 0.5 s |
 | Japanese | SenseVoice | 10.5% CER | 0.5 s |
 | Thai | Dolphin | 15.9% CER | 0.7 s |
-| Vietnamese | Dolphin | 25.1% | 0.9 s |
 | Turkish | Omnilingual | 23.1% | 2.2 s |
 | Arabic | Omnilingual | 24.6% | 2.5 s |
-| Persian | Omnilingual | 27.1% | 2.7 s |
 | Gujarati | Omnilingual (large) | 22.7% | 10.8 s* |
 | Hindi | Omnilingual (large) | 23.1% | 10.9 s* |
 | Telugu | Omnilingual (large) | 24.3% | 8.8 s* |
-| Punjabi | Omnilingual (large) | 29.4% | 10.6 s* |
 | Korean | Whisper turbo (high precision) | 18.8% | 25.4 s* |
 | Arabic | Whisper turbo (high precision) | 19.7% | 35.5 s* |
 | Indonesian | Whisper turbo (high precision) | 20.3% | 9.7 s |
 | Urdu | Whisper turbo (high precision) | 22.6% | 13.6 s |
 | Urdu | Whisper turbo | 23.7% | 22.2 s |
-| Hindi | Whisper turbo (high precision) | 28.6% | 11.5 s |
-| Hindi | Whisper turbo | 28.8% | 13.5 s |
 
 \* Measured while something else was using the laptop. Hindi's time on an idle laptop was
 about a third of its time on a busy one.
 
-### Not offered: 7 languages
+### Not offered: 11 languages
 
 | Language | Best result | Why it's hidden |
 |---|---|---|
-| Latvian | 35.5% (Whisper turbo), 58.5% (Parakeet v3) | over 30% |
-| Lithuanian | 32.3% (Parakeet v3), 55.3% (Whisper turbo) | over 30% |
-| Maltese | 39.9% (Parakeet v3), 74.9% (Whisper turbo) | over 30% |
-| Swedish | 31.1% (Parakeet v3), 44.3% (Whisper turbo) | over 30% |
-| Tamil | 48.1% (Omnilingual large), 56.3% (Omnilingual), 69.6% (Dolphin) | over 30% |
-| Marathi | 36.6% (Omnilingual large), 51.8% (Omnilingual), 66.2% (Dolphin) | over 30% |
-| Bengali | 31.9% (Omnilingual large), 87.7% (Whisper turbo) | just over 30% |
+| Latvian | 35.5% (Whisper turbo), 58.5% (Parakeet v3) | over 25% |
+| Lithuanian | 32.3% (Parakeet v3), 55.3% (Whisper turbo) | over 25% |
+| Maltese | 39.9% (Parakeet v3), 74.9% (Whisper turbo) | over 25% |
+| Swedish | 31.1% (Parakeet v3), 44.3% (Whisper turbo) | over 25% |
+| Tamil | 48.1% (Omnilingual large), 56.3% (Omnilingual), 69.6% (Dolphin) | over 25% |
+| Marathi | 36.6% (Omnilingual large), 51.8% (Omnilingual), 66.2% (Dolphin) | over 25% |
+| Bengali | 31.9% (Omnilingual large), 87.7% (Whisper turbo) | over 25% |
+| Vietnamese | 25.1% (Dolphin) | just over 25% |
+| Persian | 27.1% (Omnilingual) | over 25% |
+| Romanian | 27.7% (Parakeet v3) | over 25% |
+| Punjabi | 29.4% (Omnilingual large), 41.0% (Omnilingual) | over 25% |
 
-Bengali came closest (31.9%). It stays hidden, because the bar is the same for every
-language. A test on more clips, or on a speaker's own recordings, could bring it in.
+Vietnamese came closest (25.1%). These stay hidden because the bar is the same for every
+language. A test on more clips, or on a speaker's own recordings, could bring them in.
+
+Hindi's Whisper turbo voices (28.6% and 28.8%) are hidden too; Hindi keeps the larger
+Omnilingual (23.1%).
 
 ### Models that failed where they were tried
 
@@ -145,8 +150,8 @@ alike, and this build can't be told which one you mean.
 ### The larger Omnilingual (1B)
 
 The 1B version (1.03 GB, Apache 2.0) passed Hindi (23.1%, better than Whisper turbo's 28.6%,
-so it is now Hindi's first choice) and three new languages: Telugu (24.3%), Gujarati (22.7%)
-and Punjabi (29.4%). It failed Urdu (49.0%), Bengali (31.9%), Tamil (48.1%), Marathi
+so it is now Hindi's only voice) and two new languages: Telugu (24.3%) and Gujarati (22.7%).
+Punjabi (29.4%) passed the old 30% bar but not today's 25%. It failed Urdu (49.0%), Bengali (31.9%), Tamil (48.1%), Marathi
 (36.6%) and Korean (43.1%). Its times (about 9–11 s a clip) were measured with other tests
 running, so they are slower than it would be on an idle laptop. Like the 300M version it
 writes no punctuation or capitals.
