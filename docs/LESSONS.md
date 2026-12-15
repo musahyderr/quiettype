@@ -248,3 +248,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **What happened:** you pressed K (press to start and stop), then picked Right Ctrl while it listened. The dictation waited for K to stop it, but K was no longer the talk key, so the pill stayed.
 - **Fix:** clicking Change while mello is listening cancels that dictation first, like the ×.
 - **Rule:** when a setting changes what ends an action, end or cancel any action already running under the old setting.
+
+## "White lines under the drop" were a shooting star (2026-12-15)
+- **What happened:** you saw short white dashes under the Talk page's drop. Reading the drop's code found nothing, and frames taken while it ran showed nothing either.
+- **Root cause:** the night-sky theme sent a thin shooting star across the window every 5–11 s. It passes in under a second, so in a screenshot it shows as a broken white line near the drop. Frames taken right after the page loaded caught it.
+- **Fix:** the night sky has no shooting star now. Stars and rising motes stay.
+- **Rule:** when a glitch can't be found in the code under suspicion, photograph the real window over time (several frames, including just after it opens) before changing anything. And a moving effect that only lasts a moment must still look right frozen in a screenshot.
