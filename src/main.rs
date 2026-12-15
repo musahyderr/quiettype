@@ -508,6 +508,13 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => println!("Welcome finished."),
+            Event::UserEvent(AppEvent::Window(Request::StartWithWindows { on })) => {
+                match mello::autostart::set(on) {
+                    Ok(()) => println!("Start with Windows {}.", if on { "on" } else { "off" }),
+                    Err(e) => eprintln!("Couldn't change starting with Windows: {e:#}"),
+                }
+                if let Some(w) = &app_window { w.send(&json!({ "start_with_windows": mello::autostart::is_on() })); }
+            }
             Event::UserEvent(AppEvent::Window(Request::WindowDrag)) => {
                 if let Some(w) = &app_window { w.drag(); }
             }
@@ -807,6 +814,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto".into()),
         "status": status_name(status),
         "sounds": sound::is_on(),
+        "start_with_windows": mello::autostart::is_on(),
         "pill_words": mello::control::live_words(),
         "mics": mic_state(),
         "quiet_tip": repo::get_setting(conn, QUIET_TIP_OPEN).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false),

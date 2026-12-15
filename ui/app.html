@@ -587,6 +587,7 @@ body.welcoming .app { visibility: hidden; }
               <button data-id="auto" role="radio">Auto</button><button data-id="full" role="radio">Full</button><button data-id="light" role="radio">Light</button><button data-id="still" role="radio">Still</button></div></div>
           <div class="qt-group-title">Listening</div>
           <div class="row"><div><div class="t">Pause</div><div class="d">Quiet Type ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
+          <div class="row"><div><div class="t">Start with Windows</div><div class="d">Quiet Type waits by the clock when you sign in, ready for your key.</div></div><input type="checkbox" class="switch" id="autostart" aria-label="Start with Windows"></div>
           <div class="qt-group-title">Your data</div>
           <div class="row"><div><div class="t">Data folder</div><div class="d">Your history, voices and word list, kept only on this laptop.</div></div><button class="button ghost" id="folder">Open</button></div>
         </section>
@@ -1502,6 +1503,7 @@ function showStatus(s) {
   $("paused").checked = s === "paused";
 }
 $("sounds").addEventListener("change", (e) => ask({ do: "sounds", on: e.target.checked }));
+$("autostart").addEventListener("change", (e) => ask({ do: "start_with_windows", on: e.target.checked }));
 $("pillwords").addEventListener("change", (e) => ask({ do: "pill_words", on: e.target.checked }));
 $("paused").addEventListener("change", (e) => ask({ do: "pause", on: e.target.checked }));
 
@@ -2130,6 +2132,7 @@ window.app = {
     if (msg.talk_mode) showTalkMode(msg.talk_mode);
     if (msg.status) showStatus(msg.status);
     if (msg.sounds != null) $("sounds").checked = msg.sounds;
+    if (msg.start_with_windows != null) $("autostart").checked = msg.start_with_windows;
     if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
     if (msg.mics) showMics(msg.mics);
     if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;

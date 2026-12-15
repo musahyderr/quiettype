@@ -326,5 +326,10 @@
   "{0}% of words right in our test": "{0} % der Wörter in unserem Test richtig",
   "{0}: starting…": "{0}: startet …",
   "{0}: {1} of {2}": "{0}: {1} von {2}",
-  "✓ checked": "✓ geprüft"
+  "✓ checked": "✓ geprüft",
+  "Start with Windows": "Mit Windows starten",
+  "Quiet Type waits by the clock when you sign in, ready for your key.": "Quiet Type wartet nach der Anmeldung neben der Uhr, bereit für deine Taste.",
+  "Minimise": "Minimieren",
+  "Maximise": "Maximieren",
+  "Close": "Schließen"
 }

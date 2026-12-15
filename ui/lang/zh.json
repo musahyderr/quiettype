@@ -326,5 +326,10 @@
   "{0}% of words right in our test": "词语正确率 {0}%（我们的测试）",
   "{0}: starting…": "{0}：正在开始……",
   "{0}: {1} of {2}": "{0}：{1}，共 {2}",
-  "✓ checked": "✓ 已检查"
+  "✓ checked": "✓ 已检查",
+  "Start with Windows": "开机时启动",
+  "Quiet Type waits by the clock when you sign in, ready for your key.": "登录后，Quiet Type 在时钟旁待命，随时响应你的按键。",
+  "Minimise": "最小化",
+  "Maximise": "最大化",
+  "Close": "关闭"
 }

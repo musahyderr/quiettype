@@ -36,3 +36,12 @@ Now a small script sets `--z` from the window's width (1 for a normal window, up
 full screen), and the CSS `zoom` property scales the side menu, the page and the status line
 by it. The side margin (`--gutter`) is worked out in the scaled page's own pixels, so
 everything stays centred.
+
+## Start with Windows moved into Settings
+
+The installer used to ask about starting with Windows; with no installer pages left, the switch
+lives in Settings → Listening. `src/autostart.rs` writes one value, "Quiet Type", in your own
+part of the registry (`HKCU\...\CurrentVersion\Run`), which Windows reads at sign-in. It names
+the program without `--open`, so Quiet Type starts by the clock without opening its window.
+Turning the switch off deletes the value, and so does uninstalling. The tests check only how the
+command is written: they never change this laptop's sign-in programs.

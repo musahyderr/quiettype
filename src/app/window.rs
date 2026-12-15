@@ -84,6 +84,8 @@ pub enum Request {
     PickKey,
     /// Go back to Right Ctrl as the talk key.
     DefaultKey,
+    /// Start Quiet Type, by the clock, when you sign in to Windows.
+    StartWithWindows { on: bool },
     /// The window's own title bar (Windows' white one is turned off): move the window
     /// while the mouse is held on the bar.
     WindowDrag,
@@ -286,6 +288,7 @@ mod tests {
         assert_eq!(Request::read(r#"{"do":"pick_key"}"#), Some(Request::PickKey));
         assert_eq!(Request::read(r#"{"do":"default_key"}"#), Some(Request::DefaultKey));
         assert_eq!(Request::read(r#"{"do":"pill_words","on":false}"#), Some(Request::PillWords { on: false }));
+        assert_eq!(Request::read(r#"{"do":"start_with_windows","on":true}"#), Some(Request::StartWithWindows { on: true }));
         assert_eq!(Request::read(r#"{"do":"window_drag"}"#), Some(Request::WindowDrag));
         assert_eq!(Request::read(r#"{"do":"window_minimize"}"#), Some(Request::WindowMinimize));
         assert_eq!(Request::read(r#"{"do":"window_maximize"}"#), Some(Request::WindowMaximize));

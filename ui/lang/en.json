@@ -326,5 +326,10 @@
   "{0}% of words right in our test": "{0} is a number.",
   "{0}: starting…": "{0} is a voice name.",
   "{0}: {1} of {2}": "Download progress: {0} voice name, {1} and {2} sizes.",
-  "✓ checked": "Keep the ✓."
+  "✓ checked": "Keep the ✓.",
+  "Start with Windows": "Settings switch: start the app when you sign in to Windows.",
+  "Quiet Type waits by the clock when you sign in, ready for your key.": "Under Start with Windows. 'By the clock' means the taskbar corner.",
+  "Minimise": "Title bar button.",
+  "Maximise": "Title bar button.",
+  "Close": "Title bar button: closes the window; Quiet Type keeps running by the clock."
 }

@@ -326,5 +326,10 @@
   "{0}% of words right in our test": "{0}% слов верно в нашем тесте",
   "{0}: starting…": "{0}: запускаем…",
   "{0}: {1} of {2}": "{0}: {1} из {2}",
-  "✓ checked": "✓ проверено"
+  "✓ checked": "✓ проверено",
+  "Start with Windows": "Запускать вместе с Windows",
+  "Quiet Type waits by the clock when you sign in, ready for your key.": "Quiet Type ждёт у часов после входа в систему, готовый к вашей клавише.",
+  "Minimise": "Свернуть",
+  "Maximise": "Развернуть",
+  "Close": "Закрыть"
 }

@@ -22,3 +22,4 @@ pub mod app;
 pub mod control;
 pub mod i18n;
 pub mod history;
+pub mod autostart;
