@@ -281,3 +281,15 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **What happened:** the last-7 rule deleted older dictations, but SQLite only marks deleted rows free; the words stayed readable in mello.db. A test that searched the raw file found them.
 - **Fix:** `secure_delete` on, the write-ahead log emptied after a delete, and old free space rewritten once at start.
 - **Rule:** "deleted" must mean unreadable on disk. Prove it by searching the raw file, and check the test fails without the fix.
+
+## GitHub ran out of build minutes on the private repo (2026-12-16)
+
+- **What happened:** a PR's build failed in 2 seconds with no steps. The note said the job wasn't
+  started because of the spending limit.
+- **Root cause:** private repos get 2,000 free Actions minutes a month, and Windows minutes count
+  double. Each ~20-minute installer build used ~40; many pushes to one PR used them all.
+- **Fix:** the repo went public (free minutes) as planned. A $0 budget meant nothing was charged.
+- **Rule:** a build that fails before any step ran is not a code failure: read the check's
+  annotation first. On private repos, batch commits before pushing and cancel runs that a newer
+  push makes pointless.
+

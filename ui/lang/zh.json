@@ -331,5 +331,18 @@
   "Quiet Type waits by the clock when you sign in, ready for your key.": "登录后，Quiet Type 在时钟旁待命，随时响应你的按键。",
   "Minimise": "最小化",
   "Maximise": "最大化",
-  "Close": "关闭"
+  "Close": "关闭",
+  "Text size": "文字大小",
+  "How big Quiet Type's words and buttons are.": "Quiet Type 的文字和按钮的大小。",
+  "Small": "小",
+  "Medium": "中",
+  "Large": "大",
+  "No Right Ctrl on your keyboard? Pick another key": "键盘上没有右 Ctrl？选择另一个按键",
+  "Something wrong?": "遇到问题？",
+  "Copy details for a bug report": "复制错误报告所需的信息",
+  "Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.": "你的版本、Windows、语音和设置，可直接粘贴到邮件或 GitHub 问题中。不会发送任何内容，也绝不包含你的听写。",
+  "Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and \"Let desktop apps access your microphone\", in Windows' privacy settings.": "Windows 正在阻止麦克风，所以 Quiet Type 只能听到静音。请在 Windows 隐私设置中打开麦克风访问权限，以及“允许桌面应用访问你的麦克风”。",
+  "Open privacy settings": "打开隐私设置",
+  "Windows is blocking the microphone.": "Windows 正在阻止麦克风。",
+  "That app runs as administrator, so Windows won't let Quiet Type type into it. Your words are copied: press Ctrl+V.": "该应用以管理员身份运行，Windows 不允许 Quiet Type 在其中输入。你的文字已复制：请按 Ctrl+V。"
 }

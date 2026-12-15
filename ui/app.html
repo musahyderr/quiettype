@@ -82,7 +82,7 @@ button { cursor: pointer; }
    space to their left and right is equal; the bottom bar lines up with both. */
 :root { --z: 1; --gutter: max(20px, calc((100vw / var(--z) - 1052px) / 2)); }
 /* A big window shows a bigger page, not a wide empty margin: everything is scaled by --z,
-   set from the window's width (1 for a normal window, up to 1.55 on a full screen). The gutter
+   set from the window's width (1 for a normal window, up to 1.3 on a full screen) and the Text size setting. The gutter
    is worked out in the scaled page's own pixels, so it stays centred. */
 .qt-rail, .qt-page, .qt-statusbar, .w-top, .w-stage, .w-dots { zoom: var(--z); }
 .qt-page > section { display: none; }
@@ -410,6 +410,9 @@ body.welcoming .app { visibility: hidden; }
 .qt-titlebar svg { width: 10px; height: 10px; }
 .app { box-sizing: border-box; padding-top: var(--bar); }
 .welcome { top: var(--bar); }
+.w-keys { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.w-nokey { font-size: 13px; }
+.w-key.waiting { animation: hk-wait 1s ease-in-out infinite alternate; }
 </style>
 </head>
 <body data-status="ready">
@@ -471,8 +474,9 @@ body.welcoming .app { visibility: hidden; }
       <p class="w-p" data-key-line="Click in the box, hold {0}, say something, and let go."></p>
       <p class="w-wait" id="wtrywait" hidden>Your voice is still getting ready. Try it once it's done; you can watch it in Voices.</p>
       <div class="w-try">
-        <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd></div>
+        <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd><button class="link w-nokey" id="wnokey">No Right Ctrl on your keyboard? Pick another key</button></div>
         <div class="w-mic" aria-label="Microphone level"><span>Microphone</span><div class="w-meter" id="wmeter"><i></i></div></div>
+        <p class="w-wait" id="wmicblocked" hidden>Windows is blocking the microphone. <button class="link" data-micprivacy>Open privacy settings</button></p>
         <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box" data-hint="Your words will appear here." data-raw></div>
         <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
       </div>
@@ -519,6 +523,10 @@ body.welcoming .app { visibility: hidden; }
           <div class="qt-group-title">Sound</div>
           <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when Quiet Type starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
           <div class="qt-group-title">Microphone</div>
+          <div class="mic-tip" id="micblocked" hidden>
+            <p>Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and "Let desktop apps access your microphone", in Windows' privacy settings.</p>
+            <div class="mic-tip-actions"><button class="button" data-micprivacy>Open privacy settings</button></div>
+          </div>
           <div class="mic-tip" id="mictip" hidden>
             <p>Your last few dictations were quiet. Quiet Type turns quiet sound up, but a louder microphone hears you better from across the room.</p>
             <div class="mic-tip-actions"><button class="button" id="mictipup">Turn it up for me</button><button class="button ghost" id="mictipno">Not now</button></div>
@@ -585,6 +593,9 @@ body.welcoming .app { visibility: hidden; }
           <div class="row"><div><div class="t">Background motion</div><div class="d">Light and Still keep scrolling smooth on older laptops. Auto chooses for you.</div></div>
             <div class="applangs seg" id="motion" role="radiogroup" aria-label="Background motion">
               <button data-id="auto" role="radio">Auto</button><button data-id="full" role="radio">Full</button><button data-id="light" role="radio">Light</button><button data-id="still" role="radio">Still</button></div></div>
+          <div class="row"><div><div class="t">Text size</div><div class="d">How big Quiet Type's words and buttons are.</div></div>
+            <div class="applangs seg" id="textsize" role="radiogroup" aria-label="Text size">
+              <button data-id="small" role="radio">Small</button><button data-id="medium" role="radio">Medium</button><button data-id="large" role="radio">Large</button></div></div>
           <div class="qt-group-title">Listening</div>
           <div class="row"><div><div class="t">Pause</div><div class="d">Quiet Type ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
           <div class="row"><div><div class="t">Start with Windows</div><div class="d">Quiet Type waits by the clock when you sign in, ready for your key.</div></div><input type="checkbox" class="switch" id="autostart" aria-label="Start with Windows"></div>
@@ -616,6 +627,8 @@ body.welcoming .app { visibility: hidden; }
           <div class="row"><div><div class="t">Every trip online is written down</div><div class="d">Quiet Type keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is only a voice download.</div></div></div>
           <div class="row"><div><div class="t">Only your last 7 dictations are kept</div><div class="d">Their text and sound stay in Quiet Type's folder on this laptop, so you can play them back in History. Each new one deletes the oldest, and nothing is ever uploaded.</div></div></div>
 
+          <div class="qt-group-title">Something wrong?</div>
+          <div class="row"><div><div class="t">Copy details for a bug report</div><div class="d">Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.</div></div><button class="button ghost" id="bugcopy">Copy</button></div>
           <div class="qt-group-title">Questions</div>
           <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. Quiet Type uses the internet only to download a voice you choose.</p></details>
           <details class="faq"><summary>Do I need an account?</summary><p>No. There's no sign-up, no email address and no tracking.</p></details>
@@ -658,14 +671,23 @@ SCENES_JS
 // Talking to Rust: requests go out as JSON; answers come back through app.receive().
 const ask = (msg) => window.ipc && window.ipc.postMessage(JSON.stringify(msg));
 
+// Text size (Settings), saved with your other settings; "medium" until the app says otherwise.
+let textSizeNow = "medium";
+const textSize = () => textSizeNow;
+let refit = () => {};
 // Bigger window, bigger page (see --z in the styles): scaled by the window's width, so the
 // page reaches out towards the sides; the page scrolls, so height doesn't limit it.
 (() => {
   const fit = () => {
-    const z = Math.min(1.55, Math.max(1, innerWidth / 1180));
+    const grow = Math.min(1.3, Math.max(1, innerWidth / 1180));
+    const z = grow * ({ small: 0.88, medium: 1, large: 1.15 }[textSize()] || 1);
     document.documentElement.style.setProperty("--z", z.toFixed(3));
   };
   addEventListener("resize", fit);
+  const mark = () => document.querySelectorAll("#textsize button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === textSize())));
+  document.querySelectorAll("#textsize button").forEach((b) => (b.onclick = () => { textSizeNow = b.dataset.id; ask({ do: "text_size", size: b.dataset.id }); mark(); fit(); }));
+  refit = () => { mark(); fit(); };
+  mark();
   fit();
 })();
 
@@ -2020,6 +2042,23 @@ window.addEventListener("keydown", (e) => {
   }
 }, true);
 $("hkdefault").onclick = () => ask({ do: "default_key" });
+// About → Copy details for a bug report: facts about the setup only, never your dictations.
+const REPORT = {};
+$("bugcopy").onclick = () => {
+  const lines = [
+    "Quiet Type " + (REPORT.version || "?"),
+    "Windows: " + ((navigator.userAgent.match(/Windows NT [\d.]+/) || ["?"])[0]) + ", " + (navigator.hardwareConcurrency || "?") + " processor threads",
+    "Voice: " + (REPORT.voice || "none yet") + (REPORT.lang ? " (" + REPORT.lang + ")" : ""),
+    "Talk key: " + HOTKEY + ", " + (REPORT.talk || "?"),
+    "App language: " + i18n.lang + ", screen " + screen.width + "x" + screen.height + ", text size " + textSize(),
+    "",
+    "What happened:",
+  ];
+  ask({ do: "copy", text: lines.join("\n") });
+  $("bugcopy").textContent = "Copied"; setTimeout(() => ($("bugcopy").textContent = "Copy"), 2000);
+};
+// In the welcome: many small laptops have no Right Ctrl. Same picking as Talk's Change button.
+$("wnokey").onclick = () => { $("hkchange").onclick(); $("wkey").textContent = "Press a key…"; $("wkey").classList.add("waiting"); };
 // How you talk: hold, tap, or press to start and stop.
 const TALK_HOW = {
   either: "Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.",
@@ -2055,6 +2094,9 @@ $("micpick").addEventListener("change", (e) => ask({ do: "set_microphone", name:
 $("miclevel").addEventListener("input", (e) => { $("miclevelpct").textContent = e.target.value + "%"; });
 $("miclevel").addEventListener("change", (e) => ask({ do: "set_mic_level", level: e.target.value / 100 }));
 $("mictipup").onclick = () => ask({ do: "turn_mic_up" });
+document.querySelectorAll("[data-micprivacy]").forEach((b) => (b.onclick = () => ask({ do: "open_mic_privacy" })));
+// Back from Windows' settings? Check the microphone switch again.
+addEventListener("focus", () => ask({ do: "mic_check" }));
 $("mictipno").onclick = () => { $("mictip").hidden = true; ask({ do: "dismiss_quiet_tip" }); };
 $("wsound").onclick = () => ask({ do: "open_sound_settings" });
 function demoTry() {
@@ -2119,6 +2161,10 @@ if (location.hash === "#welcome") startWelcome(SAMPLE_WELCOME, true);
 // ---- Answers from Rust ----
 window.app = {
   receive(msg) {
+    if (msg.version) REPORT.version = msg.version;
+    if (msg.talk_mode) REPORT.talk = msg.talk_mode;
+    if ("model" in msg && msg.model) REPORT.voice = (msg.model.id || msg.model.name || "") + (msg.model.device ? " on " + msg.model.device.replace(/^This laptop's /, "the ") : "");
+    if (msg.language && msg.language.code) REPORT.lang = msg.language.code;
     if (msg.version) {
       $("statusversion").textContent = "v" + msg.version;
       $("aboutversion").textContent = msg.version + "  ·  offline voice typing for Windows";
@@ -2132,10 +2178,12 @@ window.app = {
     if (msg.talk_mode) showTalkMode(msg.talk_mode);
     if (msg.status) showStatus(msg.status);
     if (msg.sounds != null) $("sounds").checked = msg.sounds;
+    if (msg.text_size) { textSizeNow = msg.text_size; refit(); }
     if (msg.start_with_windows != null) $("autostart").checked = msg.start_with_windows;
     if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
     if (msg.mics) showMics(msg.mics);
     if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;
+    if (msg.mic_blocked != null) { $("micblocked").hidden = !msg.mic_blocked; $("wmicblocked").hidden = !msg.mic_blocked; }
     if (msg.count != null) $("count").textContent = "Your last 7 dictations, only on this laptop.";
     if (msg.play) playIt(msg.play);
     if (msg.saved_recording) {

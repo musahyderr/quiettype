@@ -56,6 +56,8 @@ pub fn verify_counting(path: &Path, sha256: &str, read: &mut dyn FnMut(u64)) -> 
 ///
 /// It's written to `name.part` while downloading and only renamed to `name` once its
 /// fingerprint matches, so a half or wrong file never sits under the real name.
+/// If the connection drops, the part is kept and the download carries on from where it
+/// stopped: straight away (up to three tries), or the next time you ask for this voice.
 /// `progress(done, total)` is called as bytes arrive.
 pub fn download_file(
     url: &str,
@@ -72,46 +74,87 @@ pub fn download_file(
     }
     std::fs::create_dir_all(dir)?;
     let part = dir.join(format!("{name}.part"));
-    let result = fetch_to(url, &part, size_bytes, sha256, progress);
-    match result {
-        Ok(()) => {
-            std::fs::rename(&part, &dest).with_context(|| format!("saving {}", dest.display()))?;
-            Ok(dest)
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
-            Err(e)
+    let mut tries = 0;
+    loop {
+        match fetch_to(url, &part, size_bytes, sha256, progress) {
+            Ok(()) => {
+                std::fs::rename(&part, &dest).with_context(|| format!("saving {}", dest.display()))?;
+                return Ok(dest);
+            }
+            Err(Fetch::Bad(e)) => {
+                let _ = std::fs::remove_file(&part); // wrong data: never resume from it
+                return Err(e);
+            }
+            Err(Fetch::Interrupted(e)) => {
+                tries += 1;
+                if tries >= 3 {
+                    return Err(e); // the part stays, to carry on from next time
+                }
+                std::thread::sleep(std::time::Duration::from_millis(400 * tries));
+            }
         }
     }
 }
 
-/// Streams `url` into `part`, hashing as it goes, and checks size and fingerprint.
-fn fetch_to(url: &str, part: &Path, size_bytes: u64, sha256: &str, progress: &mut dyn FnMut(u64, u64)) -> anyhow::Result<()> {
-    let response = ureq::get(url).call().with_context(|| format!("Couldn't download {url}"))?;
-    let mut body = response.into_body().into_reader();
-    let mut out = File::create(part)?;
+/// Why a download didn't finish: the connection (worth carrying on) or the data (start again).
+enum Fetch {
+    Interrupted(anyhow::Error),
+    Bad(anyhow::Error),
+}
+
+/// Streams `url` into `part`, hashing as it goes, and checks size and fingerprint. If `part`
+/// already holds the start of the file, only the rest is asked for (an HTTP "Range"); a server
+/// that sends the whole file instead is fine too: the part is started again.
+fn fetch_to(url: &str, part: &Path, size_bytes: u64, sha256: &str, progress: &mut dyn FnMut(u64, u64)) -> Result<(), Fetch> {
+    let interrupted = |e: anyhow::Error| Fetch::Interrupted(e);
+    let have = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    let have = if have > 0 && have < size_bytes { have } else { 0 };
+    let mut request = ureq::get(url);
+    if have > 0 {
+        request = request.header("Range", &format!("bytes={have}-"));
+    }
+    let response = request.call().with_context(|| format!("Couldn't download {url}")).map_err(interrupted)?;
+    let resuming = have > 0 && response.status().as_u16() == 206;
     let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 1 << 16];
     let mut done = 0u64;
+    let mut out = if resuming {
+        // Fingerprint the part already here, then add to its end.
+        let mut old = File::open(part).map_err(|e| interrupted(e.into()))?;
+        let mut buf = vec![0u8; 1 << 16];
+        loop {
+            let n = old.read(&mut buf).map_err(|e| interrupted(e.into()))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            done += n as u64;
+        }
+        progress(done, size_bytes);
+        std::fs::OpenOptions::new().append(true).open(part).map_err(|e| interrupted(e.into()))?
+    } else {
+        File::create(part).map_err(|e| interrupted(e.into()))?
+    };
+    let mut body = response.into_body().into_reader();
+    let mut buf = vec![0u8; 1 << 16];
     loop {
-        let n = body.read(&mut buf).context("The download was interrupted")?;
+        let n = body.read(&mut buf).context("The download was interrupted").map_err(interrupted)?;
         if n == 0 {
             break;
         }
         done += n as u64;
         if done > size_bytes {
-            anyhow::bail!("The server sent more data than expected; download stopped.");
+            return Err(Fetch::Bad(anyhow::anyhow!("The server sent more data than expected; download stopped.")));
         }
         hasher.update(&buf[..n]);
-        out.write_all(&buf[..n])?;
+        out.write_all(&buf[..n]).map_err(|e| interrupted(e.into()))?;
         progress(done, size_bytes);
     }
-    out.flush()?;
+    out.flush().map_err(|e| interrupted(e.into()))?;
     if done != size_bytes {
-        anyhow::bail!("The download stopped early ({done} of {size_bytes} bytes).");
+        return Err(interrupted(anyhow::anyhow!("The download stopped early ({done} of {size_bytes} bytes).")));
     }
     if hex(&hasher.finalize()) != sha256 {
-        anyhow::bail!("The downloaded file doesn't match its fingerprint, so it was thrown away.");
+        return Err(Fetch::Bad(anyhow::anyhow!("The downloaded file doesn't match its fingerprint, so it was thrown away.")));
     }
     Ok(())
 }
@@ -235,14 +278,38 @@ mod tests {
     }
 
     #[test]
-    fn interrupted_download_leaves_no_file() {
-        // The server promises 1000 bytes but hangs up after 100.
+    fn interrupted_download_keeps_its_part_to_carry_on() {
+        // The server promises 1000 bytes but hangs up after 100 (and is gone for the retries).
         let url = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n".into(), vec![7u8; 100]);
         let dir = tempfile::tempdir().unwrap();
         let result = download_file(&url, dir.path(), "m.bin", 1000, &"0".repeat(64), &mut |_, _| {});
         assert!(result.is_err());
         assert!(!dir.path().join("m.bin").exists(), "no half file under the real name");
-        assert!(!dir.path().join("m.bin.part").exists(), "and the partial file is cleaned up");
+        assert_eq!(std::fs::read(dir.path().join("m.bin.part")).unwrap().len(), 100, "the 100 bytes are kept");
+    }
+
+    #[test]
+    fn a_kept_part_is_finished_with_only_the_rest() {
+        let body: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("m.bin.part"), &body[..400]).unwrap();
+        let rest = body[400..].to_vec();
+        let url = serve_once(format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\n\r\n", rest.len()), rest);
+        let mut last = 0;
+        let path = download_file(&url, dir.path(), "m.bin", 1000, &sha256_hex(&body), &mut |d, _| last = d).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), body);
+        assert_eq!(last, 1000);
+        assert!(!dir.path().join("m.bin.part").exists());
+    }
+
+    #[test]
+    fn a_server_that_ignores_range_sends_it_all_and_that_works_too() {
+        let body = b"the whole pretend model".to_vec();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("m.bin.part"), &body[..5]).unwrap();
+        let url = serve_once(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()), body.clone());
+        let path = download_file(&url, dir.path(), "m.bin", body.len() as u64, &sha256_hex(&body), &mut |_, _| {}).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), body);
     }
 
     #[test]

@@ -150,6 +150,13 @@ pub fn set_private_text(clipboard: &mut arboard::Clipboard, text: &str) -> anyho
     Ok(())
 }
 
+/// For an app Windows won't let us type into (one running as administrator): leaves `text` on
+/// the clipboard, marked private, for you to paste with Ctrl+V. Your old clipboard isn't kept.
+pub fn copy_for_you(text: &str) -> anyhow::Result<()> {
+    let mut clipboard = arboard::Clipboard::new().context("Couldn't open the clipboard")?;
+    set_private_text(&mut clipboard, text).context("Couldn't put the text on the clipboard")
+}
+
 /// Puts `text` at the cursor of whatever app is in front, by pasting it.
 /// Your clipboard is put back the way it was afterwards.
 pub fn type_text(text: &str) -> anyhow::Result<()> {

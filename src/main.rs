@@ -172,7 +172,16 @@ fn run() -> anyhow::Result<()> {
         }
         match outcome {
             Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name, session } => {
-                match typing::type_text(&text) {
+                if mello::foreground::front_app_is_admin() {
+                    // Windows would silently drop our keys: leave the words for you to paste.
+                    match typing::copy_for_you(&text) {
+                        Ok(()) => {
+                            println!("  copied (the app in front runs as administrator): {text}");
+                            worker_notify(AppEvent::Problem(mello::i18n::t("That app runs as administrator, so Windows won't let Quiet Type type into it. Your words are copied: press Ctrl+V.")));
+                        }
+                        Err(e) => worker_notify(AppEvent::Problem(format!("Couldn't copy it: {e:#}"))),
+                    }
+                } else { match typing::type_text(&text) {
                     Ok(()) => {
                         println!("  typed in {latency_ms} ms: {text}");
                         worker_notify(AppEvent::Typed(text.clone()));
@@ -181,7 +190,7 @@ fn run() -> anyhow::Result<()> {
                         println!("  couldn't type it ({e:#}). The text was: {text}");
                         worker_notify(AppEvent::Problem(format!("Couldn't type it: {e:#}")));
                     }
-                }
+                } }
                 let row = repo::NewTranscript {
                     duration_ms,
                     language: worker_language.lock().map(|l| l.clone()).unwrap_or_default(),
@@ -475,6 +484,11 @@ fn run() -> anyhow::Result<()> {
                     let _ = repo::set_setting(&settings, MOTION_SETTING, &json!(choice));
                 }
             }
+            Event::UserEvent(AppEvent::Window(Request::TextSize { size })) => {
+                if ["small", "medium", "large"].contains(&size.as_str()) {
+                    let _ = repo::set_setting(&settings, TEXT_SIZE_SETTING, &json!(size));
+                }
+            }
             Event::UserEvent(AppEvent::Window(Request::Theme { name })) => {
                 if mello::app::window::THEMES.contains(&name.as_str()) {
                     if let Some(p) = &pill {
@@ -578,6 +592,12 @@ fn run() -> anyhow::Result<()> {
             }
             Event::UserEvent(AppEvent::Window(Request::OpenFolder)) => {
                 let _ = std::process::Command::new("explorer.exe").arg(paths::data_dir()).spawn();
+            }
+            Event::UserEvent(AppEvent::Window(Request::MicCheck)) => {
+                if let Some(w) = &app_window { w.send(&json!({ "mic_blocked": mello::mic_access::blocked() })); }
+            }
+            Event::UserEvent(AppEvent::Window(Request::OpenMicPrivacy)) => {
+                let _ = std::process::Command::new("explorer.exe").arg("ms-settings:privacy-microphone").spawn();
             }
             Event::UserEvent(AppEvent::Window(Request::OpenSoundSettings)) => {
                 let _ = std::process::Command::new("explorer.exe").arg("ms-settings:sound").spawn();
@@ -828,11 +848,14 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
             .collect::<Vec<_>>(),
         "motion": repo::get_setting(conn, MOTION_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto".into()),
+        "text_size": repo::get_setting(conn, TEXT_SIZE_SETTING).ok().flatten()
+            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "medium".into()),
         "status": status_name(status),
         "sounds": sound::is_on(),
         "start_with_windows": mello::autostart::is_on(),
         "pill_words": mello::control::live_words(),
         "mics": mic_state(),
+        "mic_blocked": mello::mic_access::blocked(),
         "quiet_tip": repo::get_setting(conn, QUIET_TIP_OPEN).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false),
         "theme": repo::get_setting(conn, mello::app::window::THEME_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "prism".into()),
@@ -876,6 +899,8 @@ fn talk_key_state(problem: Option<&str>) -> serde_json::Value {
 
 /// The saved background-motion choice (see FX in ui/app.html).
 const MOTION_SETTING: &str = "motion";
+/// How big the window's text is: "small", "medium" or "large".
+const TEXT_SIZE_SETTING: &str = "text_size";
 
 /// What the pill says when a recording gave nothing to type.
 fn skipped_message(why: &str) -> String {
