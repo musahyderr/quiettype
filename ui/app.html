@@ -410,6 +410,9 @@ body.welcoming .app { visibility: hidden; }
 .qt-titlebar svg { width: 10px; height: 10px; }
 .app { box-sizing: border-box; padding-top: var(--bar); }
 .welcome { top: var(--bar); }
+.w-keys { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.w-nokey { font-size: 13px; }
+.w-key.waiting { animation: hk-wait 1s ease-in-out infinite alternate; }
 </style>
 </head>
 <body data-status="ready">
@@ -471,7 +474,7 @@ body.welcoming .app { visibility: hidden; }
       <p class="w-p" data-key-line="Click in the box, hold {0}, say something, and let go."></p>
       <p class="w-wait" id="wtrywait" hidden>Your voice is still getting ready. Try it once it's done; you can watch it in Voices.</p>
       <div class="w-try">
-        <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd></div>
+        <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd><button class="link w-nokey" id="wnokey">No Right Ctrl on your keyboard? Pick another key</button></div>
         <div class="w-mic" aria-label="Microphone level"><span>Microphone</span><div class="w-meter" id="wmeter"><i></i></div></div>
         <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box" data-hint="Your words will appear here." data-raw></div>
         <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
@@ -2032,6 +2035,8 @@ window.addEventListener("keydown", (e) => {
   }
 }, true);
 $("hkdefault").onclick = () => ask({ do: "default_key" });
+// In the welcome: many small laptops have no Right Ctrl. Same picking as Talk's Change button.
+$("wnokey").onclick = () => { $("hkchange").onclick(); $("wkey").textContent = "Press a key…"; $("wkey").classList.add("waiting"); };
 // How you talk: hold, tap, or press to start and stop.
 const TALK_HOW = {
   either: "Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.",

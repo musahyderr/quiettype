@@ -336,5 +336,6 @@
   "How big Quiet Type's words and buttons are.": "Under Text size.",
   "Small": "Text size choice.",
   "Medium": "Text size choice.",
-  "Large": "Text size choice."
+  "Large": "Text size choice.",
+  "No Right Ctrl on your keyboard? Pick another key": "Welcome, try step: a link under the key for laptops without a Right Ctrl key."
 }
