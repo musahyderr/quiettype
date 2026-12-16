@@ -317,10 +317,6 @@ fn run() -> anyhow::Result<()> {
                 if let Some(p) = &pill {
                     p.show_level(level);
                 }
-                // The welcome's microphone test shows it too.
-                if let Some(w) = app_window.as_ref().filter(|w| w.is_visible()) {
-                    w.send(&json!({ "mic": level }));
-                }
             }
             Event::UserEvent(AppEvent::Heard { peak, verdict }) => {
                 if let Some(w) = &app_window {
@@ -883,7 +879,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "motion": repo::get_setting(conn, MOTION_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto".into()),
         "text_size": repo::get_setting(conn, TEXT_SIZE_SETTING).ok().flatten()
-            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "medium".into()),
+            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "small".into()),
         "status": status_name(status),
         "sounds": sound::is_on(),
         "start_with_windows": mello::autostart::is_on(),
