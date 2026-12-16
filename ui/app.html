@@ -408,6 +408,10 @@ body.welcoming .app { visibility: hidden; }
 .qt-titlebar button.x:hover { background: #c42b1c; color: #fff; }
 .qt-titlebar button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .qt-titlebar svg { width: 10px; height: 10px; }
+/* A Mac draws its own red, yellow and green buttons over this bar (window.rs), so the page's go. */
+html[data-os="mac"] .qt-titlebar button { display: none; }
+/* Rows and lines that don't apply on this system (data-on lists the systems they're for). */
+.os-hidden { display: none !important; }
 .app { box-sizing: border-box; padding-top: var(--bar); }
 .welcome { top: var(--bar); }
 .w-keys { display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -474,21 +478,22 @@ body.welcoming .app { visibility: hidden; }
       <p class="w-p" data-key-line="Click in the box, hold {0}, say something, and let go."></p>
       <p class="w-wait" id="wtrywait" hidden>Your voice is still getting ready. Try it once it's done; you can watch it in Voices.</p>
       <div class="w-try">
-        <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd><button class="link w-nokey" id="wnokey">No Right Ctrl on your keyboard? Pick another key</button></div>
+        <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd><button class="link w-nokey" id="wnokey" data-on="windows linux">No Right Ctrl on your keyboard? Pick another key</button></div>
         <div class="w-mic" aria-label="Microphone level"><span>Microphone</span><div class="w-meter" id="wmeter"><i></i></div></div>
-        <p class="w-wait" id="wmicblocked" hidden>Windows is blocking the microphone. <button class="link" data-micprivacy>Open privacy settings</button></p>
+        <p class="w-wait" id="wmicblocked" hidden><span data-mac="macOS is blocking the microphone.">Windows is blocking the microphone.</span> <button class="link" data-micprivacy>Open privacy settings</button></p>
+        <p class="w-wait" id="wkeysblocked" hidden>Quiet Type can't hear your talk key yet. Tick it under Privacy &amp; Security → Accessibility in System Settings; it starts listening by itself. <button class="link" data-accessibility>Open System Settings</button></p>
         <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box" data-hint="Your words will appear here." data-raw></div>
         <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
       </div>
-      <p class="w-heard" id="wheard" aria-live="polite" hidden><span id="wheardtext"></span> <button class="link" id="wup" hidden>Turn it up for me</button> <button class="link" id="wsound" hidden>Open sound settings</button></p>
+      <p class="w-heard" id="wheard" aria-live="polite" hidden><span id="wheardtext"></span> <button class="link" id="wup" hidden>Turn it up for me</button> <button class="link" id="wsound" data-on="windows mac" hidden>Open sound settings</button></p>
       <p class="w-fine" data-key-line="Prefer not to hold it? Tap {0} once, talk, and tap again. Esc cancels. You can choose another key in Talk." data-key-plain></p>
       <div class="w-actions"><button class="w-back" id="wdemo">Show me</button><button class="w-go" data-next>It works</button></div>
     </section>
 
     <section class="w-step" data-step="done">
-      <h1 class="w-h">Quiet Type lives by the clock.</h1>
-      <p class="w-p">It waits in the corner of the taskbar. Open it from there to see your history, change the look or pick another voice.</p>
-      <div class="w-tray" aria-hidden="true">
+      <h1 class="w-h" data-mac="Quiet Type lives in the menu bar." data-linux="Quiet Type lives in the tray.">Quiet Type lives by the clock.</h1>
+      <p class="w-p" data-mac="It waits in the menu bar at the top of the screen. Open it from there to see your history, change the look or pick another voice." data-linux="It waits in your desktop's tray. Open it from there to see your history, change the look or pick another voice.">It waits in the corner of the taskbar. Open it from there to see your history, change the look or pick another voice.</p>
+      <div class="w-tray" aria-hidden="true" data-on="windows">
         <span class="w-tray-i">&#8963;</span><span class="w-tray-i">&#9783;</span><span class="w-tray-mello"><img id="wtray" src="LOGO_PNG" alt=""></span><span class="w-tray-i">&#128266;</span><span class="w-clock">09:41<br>15-12-2026</span>
       </div>
       <div class="w-actions"><button class="w-go" id="wfinish">Start using Quiet Type</button></div>
@@ -513,7 +518,14 @@ body.welcoming .app { visibility: hidden; }
           <div class="qt-group-title">Shortcuts</div>
           <div class="row"><div><div class="t">Talk</div><div class="d" id="talkhow">Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.</div>
             <div class="d hk-note" id="hknote" hidden></div></div>
-            <div class="hk-pick"><kbd id="hotkey1" class="hk">Right Ctrl</kbd><button class="button ghost" id="hkchange">Change</button><button class="link" id="hkdefault" hidden>Use Right Ctrl</button></div></div>
+            <div class="hk-pick"><kbd id="hotkey1" class="hk">Right Ctrl</kbd><button class="button ghost" id="hkchange">Change</button><button class="link" id="hkdefault" data-mac="Use Right Option" hidden>Use Right Ctrl</button></div></div>
+          <div class="mic-tip" id="keysblocked" hidden>
+            <p>Quiet Type can't hear your talk key yet. Tick it under Privacy &amp; Security → Accessibility in System Settings; it starts listening by itself.</p>
+            <div class="mic-tip-actions"><button class="button" data-accessibility>Open System Settings</button></div>
+          </div>
+          <div class="mic-tip" id="wayland" hidden>
+            <p>This desktop runs Wayland, so Quiet Type hears the talk key and types only while an X11 app is in front. For every app, pick an X11 session (such as "Ubuntu on Xorg") when you sign in.</p>
+          </div>
           <div class="row"><div><div class="t">How you talk</div><div class="d">Pick what suits your hands. Esc always cancels.</div></div>
             <div class="applangs seg" id="talkmode" role="radiogroup" aria-label="How you talk">
               <button data-id="either" role="radio">Hold or tap</button><button data-id="hold" role="radio">Hold</button><button data-id="toggle" role="radio">Press to start and stop</button></div></div>
@@ -524,7 +536,7 @@ body.welcoming .app { visibility: hidden; }
           <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when Quiet Type starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
           <div class="qt-group-title">Microphone</div>
           <div class="mic-tip" id="micblocked" hidden>
-            <p>Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and "Let desktop apps access your microphone", in Windows' privacy settings.</p>
+            <p data-mac="macOS is blocking the microphone, so Quiet Type hears only silence. Turn Quiet Type on under Microphone in System Settings → Privacy &amp; Security.">Windows is blocking the microphone, so Quiet Type hears only silence. Turn on microphone access, and "Let desktop apps access your microphone", in Windows' privacy settings.</p>
             <div class="mic-tip-actions"><button class="button" data-micprivacy>Open privacy settings</button></div>
           </div>
           <div class="mic-tip" id="mictip" hidden>
@@ -532,7 +544,7 @@ body.welcoming .app { visibility: hidden; }
             <div class="mic-tip-actions"><button class="button" id="mictipup">Turn it up for me</button><button class="button ghost" id="mictipno">Not now</button></div>
           </div>
           <div class="row"><div><div class="t">Microphone</div><div class="d">Which one Quiet Type listens to. Pick your headset here if you use one.</div></div><select class="vselect" id="micpick" aria-label="Microphone"></select></div>
-          <div class="row"><div><div class="t">Level in Windows</div><div class="d">How loud your microphone sends sound. Around 80% suits most laptops.</div></div>
+          <div class="row" data-on="windows"><div><div class="t">Level in Windows</div><div class="d">How loud your microphone sends sound. Around 80% suits most laptops.</div></div>
             <div class="mic-level"><input type="range" id="miclevel" min="0" max="100" step="1" aria-label="Microphone level in Windows"><span id="miclevelpct"></span></div></div>
           <div class="qt-group-title">The pill</div>
           <div class="row"><div><div class="t">Show your words</div><div class="d">On: your words appear in the pill as you speak. Off: just the drop, then Done.</div></div><input type="checkbox" class="switch" id="pillwords" aria-label="Show your words in the pill"></div>
@@ -598,7 +610,7 @@ body.welcoming .app { visibility: hidden; }
               <button data-id="small" role="radio">Small</button><button data-id="medium" role="radio">Medium</button><button data-id="large" role="radio">Large</button></div></div>
           <div class="qt-group-title">Listening</div>
           <div class="row"><div><div class="t">Pause</div><div class="d">Quiet Type ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
-          <div class="row"><div><div class="t">Start with Windows</div><div class="d">Quiet Type waits by the clock when you sign in, ready for your key.</div></div><input type="checkbox" class="switch" id="autostart" aria-label="Start with Windows"></div>
+          <div class="row"><div><div class="t" data-mac="Open at login" data-linux="Start when you sign in">Start with Windows</div><div class="d" data-mac="Quiet Type waits in the menu bar when you log in, ready for your key." data-linux="Quiet Type waits in the tray when you sign in, ready for your key.">Quiet Type waits by the clock when you sign in, ready for your key.</div></div><input type="checkbox" class="switch" id="autostart" aria-label="Start with Windows" data-mac-label="Open at login" data-linux-label="Start when you sign in"></div>
           <div class="qt-group-title">Your data</div>
           <div class="row"><div><div class="t">Data folder</div><div class="d">Your history, voices and word list, kept only on this laptop.</div></div><button class="button ghost" id="folder">Open</button></div>
         </section>
@@ -611,7 +623,7 @@ body.welcoming .app { visibility: hidden; }
             <li><span class="dot"></span>No account</li>
             <li><span class="dot"></span>No tracking</li>
             <li><span class="dot"></span>Free</li>
-            <li><span class="dot"></span>Windows 10 and 11 · not for phones</li>
+            <li><span class="dot"></span><span data-mac="Macs with Apple silicon · not for phones" data-linux="Linux with X11 · not for phones">Windows 10 and 11 · not for phones</span></li>
             <li class="ok"><span class="tick">&#10003;</span>Voice file verified</li>
           </ul>
 
@@ -633,8 +645,8 @@ body.welcoming .app { visibility: hidden; }
           <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. Quiet Type uses the internet only to download a voice you choose.</p></details>
           <details class="faq"><summary>Do I need an account?</summary><p>No. There's no sign-up, no email address and no tracking.</p></details>
           <details class="faq"><summary>Is it really free?</summary><p>Yes. No ads, no trial and no paid version.</p></details>
-          <details class="faq"><summary>Will it run on my laptop?</summary><p>It runs on Windows 10 and 11, on the processor; no graphics card needed.</p></details>
-          <details class="faq"><summary>Is there a phone app?</summary><p>No. Quiet Type is only for Windows laptops and desktops; it can't be downloaded on phones or tablets. Mac and Linux aren't supported yet either.</p></details>
+          <details class="faq"><summary>Will it run on my laptop?</summary><p data-mac="It runs on Macs with Apple silicon (M1 or newer), on the processor; no graphics card needed." data-linux="It runs on 64-bit Linux desktops that use X11, on the processor; no graphics card needed.">It runs on Windows 10 and 11, on the processor; no graphics card needed.</p></details>
+          <details class="faq"><summary>Is there a phone app?</summary><p data-mac="No. Quiet Type is for computers (Windows, Mac and Linux); it can't be downloaded on phones or tablets." data-linux="No. Quiet Type is for computers (Windows, Mac and Linux); it can't be downloaded on phones or tablets.">No. Quiet Type is only for Windows laptops and desktops; it can't be downloaded on phones or tablets. Mac and Linux aren't supported yet either.</p></details>
 
           <div class="qt-group-title">In the works</div>
           <ul class="roadmap">
@@ -701,6 +713,9 @@ let refit = () => {};
   document.getElementById("tbclose").onclick = () => ask({ do: "window_close" });
 })();
 const $ = (id) => document.getElementById(id);
+// The system Quiet Type runs on: "windows", "mac" or "linux" (filled in by window.rs).
+const OS = "START_SYSTEM_NAME";
+document.documentElement.dataset.os = OS;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const S = { history: [], words: [], fixes: [], saved: "", first: true, status: "ready" };
@@ -1955,11 +1970,16 @@ function welcomeVoice(p) {
 }
 // The microphone test in "Try it": the bar follows your voice ({mic} while you speak), and
 // after you let go mello says how the level was ({heard}).
-const MIC_SAYS = {
+const MIC_SAYS = OS === "windows" ? {
   very_quiet: "Your microphone is very quiet. Quiet Type turns it up, but for clearer words move closer or raise its level in Windows.",
   quiet: "Your microphone is a little quiet. That's fine up close; to speak from further away, turn it up in Windows.",
   good: "Your microphone sounds good.",
   too_loud: "Your microphone is too loud, so your voice gets distorted. Turn it down a little in Windows.",
+} : {
+  very_quiet: "Your microphone is very quiet. Quiet Type turns it up, but for clearer words move closer or raise its level in your sound settings.",
+  quiet: "Your microphone is a little quiet. That's fine up close; to speak from further away, turn it up in your sound settings.",
+  good: "Your microphone sounds good.",
+  too_loud: "Your microphone is too loud, so your voice gets distorted. Turn it down a little in your sound settings.",
 };
 let micShown = 0;
 function showMic(level) {
@@ -2005,7 +2025,7 @@ function showHotkey(h) {
 }
 // Picking a new talk key: this page catches the key you press and shows it at once; Rust
 // stands aside meanwhile (no dictation starts) and saves what the page sends.
-let picking = false, KEYS = {};
+let picking = false, KEYS = {}, DEFAULT_KEY = 0xA3;
 function stopPicking(vk) {
   picking = false; clearTimeout(hkTimer);
   ask({ do: "set_key", vk });
@@ -2023,7 +2043,8 @@ $("hkchange").onclick = () => {
 // Windows' number for the key, as mello's keyboard hook sees it: keyCode is that number,
 // but says only "Ctrl", "Shift" or "Alt", so the side comes from e.code.
 function vkOf(e) {
-  const side = { ControlLeft: 0xA2, ControlRight: 0xA3, ShiftLeft: 0xA0, ShiftRight: 0xA1, AltLeft: 0xA4, AltRight: 0xA5 };
+  const side = { ControlLeft: 0xA2, ControlRight: 0xA3, ShiftLeft: 0xA0, ShiftRight: 0xA1, AltLeft: 0xA4, AltRight: 0xA5,
+    MetaLeft: 0x5B, MetaRight: 0x5C, OSLeft: 0x5B, OSRight: 0x5C };
   if (side[e.code]) return side[e.code];
   // No code (some tools and remote desktops): the key's position says the side.
   const pair = { 16: [0xA0, 0xA1], 17: [0xA2, 0xA3], 18: [0xA4, 0xA5] }[e.keyCode];
@@ -2038,7 +2059,7 @@ window.addEventListener("keydown", (e) => {
   if (vk === 27 || k.problem) {
     showHotkey({ name: HOTKEY, default: $("hkdefault").hidden, problem: vk === 27 ? null : k.problem });
   } else {
-    showHotkey({ name: k.name, note: k.note, default: vk === 0xA3 });
+    showHotkey({ name: k.name, note: k.note, default: vk === DEFAULT_KEY });
   }
 }, true);
 $("hkdefault").onclick = () => ask({ do: "default_key" });
@@ -2047,7 +2068,9 @@ const REPORT = {};
 $("bugcopy").onclick = () => {
   const lines = [
     "Quiet Type " + (REPORT.version || "?"),
-    "Windows: " + ((navigator.userAgent.match(/Windows NT [\d.]+/) || ["?"])[0]) + ", " + (navigator.hardwareConcurrency || "?") + " processor threads",
+    (OS === "windows" ? "Windows: " + ((navigator.userAgent.match(/Windows NT [\d.]+/) || ["?"])[0])
+      : OS === "mac" ? "macOS: " + ((navigator.userAgent.match(/Mac OS X [\d_]+/) || ["?"])[0]) : "Linux")
+      + ", " + (navigator.hardwareConcurrency || "?") + " processor threads",
     "Voice: " + (REPORT.voice || "none yet") + (REPORT.lang ? " (" + REPORT.lang + ")" : ""),
     "Talk key: " + HOTKEY + ", " + (REPORT.talk || "?"),
     "App language: " + i18n.lang + ", screen " + screen.width + "x" + screen.height + ", text size " + textSize(),
@@ -2080,7 +2103,7 @@ function showMics(m) {
   if (document.activeElement !== pick) {
     pick.innerHTML = "";
     const add = (value, label) => { const o = document.createElement("option"); o.value = value; o.textContent = label; pick.append(o); };
-    add("", "Windows' default" + (m.default ? " (" + m.default + ")" : ""));
+    add("", (OS === "windows" ? "Windows' default" : "System default") + (m.default ? " (" + m.default + ")" : ""));
     for (const name of m.list || []) add(name, name);
     if (m.chosen && !(m.list || []).includes(m.chosen)) add(m.chosen, m.chosen + " (not connected)");
     pick.value = m.chosen || "";
@@ -2095,7 +2118,9 @@ $("miclevel").addEventListener("input", (e) => { $("miclevelpct").textContent = 
 $("miclevel").addEventListener("change", (e) => ask({ do: "set_mic_level", level: e.target.value / 100 }));
 $("mictipup").onclick = () => ask({ do: "turn_mic_up" });
 document.querySelectorAll("[data-micprivacy]").forEach((b) => (b.onclick = () => ask({ do: "open_mic_privacy" })));
-// Back from Windows' settings? Check the microphone switch again.
+document.querySelectorAll("[data-accessibility]").forEach((b) => (b.onclick = () => ask({ do: "open_accessibility" })));
+// Back from Windows' settings (System Settings on a Mac)? Check the microphone switch again,
+// and on a Mac whether the talk key is allowed now.
 addEventListener("focus", () => ask({ do: "mic_check" }));
 $("mictipno").onclick = () => { $("mictip").hidden = true; ask({ do: "dismiss_quiet_tip" }); };
 $("wsound").onclick = () => ask({ do: "open_sound_settings" });
@@ -2154,7 +2179,14 @@ function finishWelcome() {
     go("models");
   }
 }
-// Start in the app language mello chose (Windows' language, or the one you picked).
+// Words and rows for this system: a Mac and Linux get their own lines (data-mac, data-linux,
+// and -label for a label), and rows for other systems only (data-on) are hidden.
+document.querySelectorAll("[data-on]").forEach((e) => e.classList.toggle("os-hidden", !e.dataset.on.split(" ").includes(OS)));
+if (OS !== "windows") {
+  document.querySelectorAll("[data-" + OS + "]").forEach((e) => (e.textContent = e.dataset[OS]));
+  document.querySelectorAll("[data-" + OS + "-label]").forEach((e) => e.setAttribute("aria-label", e.dataset[OS + "Label"]));
+}
+// Start in the app language mello chose (the system's language, or the one you picked).
 i18n.use("START_APP_LANGUAGE"); showAppLangs(); showKeyLines();
 if (location.hash === "#welcome") startWelcome(SAMPLE_WELCOME, true);
 
@@ -2167,7 +2199,7 @@ window.app = {
     if (msg.language && msg.language.code) REPORT.lang = msg.language.code;
     if (msg.version) {
       $("statusversion").textContent = "v" + msg.version;
-      $("aboutversion").textContent = msg.version + "  ·  offline voice typing for Windows";
+      $("aboutversion").textContent = msg.version + "  ·  offline voice typing for " + { windows: "Windows", mac: "macOS", linux: "Linux" }[OS];
     }
     if (msg.motion && msg.motion !== FX.choice) FX.choice = msg.motion;
     if (msg.theme) applyTheme(msg.theme, false);
@@ -2184,6 +2216,9 @@ window.app = {
     if (msg.mics) showMics(msg.mics);
     if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;
     if (msg.mic_blocked != null) { $("micblocked").hidden = !msg.mic_blocked; $("wmicblocked").hidden = !msg.mic_blocked; }
+    if (msg.keys_blocked != null) { $("keysblocked").hidden = !msg.keys_blocked; $("wkeysblocked").hidden = !msg.keys_blocked; }
+    if (msg.wayland != null) $("wayland").hidden = !msg.wayland;
+    if (msg.default_key != null) DEFAULT_KEY = msg.default_key;
     if (msg.count != null) $("count").textContent = "Your last 7 dictations, only on this laptop.";
     if (msg.play) playIt(msg.play);
     if (msg.saved_recording) {
