@@ -89,6 +89,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExe}"; Parameters: "--open"; Flags: nowait skipifsilent
+; An update from inside Quiet Type runs this installer silently with /RELAUNCH=1: open it again.
+Filename: "{app}\{#AppExe}"; Parameters: "--open"; Flags: nowait; Check: Relaunch
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM ""{#AppExe}"" /F"; Flags: runhidden; RunOnceId: "StopQuietType"
@@ -101,6 +103,12 @@ var Code: Integer;
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM "{#AppExe}" /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := True;
+end;
+
+// Started by Quiet Type's own updater (src/update/mod.rs), silently: reopen it when done.
+function Relaunch(): Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;
 
 // Your voices, dictations and settings: removed only if you say so.

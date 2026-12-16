@@ -413,7 +413,7 @@ pub fn install(notify: &Notify) {
         }
         Err(e) => {
             println!("Update to {version} failed: {e:#}");
-            tell(notify, json!({ "state": "failed", "detail": format!("The update didn't install: {e:#}"), "version": version, "page": page }));
+            tell(notify, json!({ "state": "failed", "detail": format!("The update didn't install: {e:#}"), "version": version, "page": page, "install": true }));
         }
     }
     BUSY.store(false, Ordering::SeqCst);
