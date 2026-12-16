@@ -140,6 +140,7 @@
   "Once a day, Quiet Type asks GitHub whether a new version is out. Only that question is sent: nothing about you or what you say.": "Quiet Type 每天会问一次 GitHub 是否有新版本。只发送这一个问题：不涉及你本人，也不涉及你说的话。",
   "Quiet Type ignores the key until you turn this off.": "关闭此选项之前，Quiet Type 会忽略这个按键。",
   "Quiet Type is built in spare time and given away. If it saves you some typing, you can help keep it going.": "Quiet Type 是业余时间做的，免费送给大家。如果它帮你省了些打字的功夫，欢迎支持它继续走下去。",
+  "Quiet Type is still checking for updates. Try again in a moment.": "Quiet Type 仍在检查更新。请稍后再试。",
   "Quiet Type keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is a voice download or the daily update check.": "Quiet Type 会在这台电脑上保留隐私日志，记录每次联网的时间、去向和原因。通常是下载语音或每天一次的更新检查。",
   "Quiet Type lives by the clock.": "Quiet Type 与时钟同在。",
   "Quiet Type only goes online to download a voice you choose and to look for updates.": "Quiet Type 只会为了下载你选的语音和检查更新而联网。",

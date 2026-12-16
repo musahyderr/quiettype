@@ -45,13 +45,16 @@ pub const AUTO_SETTING: &str = "update_auto";
 pub const LAST_CHECK_SETTING: &str = "update_last_check";
 const DAY: i64 = 24 * 60 * 60;
 
-/// This computer's kind of package.
-pub const PLATFORM: &str = if cfg!(windows) {
+/// This computer's kind of package. A system or processor with no package of its own (an
+/// Intel Mac, an ARM Linux) matches nothing, so it is only offered the release page.
+pub const PLATFORM: &str = if cfg!(all(windows, target_arch = "x86_64")) {
     "windows-x64"
-} else if cfg!(target_os = "macos") {
+} else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
     "mac-arm64"
-} else {
+} else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
     "linux-x64-deb"
+} else {
+    "none"
 };
 
 /// The public key built into this copy of Quiet Type, if there is one.
@@ -324,6 +327,21 @@ static SHOWN: Mutex<Option<Value>> = Mutex::new(None);
 /// A check or an install is running: a second press waits for it.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
+/// Holds BUSY while a check or an install runs, and lets go of it even if the work panics.
+struct Busy;
+
+impl Busy {
+    fn take() -> Option<Busy> {
+        (!BUSY.swap(true, Ordering::SeqCst)).then_some(Busy)
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
 fn tell(notify: &Notify, state: Value) {
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(state.clone());
     notify(AppEvent::Update(state));
@@ -364,9 +382,7 @@ pub fn start_daily(notify: Notify) {
 /// "Check for updates" (by hand) or the daily check. By hand, every outcome is shown; the
 /// daily check only speaks when there is something new.
 pub fn check(notify: &Notify, by_hand: bool) {
-    if BUSY.swap(true, Ordering::SeqCst) {
-        return;
-    }
+    let Some(_busy) = Busy::take() else { return };
     if by_hand {
         tell(notify, json!({ "state": "checking" }));
     }
@@ -389,17 +405,19 @@ pub fn check(notify: &Notify, by_hand: bool) {
             }
         }
     }
-    BUSY.store(false, Ordering::SeqCst);
 }
 
 /// The Update button: download, check, install, and (where it can) restart.
 pub fn install(notify: &Notify) {
     let offer = OFFER.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let Some(Offer { version, install: Some(package), page, .. }) = offer else { return };
-    if BUSY.swap(true, Ordering::SeqCst) {
+    let Some(_busy) = Busy::take() else {
+        // A check is still running: say so, rather than ignoring the press.
+        tell(notify, json!({ "state": "failed", "detail": "Quiet Type is still checking for updates. Try again in a moment.",
+                             "version": version, "page": page, "install": true }));
         return;
-    }
-    let result = fetch_package(&package, &version, notify).and_then(|path| launch(&path, notify));
+    };
+    let result = fetch_package(&package, &version, notify).and_then(|path| launch(&path, &package.file.sha256));
     match result {
         Ok(Launched::Restarting) => {
             println!("Updating to Quiet Type {version}: closing so the new one can start.");
@@ -416,7 +434,6 @@ pub fn install(notify: &Notify) {
             tell(notify, json!({ "state": "failed", "detail": format!("The update didn't install: {e:#}"), "version": version, "page": page, "install": true }));
         }
     }
-    BUSY.store(false, Ordering::SeqCst);
 }
 
 /// Downloads the package (carrying on from a broken download), then checks its fingerprint
@@ -464,11 +481,19 @@ enum Launched {
 /// Windows: the installer, silently. It closes Quiet Type, replaces it and opens the new one
 /// (`/RELAUNCH=1`, see installer/quiet-type.iss).
 #[cfg(windows)]
-fn launch(path: &Path, _notify: &Notify) -> anyhow::Result<Launched> {
-    std::process::Command::new(path)
+fn launch(path: &Path, _sha256: &str) -> anyhow::Result<Launched> {
+    let mut child = std::process::Command::new(path)
         .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"])
         .spawn()
         .map_err(|e| anyhow::anyhow!("couldn't start the installer: {e}"))?;
+    // An installer stopped at once (by antivirus, say) must not leave you with Quiet Type closed
+    // and nothing installed: only report "restarting" once it has kept running for a moment.
+    std::thread::sleep(Duration::from_secs(2));
+    if let Some(status) = child.try_wait()? {
+        if !status.success() {
+            anyhow::bail!("the installer stopped straight away ({status})");
+        }
+    }
     Ok(Launched::Restarting)
 }
 
@@ -477,7 +502,7 @@ fn launch(path: &Path, _notify: &Notify) -> anyhow::Result<Launched> {
 /// (it runs from the disk image, a read-only place, or macOS's "translocation"), the checked
 /// disk image is shown instead.
 #[cfg(target_os = "macos")]
-fn launch(path: &Path, _notify: &Notify) -> anyhow::Result<Launched> {
+fn launch(path: &Path, _sha256: &str) -> anyhow::Result<Launched> {
     use std::process::Command;
     let manual = || Ok(Launched::Manual { how: "mac", path: path.to_path_buf() });
     let exe = std::env::current_exe()?;
@@ -513,6 +538,8 @@ fn launch(path: &Path, _notify: &Notify) -> anyhow::Result<Launched> {
 rm -rf "$4"
 if mv "$2" "$4"; then
   if mv "$3" "$2"; then rm -rf "$4"; else mv "$4" "$2"; rm -rf "$3"; fi
+else
+  rm -rf "$3"
 fi
 open "$2""#;
     Command::new("/bin/sh")
@@ -529,7 +556,7 @@ open "$2""#;
 /// (pkexec). Quiet Type then closes and the new one opens. Without pkexec, or if Quiet Type
 /// wasn't installed from the .deb, the checked file is shown to double-click.
 #[cfg(target_os = "linux")]
-fn launch(path: &Path, _notify: &Notify) -> anyhow::Result<Launched> {
+fn launch(path: &Path, sha256: &str) -> anyhow::Result<Launched> {
     use std::process::Command;
     const INSTALLED: &str = "/opt/quiet-type/quiet-type";
     let manual = Ok(Launched::Manual { how: "linux", path: path.to_path_buf() });
@@ -537,11 +564,26 @@ fn launch(path: &Path, _notify: &Notify) -> anyhow::Result<Launched> {
     let pkexec = ["/usr/bin/pkexec", "/bin/pkexec"].into_iter().find(|p| Path::new(p).exists());
     let apt = ["/usr/bin/apt-get", "/bin/apt-get"].into_iter().find(|p| Path::new(p).exists());
     let (true, Some(pkexec), Some(apt)) = (from_deb, pkexec, apt) else { return manual };
-    let status = Command::new(pkexec).arg(apt).args(["install", "-y", "--no-install-recommends"]).arg(path).status()?;
+    // As root: copy the package into a folder only root can write, check its fingerprint
+    // there against the signed one, and install that copy. So nothing can swap the file
+    // between Quiet Type's check and the install.
+    const INSTALL: &str = r#"set -e
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cp "$1" "$dir/quiet-type.deb"
+echo "$2  $dir/quiet-type.deb" | sha256sum -c --status || exit 3
+"$3" install -y --no-install-recommends "$dir/quiet-type.deb""#;
+    let status = Command::new(pkexec)
+        .args(["/bin/sh", "-c", INSTALL, "quiet-type-update"])
+        .arg(path)
+        .arg(sha256)
+        .arg(apt)
+        .status()?;
     match status.code() {
         Some(0) => {}
         // 126: the password window was closed; 127: not allowed. Nothing changed.
         Some(126) | Some(127) => anyhow::bail!("it needs your password to install; nothing was changed"),
+        Some(3) => anyhow::bail!("the package changed after it was checked; nothing was installed"),
         _ => return manual,
     }
     Command::new("/bin/sh")

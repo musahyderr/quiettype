@@ -66,8 +66,9 @@ Files are only ever downloaded from `github.com/musahyderr/quiettype/releases/do
   read-only), it shows the checked disk image in Finder and asks you to drag it over yourself.
   Because Quiet Type isn't signed by Apple, macOS may ask you to tick it again under
   Accessibility after an update. The About page says so before you press Update.
-- **Linux:** Quiet Type asks the system to install the `.deb` (`pkexec apt-get install`), which
-  shows a password window. Then it closes and the new one opens. Without that (no pkexec, or
+- **Linux:** Quiet Type asks the system to install the `.deb` through `pkexec`, which shows a
+  password window. As the administrator, it first copies the file somewhere only the
+  administrator can change, checks its fingerprint there once more, and installs that copy. Then it closes and the new one opens. Without that (no pkexec, or
   Quiet Type wasn't installed from the `.deb`), it shows the checked file to double-click.
 
 ## The key: making it, keeping it

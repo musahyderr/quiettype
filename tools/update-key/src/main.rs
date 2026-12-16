@@ -45,7 +45,7 @@ fn run() -> anyhow::Result<()> {
             if path.exists() {
                 anyhow::bail!("{} already exists: a key is never overwritten", path.display());
             }
-            let password = password()?;
+            let password = typed_password()?;
             if password.chars().count() < sign::MIN_PASSWORD {
                 anyhow::bail!("the password must be at least {} characters", sign::MIN_PASSWORD);
             }
@@ -64,7 +64,7 @@ fn run() -> anyhow::Result<()> {
             println!("{}", sign::hex(&key.public()));
         }
         "public" => {
-            let key = sign::SecretKey::unlock(&std::fs::read_to_string(arg(1)?)?, &password()?)?;
+            let key = sign::SecretKey::unlock(&std::fs::read_to_string(arg(1)?)?, &typed_password()?)?;
             println!("{}", sign::hex(&key.public()));
         }
         "sign" => {
@@ -99,14 +99,20 @@ fn built_in() -> anyhow::Result<[u8; 32]> {
     sign::public_from_hex(BUILT_IN.trim()).ok_or_else(|| anyhow::anyhow!("Quiet Type has no update key built in yet (src/update/update-key.pub)"))
 }
 
-/// The password: QT_UPDATE_KEY_PASSWORD, else the first line of input (never an argument,
-/// which other programs on the computer could see).
+/// The password for signing: QT_UPDATE_KEY_PASSWORD (CI), else the first line of input.
+/// Never an argument, which other programs on the computer could see.
 fn password() -> anyhow::Result<String> {
     if let Ok(p) = std::env::var("QT_UPDATE_KEY_PASSWORD") {
         if !p.is_empty() {
             return Ok(p);
         }
     }
+    typed_password()
+}
+
+/// The password from the first line of input only. Making a key never takes it from the
+/// environment, so a leftover QT_UPDATE_KEY_PASSWORD can't lock a new key with the wrong one.
+fn typed_password() -> anyhow::Result<String> {
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;
     let p = line.trim_end_matches(['\r', '\n']).to_string();

@@ -140,6 +140,7 @@
   "Once a day, Quiet Type asks GitHub whether a new version is out. Only that question is sent: nothing about you or what you say.": "Under Check for updates automatically.",
   "Quiet Type ignores the key until you turn this off.": "",
   "Quiet Type is built in spare time and given away. If it saves you some typing, you can help keep it going.": "",
+  "Quiet Type is still checking for updates. Try again in a moment.": "Shown if Update is pressed while a check is running.",
   "Quiet Type keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is a voice download or the daily update check.": "",
   "Quiet Type lives by the clock.": "",
   "Quiet Type only goes online to download a voice you choose and to look for updates.": "About page, after 'never leave this laptop.'",

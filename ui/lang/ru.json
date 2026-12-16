@@ -140,6 +140,7 @@
   "Once a day, Quiet Type asks GitHub whether a new version is out. Only that question is sent: nothing about you or what you say.": "Раз в день Quiet Type спрашивает GitHub, вышла ли новая версия. Отправляется только этот вопрос: ничего о вас и о том, что вы говорите.",
   "Quiet Type ignores the key until you turn this off.": "Quiet Type не реагирует на клавишу, пока вы это не выключите.",
   "Quiet Type is built in spare time and given away. If it saves you some typing, you can help keep it going.": "Quiet Type делается в свободное время и раздаётся бесплатно. Если он экономит вам набор текста, можно помочь ему жить дальше.",
+  "Quiet Type is still checking for updates. Try again in a moment.": "Quiet Type ещё проверяет обновления. Попробуйте через минуту.",
   "Quiet Type keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is a voice download or the daily update check.": "Quiet Type ведёт на этом ноутбуке журнал приватности: когда он подключается, куда и зачем. Обычно это загрузка голоса или ежедневная проверка обновлений.",
   "Quiet Type lives by the clock.": "Quiet Type живёт возле часов.",
   "Quiet Type only goes online to download a voice you choose and to look for updates.": "Quiet Type выходит в интернет только для загрузки выбранного вами голоса и для проверки обновлений.",
