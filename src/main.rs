@@ -263,7 +263,10 @@ fn run() -> anyhow::Result<()> {
     let menu_notify = notify.clone();
     mello::app::tray::on_menu_click(move |choice| menu_notify(AppEvent::Menu(choice)));
 
-    // 8. The main thread now runs the event loop for good: it draws the tray and (soon) the
+    // 8. Updates (block 27): at most one check a day, unless switched off in Settings.
+    mello::update::start_daily(notify.clone());
+
+    // 9. The main thread now runs the event loop for good: it draws the tray and (soon) the
     //    pill and the app window, and reacts to events from the other threads.
     let mut tray = None;
     let mut pill = None;
@@ -616,6 +619,23 @@ fn run() -> anyhow::Result<()> {
             Event::UserEvent(AppEvent::Window(Request::OpenSoundSettings)) => {
                 let _ = mello::system::open(mello::system::Place::SoundSettings);
             }
+            Event::UserEvent(AppEvent::Update(state)) => {
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "update": state }));
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::CheckUpdates)) => {
+                let n = notify.clone();
+                std::thread::spawn(move || mello::update::check(&n, true));
+            }
+            Event::UserEvent(AppEvent::Window(Request::InstallUpdate)) => {
+                let n = notify.clone();
+                std::thread::spawn(move || mello::update::install(&n));
+            }
+            Event::UserEvent(AppEvent::Window(Request::AutoUpdates { on })) => {
+                let _ = repo::set_setting(&settings, mello::update::AUTO_SETTING, &json!(on));
+                println!("Checking for updates automatically {}.", if on { "on" } else { "off" });
+            }
             Event::UserEvent(AppEvent::Window(Request::OpenLink { url })) => {
                 if mello::app::window::safe_link(&url) {
                     let _ = mello::system::open(mello::system::Place::Web(&url));
@@ -868,6 +888,8 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "sounds": sound::is_on(),
         "start_with_windows": mello::autostart::is_on(),
         "pill_words": mello::control::live_words(),
+        "update_auto": mello::update::auto_on(conn),
+        "update": mello::update::shown(),
         "mics": mic_state(),
         "mic_blocked": mello::mic_access::blocked(),
         // Which system this is (the page hides rows that don't apply and words some lines

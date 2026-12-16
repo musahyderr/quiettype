@@ -1823,6 +1823,7 @@ version = "1.0.1"
 dependencies = [
  "anyhow",
  "arboard",
+ "aws-lc-rs",
  "cpal",
  "embed-resource",
  "flate2",

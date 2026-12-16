@@ -26,6 +26,7 @@ pub mod history;
 pub mod autostart;
 pub mod mic_access;
 pub mod system;
+pub mod update;
 
 #[cfg(target_os = "macos")]
 pub mod mac;

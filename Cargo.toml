@@ -18,6 +18,8 @@ rubato = "=5.1.1"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 rusqlite_migration = "=2.9.0"
 serde_json = "=1.0.157"
+# ed25519 signatures for updates (block 27). Already built for the secure connections (rustls).
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 sha2 = "=0.11.3"
 tao = "=0.38.0"
