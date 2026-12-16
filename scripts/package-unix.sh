@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Quiet Type and packs it: a zipped "Quiet Type.app" on macOS, a .tar.gz on Linux.
+# Builds Quiet Type and packs it: a .dmg on macOS, a .deb on Linux.
 # Run from the repository root after the build tools are set up (see README, "Build it yourself").
 # The result goes to target/package with a SHA256SUMS.txt beside it.
 set -euo pipefail
@@ -29,21 +29,42 @@ Darwin)
   rm -rf "$icons"
   # Not signed by Apple: an ad-hoc signature only, so macOS asks once (right-click > Open).
   codesign --force --deep --sign - "$app"
-  file="QuietType-$version-mac-arm64.zip"
-  (cd "$out" && ditto -c -k --keepParent "Quiet Type.app" "$file" && rm -rf "Quiet Type.app")
+  # A disk image: open it and drag Quiet Type onto Applications.
+  stage="$out/dmg"; mkdir -p "$stage"
+  mv "$app" "$stage/"
+  ln -s /Applications "$stage/Applications"
+  file="QuietType-$version-mac-arm64.dmg"
+  hdiutil create -volname "Quiet Type" -srcfolder "$stage" -ov -format UDZO "$out/$file"
+  rm -rf "$stage"
   (cd "$out" && shasum -a 256 "$file" > SHA256SUMS.txt)
   ;;
 Linux)
-  name="QuietType-$version-linux-x64"
-  dir="$out/$name"
-  mkdir -p "$dir"
-  cp "$bin/mello" "$dir/quiet-type"
-  cp "$bin"/*.so* "$dir/" 2>/dev/null || true
-  cp installer/linux/quiet-type.desktop assets/logo/quiet-type-1024.png LICENSE "$out/THIRD-PARTY-NOTICES.txt" "$dir/"
-  mv "$dir/quiet-type-1024.png" "$dir/quiet-type.png"
-  tar -C "$out" -czf "$out/$name.tar.gz" "$name"
-  rm -rf "$dir"
-  (cd "$out" && sha256sum "$name.tar.gz" > SHA256SUMS.txt)
+  # A .deb for Ubuntu, Debian, Mint and friends: double-click to install. It goes to
+  # /opt/quiet-type with a menu entry; the libraries it needs come from the system.
+  deb="$out/deb"
+  mkdir -p "$deb/DEBIAN" "$deb/opt/quiet-type" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/pixmaps"
+  cp "$bin/mello" "$deb/opt/quiet-type/quiet-type"
+  cp "$bin"/*.so* "$deb/opt/quiet-type/"
+  cp LICENSE "$out/THIRD-PARTY-NOTICES.txt" "$deb/opt/quiet-type/"
+  ln -s /opt/quiet-type/quiet-type "$deb/usr/bin/quiet-type"
+  cp installer/linux/quiet-type.desktop "$deb/usr/share/applications/"
+  cp assets/logo/quiet-type-1024.png "$deb/usr/share/pixmaps/quiet-type.png"
+  cat > "$deb/DEBIAN/control" <<CONTROL
+Package: quiet-type
+Version: $version
+Architecture: amd64
+Maintainer: musahyderr <291293247+musahyderr@users.noreply.github.com>
+Homepage: https://github.com/musahyderr/quiettype
+Section: utils
+Priority: optional
+Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1, libasound2t64 | libasound2, libxdo3, libx11-6, libxi6, libxtst6
+Description: Offline voice typing: hold a key, speak, let go
+ Speech is turned into text on this computer; nothing you say is sent anywhere.
+CONTROL
+  file="quiet-type_${version}_amd64.deb"
+  dpkg-deb --root-owner-group --build "$deb" "$out/$file"
+  rm -rf "$deb"
+  (cd "$out" && sha256sum "$file" > SHA256SUMS.txt)
   ;;
 *) echo "This script packs for macOS or Linux only." >&2; exit 1 ;;
 esac

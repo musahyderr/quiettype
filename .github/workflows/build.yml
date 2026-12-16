@@ -1,4 +1,4 @@
-# Builds Quiet Type for Windows (installer), macOS (zipped app) and Linux (.tar.gz) from this repository, so every release can be traced to
+# Builds Quiet Type for Windows (installer), macOS (.dmg) and Linux (.deb) from this repository, so every release can be traced to
 # its source. Runs on every pull request, by hand (Actions > Build installer > Run workflow), and
 # for every tag like v1.0.1.
 # Every tool it downloads is pinned to a version and checked against its SHA-256 before use.
@@ -76,6 +76,13 @@ jobs:
             target/installer/THIRD-PARTY-NOTICES.txt
           if-no-files-found: error
 
+      # The installer again, not zipped, so it can be downloaded and run directly.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/installer/QuietType-*-x64-setup.exe
+          archive: false
+          if-no-files-found: error
+
   # macOS (Apple silicon) and Linux (x64): the same tests, then a package to try by hand.
   build-unix:
     strategy:
@@ -84,10 +91,12 @@ jobs:
         include:
           - os: macos-15
             artifact: quiet-type-mac
+            direct: "*.dmg"
             sherpa: sherpa-onnx-v2.0.4-osx-arm64-shared-lib.tar.bz2
             sherpa_sha256: "9a4eed2cc5315d1de1edd5bba8c826605f1c2e319410c50c900f1b5df172751c"
           - os: ubuntu-24.04
             artifact: quiet-type-linux
+            direct: "*.deb"
             sherpa: sherpa-onnx-v2.0.4-linux-x64-shared-lib.tar.bz2
             sherpa_sha256: "aa6c181dc00285bb56ad0c9d7dcce77e536d44e265f96cb87da29cc8761ab242"
     runs-on: ${{ matrix.os }}
@@ -144,6 +153,13 @@ jobs:
           path: target/package/
           if-no-files-found: error
 
+      # The same file again, not zipped, so it can be downloaded and opened directly.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/package/${{ matrix.direct }}
+          archive: false
+          if-no-files-found: error
+
   # A tag like v1.0.1 gets a draft release with every package and its fingerprint. Nothing goes public
   # until someone opens the draft on GitHub and clicks Publish.
   release:
@@ -174,9 +190,9 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           (cd mac && sha256sum -c SHA256SUMS.txt)
           (cd linux && sha256sum -c SHA256SUMS.txt)
-          mv mac/QuietType-* linux/QuietType-* .
+          mv mac/QuietType-*.dmg linux/quiet-type_*.deb .
           cat mac/SHA256SUMS.txt linux/SHA256SUMS.txt >> SHA256SUMS.txt
-          gh release create "$TAG" QuietType-*-x64-setup.exe QuietType-*-mac-arm64.zip QuietType-*-linux-x64.tar.gz \
+          gh release create "$TAG" QuietType-*-x64-setup.exe QuietType-*-mac-arm64.dmg quiet-type_*_amd64.deb \
             SHA256SUMS.txt THIRD-PARTY-NOTICES.txt \
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Quiet Type ${TAG#v}" --generate-notes

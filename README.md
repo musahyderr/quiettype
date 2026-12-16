@@ -16,12 +16,13 @@ on a Mac), speak, let go, and your words are typed wherever your cursor is: in a
 
 ### Mac and Linux (new, not yet tested widely)
 
-- **Mac** (Apple silicon, macOS 11 or newer): unzip `QuietType-<version>-mac-arm64.zip` and drag
-  *Quiet Type* to Applications. It is not signed by Apple, so the first time **right-click it and
+- **Mac** (Apple silicon, macOS 11 or newer): open `QuietType-<version>-mac-arm64.dmg` and drag
+  *Quiet Type* onto Applications. It is not signed by Apple, so the first time **right-click it and
   choose Open** (or allow it under System Settings → Privacy & Security → *Open Anyway*). Then allow
   the **Microphone** and, under Privacy & Security → **Accessibility**, tick Quiet Type so it can
   hear your talk key and paste. After an update, tick it again. It lives in the menu bar.
-- **Linux** (64-bit, X11): unpack `QuietType-<version>-linux-x64.tar.gz` and run `./quiet-type`.
+- **Linux** (64-bit, X11): open `quiet-type_<version>_amd64.deb` to install it
+  (Ubuntu, Debian, Mint; or `sudo apt install ./quiet-type_<version>_amd64.deb`), then find it in your apps menu.
   Works fully on X11 sessions. On **Wayland**, the talk key and typing work only while an X11
   (XWayland) app is in front; elsewhere your words are copied and you press Ctrl+V. Pick an X11
   session at sign-in (such as "Ubuntu on Xorg") for every app. In terminals, paste is Ctrl+Shift+V.
