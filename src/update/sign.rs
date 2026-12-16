@@ -168,9 +168,26 @@ pub fn public_from_hex(text: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
+/// Reads the list of trusted public keys (`src/update/update-key.pub`): one key per line, as
+/// 64 hex characters; lines starting with `#`, blank lines and "none" are skipped. A list with
+/// any other line is damaged and trusts nothing (`None`), so a typo can never widen the trust.
+pub fn parse_keys(text: &str) -> Option<Vec<[u8; 32]>> {
+    let mut keys = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') || line == "none" {
+            continue;
+        }
+        let key = public_from_hex(line)?;
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    Some(keys)
+}
+
 /// Checks a signature line against the file it is about (described by name, size and
-/// fingerprint) and the public key. Any doubt is a no.
-pub fn verify_fingerprint(public: &[u8; 32], name: &str, size: u64, sha256: &str, signature: &str) -> anyhow::Result<()> {
+/// fingerprint) and the trusted public keys: it must fit one of them. Any doubt is a no.
+pub fn verify_fingerprint(keys: &[[u8; 32]], name: &str, size: u64, sha256: &str, signature: &str) -> anyhow::Result<()> {
     let mut parts = signature.split_whitespace();
     let (Some(tag), Some(id), Some(sig), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
         anyhow::bail!("the signature of {name} is damaged");
@@ -178,9 +195,10 @@ pub fn verify_fingerprint(public: &[u8; 32], name: &str, size: u64, sha256: &str
     if tag != SIG_TAG {
         anyhow::bail!("the signature of {name} is in a format this version doesn't know");
     }
-    if id != key_id(public) {
+    // The signature names its key; that key must be one Quiet Type trusts.
+    let Some(public) = keys.iter().find(|k| key_id(k) == id) else {
         anyhow::bail!("{name} was signed with a different key ({id}), not Quiet Type's");
-    }
+    };
     let sig = unhex(sig, 64).ok_or_else(|| anyhow::anyhow!("the signature of {name} is damaged"))?;
     UnparsedPublicKey::new(&ED25519, public)
         .verify(&statement(name, size, sha256), &sig)
@@ -188,8 +206,8 @@ pub fn verify_fingerprint(public: &[u8; 32], name: &str, size: u64, sha256: &str
 }
 
 /// `verify_fingerprint` for bytes held in memory.
-pub fn verify_file(public: &[u8; 32], name: &str, bytes: &[u8], signature: &str) -> anyhow::Result<()> {
-    verify_fingerprint(public, name, bytes.len() as u64, &sha256_hex(bytes), signature)
+pub fn verify_file(keys: &[[u8; 32]], name: &str, bytes: &[u8], signature: &str) -> anyhow::Result<()> {
+    verify_fingerprint(keys, name, bytes.len() as u64, &sha256_hex(bytes), signature)
 }
 
 #[cfg(test)]
@@ -200,14 +218,14 @@ mod tests {
     fn a_signed_file_checks_out() {
         let key = SecretKey::generate().unwrap();
         let sig = key.sign_file("a.exe", b"installer bytes");
-        verify_file(&key.public(), "a.exe", b"installer bytes", &sig).unwrap();
+        verify_file(&[key.public()], "a.exe", b"installer bytes", &sig).unwrap();
     }
 
     #[test]
     fn a_changed_file_is_refused() {
         let key = SecretKey::generate().unwrap();
         let sig = key.sign_file("a.exe", b"installer bytes");
-        let err = verify_file(&key.public(), "a.exe", b"installer bytez", &sig).unwrap_err();
+        let err = verify_file(&[key.public()], "a.exe", b"installer bytez", &sig).unwrap_err();
         assert!(err.to_string().contains("doesn't match"), "{err}");
     }
 
@@ -215,7 +233,7 @@ mod tests {
     fn a_renamed_file_is_refused() {
         let key = SecretKey::generate().unwrap();
         let sig = key.sign_file("QuietType-1.1.0-x64-setup.exe", b"x");
-        assert!(verify_file(&key.public(), "QuietType-1.1.1-x64-setup.exe", b"x", &sig).is_err());
+        assert!(verify_file(&[key.public()], "QuietType-1.1.1-x64-setup.exe", b"x", &sig).is_err());
     }
 
     #[test]
@@ -223,11 +241,11 @@ mod tests {
         let ours = SecretKey::generate().unwrap();
         let theirs = SecretKey::generate().unwrap();
         let sig = theirs.sign_file("a.exe", b"x");
-        let err = verify_file(&ours.public(), "a.exe", b"x", &sig).unwrap_err();
+        let err = verify_file(&[ours.public()], "a.exe", b"x", &sig).unwrap_err();
         assert!(err.to_string().contains("different key"), "{err}");
         // Even with our key's name written in, their signature doesn't pass.
         let forged = sig.replace(&key_id(&theirs.public()), &key_id(&ours.public()));
-        assert!(verify_file(&ours.public(), "a.exe", b"x", &forged).is_err());
+        assert!(verify_file(&[ours.public()], "a.exe", b"x", &forged).is_err());
     }
 
     #[test]
@@ -235,12 +253,12 @@ mod tests {
         let key = SecretKey::generate().unwrap();
         let sig = key.sign_file("a.exe", b"x");
         for bad in ["", "   ", "quiet-type-signature-1", &sig[..sig.len() - 10], &format!("{sig} extra"), &sig.replace("signature-1", "signature-9")] {
-            assert!(verify_file(&key.public(), "a.exe", b"x", bad).is_err(), "accepted {bad:?}");
+            assert!(verify_file(&[key.public()], "a.exe", b"x", bad).is_err(), "accepted {bad:?}");
         }
         // One flipped character in the signature itself.
         let last = sig.trim_end().chars().last().unwrap();
         let flipped = format!("{}{}", &sig.trim_end()[..sig.trim_end().len() - 1], if last == '0' { '1' } else { '0' });
-        assert!(verify_file(&key.public(), "a.exe", b"x", &flipped).is_err());
+        assert!(verify_file(&[key.public()], "a.exe", b"x", &flipped).is_err());
     }
 
     #[test]
@@ -254,6 +272,29 @@ mod tests {
         assert!(err.to_string().contains("wrong password"), "{err}");
         assert!(SecretKey::unlock("not a key", "x").is_err());
         assert!(SecretKey::unlock(&text.replace("rounds 600000", "rounds 10"), "correct horse battery staple").is_err());
+    }
+
+    #[test]
+    fn a_file_signed_with_the_spare_key_checks_out() {
+        let main = SecretKey::generate().unwrap();
+        let spare = SecretKey::generate().unwrap();
+        let trusted = [main.public(), spare.public()];
+        verify_file(&trusted, "a.exe", b"x", &main.sign_file("a.exe", b"x")).unwrap();
+        verify_file(&trusted, "a.exe", b"x", &spare.sign_file("a.exe", b"x")).unwrap();
+        let stranger = SecretKey::generate().unwrap();
+        assert!(verify_file(&trusted, "a.exe", b"x", &stranger.sign_file("a.exe", b"x")).is_err());
+        assert!(verify_file(&[], "a.exe", b"x", &main.sign_file("a.exe", b"x")).is_err(), "no keys trusts nothing");
+    }
+
+    #[test]
+    fn the_key_list_reads_one_key_per_line_and_refuses_damage() {
+        let (a, b) = (hex(&[1u8; 32]), hex(&[2u8; 32]));
+        assert_eq!(parse_keys("none\n").unwrap(), Vec::<[u8; 32]>::new());
+        assert_eq!(parse_keys("").unwrap().len(), 0);
+        assert_eq!(parse_keys(&format!("# main\n{a}\n\n# spare\n{b}\n")).unwrap(), vec![[1u8; 32], [2u8; 32]]);
+        assert_eq!(parse_keys(&format!("{a}\r\n{a}\r\n")).unwrap().len(), 1, "a repeated key counts once");
+        assert!(parse_keys(&format!("{a}\n{}\n", &b[..63])).is_none(), "a damaged line trusts nothing");
+        assert!(parse_keys(&format!("{a} {b}\n")).is_none());
     }
 
     #[test]

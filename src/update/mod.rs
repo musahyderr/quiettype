@@ -26,10 +26,11 @@ use crate::app::{AppEvent, MenuChoice, Notify};
 use crate::db::{self, repo};
 use manifest::{FileEntry, Manifest};
 
-/// The owner's public update key, as 64 hex characters (made by `scripts/new-update-key.ps1`).
-/// "none" until the key exists: Quiet Type then still says a new version is out, but never
-/// installs anything itself.
-const PUBLIC_KEY: &str = include_str!("update-key.pub");
+/// The trusted public update keys, one per line as 64 hex characters (made by
+/// `scripts/new-update-key.ps1`): the main key, which signs every release, and a spare kept
+/// apart in case the main one is ever lost. "none" until the keys exist: Quiet Type then still
+/// says a new version is out, but never installs anything itself.
+const PUBLIC_KEYS: &str = include_str!("update-key.pub");
 
 /// Where the newest release is described.
 pub const LATEST_URL: &str = "https://api.github.com/repos/musahyderr/quiettype/releases/latest";
@@ -57,9 +58,9 @@ pub const PLATFORM: &str = if cfg!(all(windows, target_arch = "x86_64")) {
     "none"
 };
 
-/// The public key built into this copy of Quiet Type, if there is one.
-pub fn public_key() -> Option<[u8; 32]> {
-    sign::public_from_hex(PUBLIC_KEY.trim())
+/// The public keys built into this copy of Quiet Type (none: it installs nothing itself).
+pub fn public_keys() -> Vec<[u8; 32]> {
+    sign::parse_keys(PUBLIC_KEYS).unwrap_or_default()
 }
 
 // ---- Versions ----
@@ -197,9 +198,10 @@ pub struct Install {
 pub type Fetch<'a> = &'a mut dyn FnMut(&str, u64) -> anyhow::Result<Vec<u8>>;
 
 /// Looks at GitHub's description of the newest release and decides whether it is a newer
-/// Quiet Type for this computer, checking every signature. `Ok(None)`: nothing newer.
+/// Quiet Type for this computer, checking every signature against `keys` (a signature must
+/// fit one of them; with no keys, only the page is offered). `Ok(None)`: nothing newer.
 /// An `Err` means something didn't check out, and nothing will be installed.
-pub fn examine(release_json: &str, current: &str, platform: &str, public: Option<&[u8; 32]>, fetch: Fetch) -> anyhow::Result<Option<Offer>> {
+pub fn examine(release_json: &str, current: &str, platform: &str, keys: &[[u8; 32]], fetch: Fetch) -> anyhow::Result<Option<Offer>> {
     let release: Release = serde_json::from_str(release_json).map_err(|e| anyhow::anyhow!("GitHub's answer was unreadable: {e}"))?;
     if release.draft || release.prerelease {
         return Ok(None);
@@ -215,10 +217,7 @@ pub fn examine(release_json: &str, current: &str, platform: &str, public: Option
         RELEASES_PAGE.to_string()
     };
     let notes = summary(release.body.as_deref().unwrap_or(""));
-    let install = match public {
-        None => None,
-        Some(key) => installable(&release, &version, platform, key, fetch)?,
-    };
+    let install = if keys.is_empty() { None } else { installable(&release, &version, platform, keys, fetch)? };
     Ok(Some(Offer { version: shown, notes, page, install }))
 }
 
@@ -231,13 +230,13 @@ fn asset<'r>(release: &'r Release, name: &str) -> anyhow::Result<&'r Asset> {
     Ok(a)
 }
 
-fn installable(release: &Release, version: &Version, platform: &str, key: &[u8; 32], fetch: Fetch) -> anyhow::Result<Option<Install>> {
+fn installable(release: &Release, version: &Version, platform: &str, keys: &[[u8; 32]], fetch: Fetch) -> anyhow::Result<Option<Install>> {
     // 1. The release list, and its signature.
     let list = asset(release, manifest::NAME)?;
     let list_sig = asset(release, &format!("{}.sig", manifest::NAME)).map_err(|_| anyhow::anyhow!("the release list has no signature"))?;
     let list_bytes = fetch(&list.browser_download_url, 64 * 1024)?;
     let list_sig = String::from_utf8(fetch(&list_sig.browser_download_url, 4 * 1024)?).unwrap_or_default();
-    sign::verify_file(key, manifest::NAME, &list_bytes, &list_sig)?;
+    sign::verify_file(keys, manifest::NAME, &list_bytes, &list_sig)?;
     let list = Manifest::parse(&String::from_utf8_lossy(&list_bytes))?;
     // 2. The signed list must be for this very version (an old signed list can't be passed off as new).
     if Version::parse(&list.version).as_ref() != Some(version) {
@@ -251,7 +250,7 @@ fn installable(release: &Release, version: &Version, platform: &str, key: &[u8; 
     }
     let sig = asset(release, &format!("{}.sig", file.name)).map_err(|_| anyhow::anyhow!("{} has no signature", file.name))?;
     let signature = String::from_utf8(fetch(&sig.browser_download_url, 4 * 1024)?).unwrap_or_default();
-    sign::verify_fingerprint(key, &file.name, file.size, &file.sha256, &signature)?;
+    sign::verify_fingerprint(keys, &file.name, file.size, &file.sha256, &signature)?;
     Ok(Some(Install { file: file.clone(), url: package.browser_download_url.clone(), signature }))
 }
 
@@ -309,7 +308,7 @@ pub fn check_now(conn: &db::Connection) -> anyhow::Result<Option<Offer>> {
         }
         fetch_small(url, limit)
     };
-    let found = examine(&text, env!("CARGO_PKG_VERSION"), PLATFORM, public_key().as_ref(), &mut fetch);
+    let found = examine(&text, env!("CARGO_PKG_VERSION"), PLATFORM, &public_keys(), &mut fetch);
     let _ = repo::set_setting(conn, LAST_CHECK_SETTING, &json!(now()));
     found
 }
@@ -453,8 +452,9 @@ fn fetch_package(package: &Install, version: &str, notify: &Notify) -> anyhow::R
     })?;
     tell(notify, json!({ "state": "installing", "version": version }));
     crate::download::verify(&path, &package.file.sha256)?;
-    let key = public_key().ok_or_else(|| anyhow::anyhow!("this copy of Quiet Type has no update key"))?;
-    sign::verify_fingerprint(&key, &package.file.name, package.file.size, &package.file.sha256, &package.signature)?;
+    let keys = public_keys();
+    anyhow::ensure!(!keys.is_empty(), "this copy of Quiet Type has no update key");
+    sign::verify_fingerprint(&keys, &package.file.name, package.file.size, &package.file.sha256, &package.signature)?;
     Ok(path)
 }
 
@@ -696,7 +696,7 @@ mod tests {
                 anyhow::ensure!(bytes.len() as u64 <= limit, "too big");
                 Ok(bytes)
             };
-            examine(&self.release_json(), current, platform, Some(key), &mut fetch)
+            examine(&self.release_json(), current, platform, &[*key], &mut fetch)
         }
     }
 
@@ -769,6 +769,35 @@ mod tests {
     }
 
     #[test]
+    fn a_release_signed_with_the_spare_key_is_accepted() {
+        // The main key is lost; the release was signed with the spare, which is on the list.
+        let fake = Fake::new("1.1.1");
+        let main = sign::SecretKey::generate().unwrap();
+        let mut fetch = |url: &str, limit: u64| -> anyhow::Result<Vec<u8>> {
+            let name = url.strip_prefix(DL).unwrap();
+            let bytes = fake.files.get(name).cloned().ok_or_else(|| anyhow::anyhow!("404 {name}"))?;
+            anyhow::ensure!(bytes.len() as u64 <= limit, "too big");
+            Ok(bytes)
+        };
+        let trusted = [main.public(), fake.key.public()];
+        let offer = examine(&fake.release_json(), "1.1.0", "windows-x64", &trusted, &mut fetch).unwrap().unwrap();
+        assert!(offer.install.is_some());
+        // A key on nobody's list is still refused.
+        let stranger = sign::SecretKey::generate().unwrap();
+        assert!(examine(&fake.release_json(), "1.1.0", "windows-x64", &[main.public(), stranger.public()], &mut fetch).is_err());
+    }
+
+    #[test]
+    fn a_key_list_of_none_means_no_installs() {
+        let keys = sign::parse_keys("none\n").unwrap();
+        assert!(keys.is_empty());
+        let fake = Fake::new("1.1.1");
+        let mut fetch = |url: &str, _: u64| -> anyhow::Result<Vec<u8>> { panic!("fetched {url}") };
+        let offer = examine(&fake.release_json(), "1.1.0", "windows-x64", &keys, &mut fetch).unwrap().unwrap();
+        assert!(offer.install.is_none(), "only the page is offered");
+    }
+
+    #[test]
     fn missing_signatures_are_refused() {
         let mut fake = Fake::new("1.1.1");
         fake.files.remove("QuietType-1.1.1-x64-setup.exe.sig");
@@ -786,7 +815,7 @@ mod tests {
         let fake = Fake::new("1.1.1");
         let json = fake.release_json().replace("https://github.com/musahyderr/quiettype/releases/download/", "https://evil.example/");
         let mut fetch = |url: &str, _: u64| -> anyhow::Result<Vec<u8>> { panic!("fetched {url}") };
-        let err = examine(&json, "1.1.0", "windows-x64", Some(&fake.key.public()), &mut fetch).unwrap_err();
+        let err = examine(&json, "1.1.0", "windows-x64", &[fake.key.public()], &mut fetch).unwrap_err();
         assert!(err.to_string().contains("own release page"), "{err}");
     }
 
@@ -794,7 +823,7 @@ mod tests {
     fn without_a_key_only_the_page_is_offered() {
         let fake = Fake::new("1.1.1");
         let mut fetch = |url: &str, _: u64| -> anyhow::Result<Vec<u8>> { panic!("fetched {url}") };
-        let offer = examine(&fake.release_json(), "1.1.0", "windows-x64", None, &mut fetch).unwrap().unwrap();
+        let offer = examine(&fake.release_json(), "1.1.0", "windows-x64", &[], &mut fetch).unwrap().unwrap();
         assert!(offer.install.is_none());
     }
 
@@ -808,22 +837,21 @@ mod tests {
             r#"{"tag_name":"v9.0.0","prerelease":true,"assets":[]}"#,
             r#"{"tag_name":"nightly","assets":[]}"#,
         ] {
-            assert_eq!(examine(json, "1.0.0", "windows-x64", Some(&key), &mut never).unwrap(), None, "{json}");
+            assert_eq!(examine(json, "1.0.0", "windows-x64", &[key], &mut never).unwrap(), None, "{json}");
         }
-        assert!(examine("not json", "1.0.0", "windows-x64", Some(&key), &mut never).is_err());
+        assert!(examine("not json", "1.0.0", "windows-x64", &[key], &mut never).is_err());
         // A page address that isn't Quiet Type's falls back to the releases page.
         let json = r#"{"tag_name":"v9.0.0","html_url":"https://evil.example/","assets":[]}"#;
-        let offer = examine(json, "1.0.0", "windows-x64", None, &mut never).unwrap().unwrap();
+        let offer = examine(json, "1.0.0", "windows-x64", &[], &mut never).unwrap().unwrap();
         assert_eq!(offer.page, RELEASES_PAGE);
         // Extra fields GitHub adds are fine; a missing body is fine.
         let json = r#"{"tag_name":"v9.0.0","id":1,"author":{"login":"x"},"assets":[]}"#;
-        assert_eq!(examine(json, "1.0.0", "windows-x64", None, &mut never).unwrap().unwrap().notes, "");
+        assert_eq!(examine(json, "1.0.0", "windows-x64", &[], &mut never).unwrap().unwrap().notes, "");
     }
 
     #[test]
     fn the_built_in_key_is_readable_or_none() {
-        let text = PUBLIC_KEY.trim();
-        assert!(text == "none" || public_key().is_some(), "src/update/update-key.pub must be 64 hex characters or \"none\"");
+        assert!(sign::parse_keys(PUBLIC_KEYS).is_some(), "src/update/update-key.pub: one key (64 hex characters) per line, or \"none\"");
     }
 }
 
@@ -844,7 +872,7 @@ mod net_tests {
         // As if this were a very old Quiet Type: the newest release must read as newer. Older
         // releases have no signed list, so with a key it may refuse; without one it offers the page.
         let mut fetch = |url: &str, limit: u64| fetch_small(url, limit);
-        let offer = examine(&text, "0.0.1", PLATFORM, None, &mut fetch).unwrap().expect("a release newer than 0.0.1");
+        let offer = examine(&text, "0.0.1", PLATFORM, &[], &mut fetch).unwrap().expect("a release newer than 0.0.1");
         assert!(Version::parse(&offer.version).is_some());
         assert!(offer.page.starts_with(PAGE_PREFIX) || offer.page == RELEASES_PAGE);
     }

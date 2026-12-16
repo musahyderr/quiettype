@@ -18,6 +18,12 @@ A signature uses a **key pair** (ed25519, the same kind SSH and many app updater
 - The **public key** checks signatures. It is built into Quiet Type
   (`src/update/update-key.pub`, 64 hex characters). Anyone can see it; it can't sign.
 
+There are two key pairs: the **main** key, which signs every release, and a **spare**, kept
+somewhere else and never used unless the main key or its password is lost. Quiet Type trusts
+both public keys (one per line in `update-key.pub`) and accepts an update signed by either.
+So losing the main key isn't a dead end: the spare signs the next release, and every copy of
+Quiet Type already trusts it.
+
 A signature on a file says: "the file called *this name*, *this many bytes* long, with *this*
 SHA-256 fingerprint, is one I published." Change one byte of the file and the fingerprint
 changes, so the signature no longer fits. Make a signature with any other key and it doesn't
@@ -42,7 +48,8 @@ CI builds the three packages as before, then signs them on a tag build:
    you say. It is written in the privacy log ("update check"), like voice downloads.
 2. The release's version must be **newer** than the one running (`1.10.0` is newer than `1.9.9`;
    `1.1.0` is newer than `1.1.0-beta`). Drafts and test releases are ignored.
-3. It downloads the release list and its signature. The signature must fit the **built-in key**.
+3. It downloads the release list and its signature. The signature must fit one of the
+   **built-in keys** (main or spare).
 4. The signed list must name **the same version** as the release. So an old, genuinely signed
    list can't be passed off as a new release to make you "update" to an old version.
 5. It finds this computer's package in the list. Its size must match, and its own `.sig` must fit.
@@ -68,29 +75,43 @@ Files are only ever downloaded from `github.com/musahyderr/quiettype/releases/do
   Accessibility after an update. The About page says so before you press Update.
 - **Linux:** Quiet Type asks the system to install the `.deb` through `pkexec`, which shows a
   password window. As the administrator, it first copies the file somewhere only the
-  administrator can change, checks its fingerprint there once more, and installs that copy. Then it closes and the new one opens. Without that (no pkexec, or
-  Quiet Type wasn't installed from the `.deb`), it shows the checked file to double-click.
+  administrator can change, checks its fingerprint there once more, and installs that copy.
+  Then it closes and the new one opens. Without that (no pkexec, or Quiet Type wasn't
+  installed from the `.deb`), it shows the checked file to double-click.
 
-## The key: making it, keeping it
+## The keys: making them, keeping them
 
-Run once, in your own terminal, from the repository folder:
+Plug in a USB stick for the spare (here it is `E:`; use your stick's letter), then run once, in
+your own terminal, from the repository folder:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\new-update-key.ps1 -KeyFile "$HOME\Documents\Quiet Type key\quiet-type-update.key"
+powershell -ExecutionPolicy Bypass -File scripts\new-update-key.ps1 -KeyFile "$HOME\Documents\Quiet Type key\quiet-type-update.key" -SpareFile "E:\Quiet Type spare key\quiet-type-update-spare.key"
 ```
 
-It asks for a password (at least 14 characters, twice, hidden), saves the locked private key to
-that file, and writes the public key into `src/update/update-key.pub`. Then:
+It asks for two passwords (each at least 14 characters, typed twice, hidden; the spare's must
+be different), saves each locked private key to its file, and writes both public keys into
+`src/update/update-key.pub`. It never overwrites a key file, and it refuses to put both keys
+in the same folder. Then:
 
-1. **Back up** the key file to a USB stick kept somewhere safe.
-2. **Save the password** in your password manager.
-3. **Give GitHub both** as repository secrets (next section).
+1. **Main key:** save its password in your password manager, and keep a copy of its file
+   somewhere safe besides the computer (a second USB stick, or attached to the password entry).
+2. **Spare key:** keep its USB stick in a different place from your computer and from the main
+   key's copy (a drawer at a family member's home, say). Store its password apart from the stick
+   and from the main password: its own password manager entry, or on paper kept elsewhere.
+   One lost bag or one broken laptop must never take both keys.
+3. **Give GitHub the main key** and its password as repository secrets (next section). The
+   spare never goes to GitHub while the main key is fine.
 4. **Commit** `src/update/update-key.pub`.
 
-If you **lose** the key or its password, no update can be signed again: everyone would have to
-download the next Quiet Type by hand once (a version with a new key). If someone **steals** both,
-they could sign a fake update, so treat it like a bank password. `check-private.ps1` refuses to
-commit any `.key` file or anything that looks like a key file.
+**If the main key or its password is lost:** put the spare key and its password into the two
+GitHub secrets instead, and releases are signed with the spare. Every Quiet Type from 1.1.0 on
+accepts them. Then make a new spare as soon as you can: a release whose `update-key.pub` lists
+the old spare and a new key lets later versions trust the new one.
+
+**If both are lost**, no update can be signed again: everyone would download the next Quiet Type
+by hand once (a version with new keys). **If someone steals a key and its password**, they could
+sign a fake update, so treat both like bank passwords. `check-private.ps1` refuses to commit any
+`.key` file or anything that looks like a key file.
 
 The private key file is text: a header, the public key, a random salt, and the private key
 mixed with a long hash of your password (PBKDF2, 600,000 rounds). Without the password the file
@@ -118,7 +139,7 @@ be refused by every Quiet Type from 1.1.0 on.
 
 A small separate program (so signing doesn't need the whole app built). It compiles the app's
 own `src/update/sign.rs` and `manifest.rs`, so the code that signs and the code that checks are
-the same code. It refuses to sign with any key except the one built into Quiet Type.
+the same code. It refuses to sign with any key that isn't built into Quiet Type.
 
 ```
 update-key new <file>            make a key (the script does this)
@@ -135,7 +156,8 @@ line saying mello uses it directly.
 ## What was checked, and what waits for a real update
 
 Checked by tests (no internet): version comparison; signatures accepted, and refused for a
-changed file, a renamed file, another key, a damaged or missing signature; a wrong password;
+changed file, a renamed file, another key, a damaged or missing signature; a release signed
+with the spare key; a key list of "none" (no installs) or with a damaged line (trusts nothing); a wrong password;
 an older or equal version; an old signed list in a new release; files from anywhere but our
 releases; GitHub's answer read carefully. A throwaway key signed and checked a pretend release
 with the real tool, exactly as CI will. One test (off by default, `MELLO_NET_TESTS=1`) reads

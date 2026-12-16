@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use sha2::{Digest, Sha256};
 
-/// The public key built into Quiet Type: signing with any other key is refused.
+/// The public keys built into Quiet Type: signing with any other key is refused.
 const BUILT_IN: &str = include_str!("../../../src/update/update-key.pub");
 
 fn main() {
@@ -79,8 +79,8 @@ fn run() -> anyhow::Result<()> {
             };
             let key = sign::SecretKey::unlock(&text, &password()?)?;
             let built_in = built_in()?;
-            if key.public() != built_in {
-                anyhow::bail!("this key isn't the one built into Quiet Type (src/update/update-key.pub); nothing was signed");
+            if !built_in.contains(&key.public()) {
+                anyhow::bail!("this key isn't one built into Quiet Type (src/update/update-key.pub); nothing was signed");
             }
             let signed = sign_dir(&key, &version, &dir)?;
             verify_dir(&built_in, &dir)?;
@@ -95,8 +95,10 @@ fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn built_in() -> anyhow::Result<[u8; 32]> {
-    sign::public_from_hex(BUILT_IN.trim()).ok_or_else(|| anyhow::anyhow!("Quiet Type has no update key built in yet (src/update/update-key.pub)"))
+fn built_in() -> anyhow::Result<Vec<[u8; 32]>> {
+    let keys = sign::parse_keys(BUILT_IN).ok_or_else(|| anyhow::anyhow!("src/update/update-key.pub is damaged"))?;
+    anyhow::ensure!(!keys.is_empty(), "Quiet Type has no update key built in yet (src/update/update-key.pub)");
+    Ok(keys)
 }
 
 /// The password for signing: QT_UPDATE_KEY_PASSWORD (CI), else the first line of input.
@@ -176,13 +178,13 @@ fn sign_dir(key: &sign::SecretKey, version: &str, dir: &Path) -> anyhow::Result<
 }
 
 /// Checks every file's signature, and that the release list matches the packages.
-fn verify_dir(public: &[u8; 32], dir: &Path) -> anyhow::Result<usize> {
+fn verify_dir(keys: &[[u8; 32]], dir: &Path) -> anyhow::Result<usize> {
     let names = files_in(dir)?;
     anyhow::ensure!(names.iter().any(|n| n == manifest::NAME), "no release list ({}) in {}", manifest::NAME, dir.display());
     for name in &names {
         let (size, sha) = fingerprint(&dir.join(name))?;
         let sig = std::fs::read_to_string(dir.join(format!("{name}.sig"))).with_context(|| format!("{name} has no signature"))?;
-        sign::verify_fingerprint(public, name, size, &sha, &sig)?;
+        sign::verify_fingerprint(keys, name, size, &sha, &sig)?;
     }
     let list = manifest::Manifest::parse(&std::fs::read_to_string(dir.join(manifest::NAME))?)?;
     for f in &list.files {
@@ -208,14 +210,14 @@ mod tests {
         release(dir.path());
         let key = sign::SecretKey::generate().unwrap();
         assert_eq!(sign_dir(&key, "1.1.1", dir.path()).unwrap(), 4);
-        assert_eq!(verify_dir(&key.public(), dir.path()).unwrap(), 4);
+        assert_eq!(verify_dir(&[key.public()], dir.path()).unwrap(), 4);
         let list = manifest::Manifest::parse(&std::fs::read_to_string(dir.path().join(manifest::NAME)).unwrap()).unwrap();
         assert_eq!(list.version, "1.1.1");
         assert_eq!(list.files.len(), 2);
         // Another key can't vouch for it; a changed file fails.
-        assert!(verify_dir(&sign::SecretKey::generate().unwrap().public(), dir.path()).is_err());
+        assert!(verify_dir(&[sign::SecretKey::generate().unwrap().public()], dir.path()).is_err());
         std::fs::write(dir.path().join("quiet-type_1.1.1_amd64.deb"), b"linuX").unwrap();
-        assert!(verify_dir(&key.public(), dir.path()).is_err());
+        assert!(verify_dir(&[key.public()], dir.path()).is_err());
     }
 
     #[test]
@@ -234,6 +236,6 @@ mod tests {
         let key = sign::SecretKey::generate().unwrap();
         sign_dir(&key, "1.1.1", dir.path()).unwrap();
         std::fs::remove_file(dir.path().join("SHA256SUMS.txt.sig")).unwrap();
-        assert!(verify_dir(&key.public(), dir.path()).is_err());
+        assert!(verify_dir(&[key.public()], dir.path()).is_err());
     }
 }
