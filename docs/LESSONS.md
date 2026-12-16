@@ -303,3 +303,15 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
   file; the README tells local builders to do the same.
 - **Rule:** before adding a new system, read every shared build file for settings that only fit
   the old one.
+
+
+## The 1.0.1 release came out named 1.0.0 (2026-12-16)
+
+- **What happened:** the v1.0.1 tag built `QuietType-1.0.0-x64-setup.exe`, though Cargo.toml
+  and the installer script both said 1.0.1.
+- **Root cause:** the installer takes its version from mello.exe's built-in version label, and
+  that label was typed by hand into `assets/quiet-type.rc` (still 1.0.0). A third copy of the
+  version that nobody bumped.
+- **Fix:** build.rs now fills the label in from Cargo.toml, so there is only one place to bump.
+- **Rule:** keep one source for a version number and generate every other copy from it; check
+  the built file's name and version before calling a release ready.

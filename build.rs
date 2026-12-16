@@ -22,7 +22,18 @@ fn main() {
         // The Quiet Type icon and name inside mello.exe.
         println!("cargo:rerun-if-changed=assets/quiet-type.rc");
         println!("cargo:rerun-if-changed=assets/logo/quiet-type.ico");
-        embed_resource::compile("assets/quiet-type.rc", embed_resource::NONE)
+        let version = std::env::var("CARGO_PKG_VERSION").unwrap();
+        let commas = format!("{},0", version.split('.').take(3).collect::<Vec<_>>().join(","));
+        let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+        let icon = manifest.join("assets/logo/quiet-type.ico").display().to_string().replace('\\', "/");
+        let rc = std::fs::read_to_string(manifest.join("assets/quiet-type.rc"))
+            .expect("assets/quiet-type.rc is readable")
+            .replace("@ICON@", &icon)
+            .replace("@VERSION_COMMAS@", &commas)
+            .replace("@VERSION@", &version);
+        let rc_out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("quiet-type.rc");
+        std::fs::write(&rc_out, rc).expect("the filled-in resource file is written");
+        embed_resource::compile(&rc_out, embed_resource::NONE)
             .manifest_optional()
             .expect("the icon resource compiles");
     }
