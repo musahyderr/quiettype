@@ -359,6 +359,9 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Partial(text)) => {
+                if std::env::var_os("MELLO_PILL_STATS").is_some() {
+                    println!("  pill words: {text}");
+                }
                 if let Some(p) = &pill {
                     p.show_partial(&text);
                 }

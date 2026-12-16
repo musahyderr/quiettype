@@ -38,8 +38,12 @@ fn main() -> anyhow::Result<()> {
     let wav = args.next().map(PathBuf::from).unwrap_or_else(|| paths::data_dir().join("debug").join("last.wav"));
     let said = args.next().map(std::fs::read_to_string).transpose()?;
     let quiet = said.is_some();
-    let info = catalog::find("parakeet-tdt-0.6b-v2-en").expect("Parakeet is in the catalog");
-    let mut engine = mello::stt::load_engine(info, &paths::models_dir().join(info.id), "en")?;
+    // MELLO_VOICE picks the voice (a catalog id); Parakeet English if it isn't set.
+    let id = std::env::var("MELLO_VOICE").unwrap_or_else(|_| "parakeet-tdt-0.6b-v2-en".into());
+    let info = catalog::find(&id).ok_or_else(|| anyhow::anyhow!("no voice called {id}"))?;
+    // Loaded the way the app loads it (device choice and warm-up included).
+    let conn = mello::db::open(&paths::db_path())?;
+    let (mut engine, _) = mello::setup::load_fastest(info, &paths::models_dir().join(info.id), "en", &conn)?;
     let rec = read_wav(&wav)?;
     let ch = rec.channels as usize;
     let per_sec = rec.sample_rate as usize * ch;
