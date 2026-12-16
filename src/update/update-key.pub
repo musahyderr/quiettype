@@ -1,1 +1,5 @@
-none
+# Quiet Type's update keys: public halves only, safe to publish (docs/learn/27-updates.md).
+# main: signs every release
+4523fe8197b2dc7b91e001ec4ff07e7380dbbf277461955e8952f06f51ef9818
+# spare: kept apart, used only if the main key is lost
+376519ec932a307315b048f2622a236045e8eef7769c86be7dd6067824e9a0cd
