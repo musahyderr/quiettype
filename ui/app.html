@@ -143,6 +143,10 @@ kbd { white-space: nowrap; font: 500 13px var(--mono); padding: 6px 11px; border
 .vlist .vb small { color: var(--muted, #8a8f9c); font-size: 13.5px; }
 .vlist .vb small.vacc { color: var(--accent); font-weight: 600; font-size: 13px; }
 .vlist .tag { margin-left: 8px; }
+/* The × beside a voice: stop its download, or delete it (a second click, on "Delete", confirms). */
+.vlist .vact { display: flex; align-items: center; gap: 6px; }
+.vlist button.vx { border: 0; background: none; color: var(--ink-3); width: 26px; height: 26px; border-radius: 50%; line-height: 1; font-size: 17px; }
+.vlist button.vx:hover, .vlist button.vx:focus-visible { color: var(--accent); background: var(--wash); }
 .vbar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 8px; }
 .vbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 /* A voice on its way: a green bar that fills as it downloads. */
@@ -1764,8 +1768,33 @@ function showVoiceList() {
     const b = el("button", "button" + (inUse ? " ghost" : ""), inUse ? "In use" : v.installed ? "Use" : "Download and use");
     b.disabled = inUse || !!V.busy;
     b.onclick = () => { V.busy = { code, id: v.id, name: v.name }; V.k = 0; $("vmsg").textContent = "Setting up " + v.name + "…"; showVoiceList(); ask({ do: "use_voice", language: code, model: v.id }); };
-    if (V.busy && V.busy.id === v.id && V.busy.code === code) { const bar = el("div", "vbar"), fill = el("i"); fill.style.width = Math.round((V.k || 0) * 100) + "%"; bar.append(fill); bar.id = "vbar"; body.append(bar); }
-    li.append(body, b);
+    const mine = V.busy && V.busy.id === v.id && V.busy.code === code;
+    if (mine) { const bar = el("div", "vbar"), fill = el("i"); fill.style.width = Math.round((V.k || 0) * 100) + "%"; bar.append(fill); bar.id = "vbar"; body.append(bar); }
+    const act = el("div", "vact");
+    act.append(b);
+    // The ×: stops this voice's download while it downloads; deletes it once it's here.
+    if (mine && V.stage === "download") {
+      const x = el("button", "vx", "×");
+      x.setAttribute("aria-label", "Stop download"); x.title = "Stop download";
+      x.onclick = () => { x.disabled = true; ask({ do: "stop_voice" }); };
+      act.append(x);
+    } else if (v.installed && !inUse && !V.busy) {
+      if (V.confirm === v.id) {
+        const yes = el("button", "button", "Delete");
+        yes.onclick = () => { V.confirm = null; ask({ do: "delete_voice", model: v.id }); };
+        act.replaceChildren(yes);
+      } else {
+        const x = el("button", "vx", "×");
+        x.setAttribute("aria-label", "Delete this voice"); x.title = "Delete this voice";
+        x.onclick = () => {
+          V.confirm = v.id; showVoiceList();
+          clearTimeout(V.confirmTimer);
+          V.confirmTimer = setTimeout(() => { if (V.confirm === v.id) { V.confirm = null; showVoiceList(); } }, 4000);
+        };
+        act.append(x);
+      }
+    }
+    li.append(body, act);
     list.append(li);
   }
 }
@@ -1773,6 +1802,7 @@ $("vlang").addEventListener("change", showVoiceList);
 // Progress of a voice being set up, for the Voices page and the welcome alike.
 function onVoice(p) {
   const mb = (n) => Math.round(n / 1e6) + " MB";
+  V.stage = p.stage;
   if (p.stage === "download") {
     // Kept in V.k: the list is redrawn below, and its bar is drawn at this width.
     V.k = p.done / Math.max(1, p.total);
@@ -1784,6 +1814,9 @@ function onVoice(p) {
     if (V.busy) $("vmsg").textContent = "Setting up " + V.busy.name + " on this laptop…";
   } else if (p.stage === "ready") {
     if (V.busy) $("vmsg").textContent = V.busy.name + " is ready. Quiet Type uses it from now on.";
+    V.busy = null; V.k = 0; W.downloading = false;
+  } else if (p.stage === "stopped") {
+    $("vmsg").textContent = "Download stopped.";
     V.busy = null; V.k = 0; W.downloading = false;
   } else if (p.stage === "error") {
     $("vmsg").textContent = "That didn't work: " + p.detail;
@@ -2217,6 +2250,11 @@ window.app = {
     if (msg.catalog) { S.catalog = msg.catalog; $("vlang").value = $("vlang").value || (S.model ? S.lang : W.lang) || "en"; showVoicePicker(); }
     if (msg.welcome && msg.catalog && !W.started) { W.started = true; startWelcome(welcomeData(msg), false); }
     if (msg.voice) onVoice(msg.voice);
+    if (msg.voice_deleted) {
+      const gone = (S.catalog || []).flatMap((l) => l.voices).find((v) => v.id === msg.voice_deleted.model);
+      // The list itself is redrawn from msg.catalog, which comes with this.
+      $("vmsg").textContent = msg.voice_deleted.ok ? (gone ? gone.name : msg.voice_deleted.model) + " was deleted." : "Couldn't delete that voice.";
+    }
     if (msg.credits) showCredits(msg.credits);
     if ("donate" in msg) showDonate(msg.donate);
     S.first = false;

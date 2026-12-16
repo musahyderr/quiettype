@@ -67,6 +67,10 @@ pub enum Request {
     Motion { choice: String },
     /// Speak this language with this voice: downloaded first if needed, then switched to.
     UseVoice { language: String, model: String },
+    /// Stop the voice download under way and delete what it fetched (the × beside it).
+    StopVoice,
+    /// Delete a downloaded voice from this laptop (the × beside it). Never the one in use.
+    DeleteVoice { model: String },
     /// The welcome is finished.
     WelcomeDone,
     /// Open Windows' sound settings (to turn the microphone up or down).
@@ -312,6 +316,11 @@ mod tests {
         assert_eq!(
             Request::read(r#"{"do":"use_voice","language":"zh","model":"sense-voice-small"}"#),
             Some(Request::UseVoice { language: "zh".into(), model: "sense-voice-small".into() })
+        );
+        assert_eq!(Request::read(r#"{"do":"stop_voice"}"#), Some(Request::StopVoice));
+        assert_eq!(
+            Request::read(r#"{"do":"delete_voice","model":"whisper-base-en"}"#),
+            Some(Request::DeleteVoice { model: "whisper-base-en".into() })
         );
         assert_eq!(Request::read(r#"{"do":"welcome_done"}"#), Some(Request::WelcomeDone));
         assert_eq!(Request::read(r#"{"do":"open_sound_settings"}"#), Some(Request::OpenSoundSettings));
