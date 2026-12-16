@@ -12,8 +12,10 @@
 //!
 //! It never prints the private key or the password.
 
+#[allow(dead_code)] // the app uses the rest
 #[path = "../../../src/update/sign.rs"]
 mod sign;
+#[allow(dead_code)]
 #[path = "../../../src/update/manifest.rs"]
 mod manifest;
 

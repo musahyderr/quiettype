@@ -64,6 +64,9 @@ jobs:
       - name: Test
         run: cargo test --release --locked
 
+      - name: Test the update-key tool
+        run: cargo test --release --locked --manifest-path tools/update-key/Cargo.toml
+
       - name: Build the installer
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 
@@ -160,15 +163,32 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  # A tag like v1.0.1 gets a draft release with every package and its fingerprint. Nothing goes public
-  # until someone opens the draft on GitHub and clicks Publish.
+  # A tag like v1.0.1 gets a draft release with every package, its fingerprint and its signature
+  # (the update key, see docs/learn/27-updates.md). Nothing goes public until someone opens the
+  # draft on GitHub and clicks Publish.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, build-unix]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      RUST_VERSION: "1.100.1"
     steps:
+      # Only for tools/update-key, which signs the files below.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          path: source
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+
+      - name: Build the update-key tool
+        run: cargo build --release --locked --manifest-path source/tools/update-key/Cargo.toml
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: quiet-type-installer
@@ -181,18 +201,41 @@ jobs:
         with:
           name: quiet-type-linux
           path: dist/linux
-      - name: Draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+      - name: Gather the files
         run: |
           cd dist
           sha256sum -c SHA256SUMS.txt
           (cd mac && sha256sum -c SHA256SUMS.txt)
           (cd linux && sha256sum -c SHA256SUMS.txt)
-          mv mac/QuietType-*.dmg linux/quiet-type_*.deb .
-          cat mac/SHA256SUMS.txt linux/SHA256SUMS.txt >> SHA256SUMS.txt
-          gh release create "$TAG" QuietType-*-x64-setup.exe QuietType-*-mac-arm64.dmg quiet-type_*_amd64.deb \
-            SHA256SUMS.txt THIRD-PARTY-NOTICES.txt \
+          mkdir ../release
+          mv QuietType-*-x64-setup.exe mac/QuietType-*.dmg linux/quiet-type_*.deb THIRD-PARTY-NOTICES.txt ../release/
+          cat SHA256SUMS.txt mac/SHA256SUMS.txt linux/SHA256SUMS.txt > ../release/SHA256SUMS.txt
+          ls -l ../release
+
+      # The release list (quiet-type-update.json) and a .sig beside every file, made with the
+      # update key from the repository's secrets. The tool refuses a key that isn't the one
+      # built into Quiet Type, checks every signature afterwards, and never prints the key or
+      # its password. Without the secrets there is no release: Quiet Type 1.1 and later would
+      # refuse unsigned files anyway.
+      - name: Sign every file with the update key
+        env:
+          QT_UPDATE_KEY: ${{ secrets.QT_UPDATE_KEY }}
+          QT_UPDATE_KEY_PASSWORD: ${{ secrets.QT_UPDATE_KEY_PASSWORD }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$QT_UPDATE_KEY" ] || [ -z "$QT_UPDATE_KEY_PASSWORD" ]; then
+            echo "::error::The QT_UPDATE_KEY and QT_UPDATE_KEY_PASSWORD secrets are missing (docs/learn/27-updates.md)."
+            exit 1
+          fi
+          source/tools/update-key/target/release/update-key sign "$TAG" release < /dev/null
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          source/tools/update-key/target/release/update-key verify release
+          cd release
+          gh release create "$TAG" * \
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Quiet Type ${TAG#v}" --generate-notes

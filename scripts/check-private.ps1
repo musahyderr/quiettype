@@ -6,12 +6,13 @@ $ErrorActionPreference = 'Stop'
 $maxBytes = 5MB
 $problems = @()
 
-$blockedPath = '\.(db|db-wal|db-shm|wav|onnx|bin|gguf|part)$|^(models|recordings|debug)/|(^|/)\.env'
+$blockedPath = '\.(db|db-wal|db-shm|wav|onnx|bin|gguf|part|key)$|^(models|recordings|debug)/|(^|/)\.env'
 $secretPatterns = [ordered]@{
     'GitHub token'          = 'gh[pousr]_[A-Za-z0-9]{20,}'
     'Hugging Face token'    = 'hf_[A-Za-z0-9]{20,}'
     'API key (sk-...)'      = 'sk-[A-Za-z0-9-]{20,}'
     'private key'           = '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+    'Quiet Type update key' = 'quiet-type-update-key-1\s+public [0-9a-f]{64}'
     'personal email address' = '[A-Za-z0-9._%+-]+@(gmail|outlook|yahoo|hotmail)\.com'
 }
 

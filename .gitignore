@@ -19,3 +19,4 @@ debug/
 
 # The private update key: never in git (block 27)
 *.key
+/tools/update-key/target
