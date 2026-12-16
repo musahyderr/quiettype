@@ -166,6 +166,13 @@ pub fn upsert_model(conn: &Connection, m: &ModelRow, files: &[ModelFileRow]) -> 
     Ok(())
 }
 
+/// Forgets an installed model. Its files and languages go with it, and dictations it wrote
+/// are kept without its name (the tables' ON DELETE rules; foreign keys are on in `open`).
+pub fn delete_model(conn: &Connection, id: &str) -> anyhow::Result<()> {
+    conn.execute("DELETE FROM models WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 /// Installed models that serve one language.
 pub fn installed_models(conn: &Connection, language: &str) -> anyhow::Result<Vec<ModelRow>> {
     let mut stmt = conn.prepare(
@@ -303,6 +310,26 @@ mod tests {
         upsert_model(&conn, &m, &f).unwrap(); // installing twice is harmless
         assert_eq!(installed_models(&conn, "en").unwrap().len(), 1);
         assert!(installed_models(&conn, "ur").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_deleted_model_is_forgotten_but_its_dictations_stay() {
+        let (_d, conn) = db();
+        let (m, f) = base_en();
+        upsert_model(&conn, &m, &f).unwrap();
+        conn.execute(
+            "INSERT INTO transcripts (duration_ms, language, model_id, text, latency_ms) VALUES (1000, 'en', ?1, 'hello', 5)",
+            [&m.id],
+        )
+        .unwrap();
+        delete_model(&conn, &m.id).unwrap();
+        assert!(installed_models(&conn, "en").unwrap().is_empty());
+        let files: i64 = conn.query_row("SELECT COUNT(*) FROM model_files", [], |r| r.get(0)).unwrap();
+        assert_eq!(files, 0, "its file list goes too");
+        let kept: (String, Option<String>) =
+            conn.query_row("SELECT text, model_id FROM transcripts", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(kept, ("hello".into(), None), "the dictation stays, without the voice's name");
+        delete_model(&conn, &m.id).unwrap(); // deleting twice is harmless
     }
 
     #[test]

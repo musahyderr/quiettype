@@ -350,3 +350,18 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
   (`gh api repos/<owner>/<repo>/check-runs/<id>/annotations`) before blaming the code. Re-run
   only the failed job, and remember the release job waits for every build, so a missing Mac
   machine delays a release but can never publish a broken one.
+
+## The pill showed no live words with any voice but Parakeet (2026-12-16)
+
+- **What happened:** with Whisper small, the pill stayed empty while you spoke, and one
+  dictation took 7.7 s to type after you let go. Parakeet worked, so it looked like a broken pill.
+- **Root cause:** the pill's guesses use short bits of sound (half a second and up). On those,
+  Whisper made up text ("turn off on the hardware", ">> >>") until its limit of about 224
+  tokens, then started over: 12 to 24 s for one guess. It arrived after you'd stopped talking,
+  and your text waited behind it. The live words had only ever been measured with Parakeet.
+- **Fix:** Whisper may write at most 12 tokens per second of sound, plus 16. The slowest
+  guess fell from 12.3 s to 1.8 s, and the typed text is unchanged. `preview_check` now takes
+  `MELLO_VOICE` and loads voices the way the app does.
+- **Rule:** a feature that runs on every voice is measured on every installed voice, not
+  just the default one. A warm-up was tried first and measured; it made no difference, so it
+  was taken out again.

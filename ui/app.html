@@ -106,7 +106,8 @@ kbd { white-space: nowrap; font: 500 13px var(--mono); padding: 6px 11px; border
 .button.ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
 .vselect { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 0; border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--line); padding: 7px 10px; min-width: 200px; }
-.vselect option { color: #111; }
+/* The open list is drawn by Windows; give every item its own colours so none is dark on dark. */
+.vselect option { color: #e9eaf0; background: #1c1d22; }
 /* The language picker: mello's own list, in the theme's colours, with a search box. */
 .lpick { position: relative; }
 .lpick-btn { display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; text-align: left; }
@@ -142,8 +143,14 @@ kbd { white-space: nowrap; font: 500 13px var(--mono); padding: 6px 11px; border
 .vlist .vb small { color: var(--muted, #8a8f9c); font-size: 13.5px; }
 .vlist .vb small.vacc { color: var(--accent); font-weight: 600; font-size: 13px; }
 .vlist .tag { margin-left: 8px; }
-.vbar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 8px; }
+/* The × beside a voice: stop its download, or delete it (a second click, on "Delete", confirms). */
+.vlist .vact { display: flex; align-items: center; gap: 6px; }
+.vlist button.vx { border: 0; background: none; color: var(--ink-3); width: 26px; height: 26px; border-radius: 50%; line-height: 1; font-size: 17px; }
+.vlist button.vx:hover, .vlist button.vx:focus-visible { color: var(--accent); background: var(--wash); }
+.vbar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 8px; }
 .vbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+/* A voice on its way: a green bar that fills as it downloads. */
+#vbar i { background: #34c77b; }
 .button.ghost:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .button:disabled { opacity: .35; cursor: default; }
 .switch { appearance: none; flex: none; width: 36px; height: 20px; border-radius: 99px; background: color-mix(in srgb, var(--mid) 35%, transparent);
@@ -215,7 +222,6 @@ dd { margin: 0; }
 .link:hover { text-decoration-color: var(--accent); }
 .tag { font: 10.5px var(--mono); padding: 2px 8px; border-radius: 99px; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); align-self: center; }
 .privacy { font: 400 26px/1.4 var(--serif); margin: 4px 0 22px; max-width: 30em; }
-.privacy em { color: var(--accent); }
 .badges { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 8px; }
 .badges li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--ink-2); background: color-mix(in srgb, var(--bg) 55%, transparent); }
 .badges .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
@@ -364,32 +370,12 @@ body.welcoming .app { visibility: hidden; }
 .w-checks li { display: flex; align-items: center; }
 .w-checks li .st { margin-left: auto; padding-left: 16px; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
 .w-checks li.doing .st { color: var(--accent); }
-.w-wait { margin: 0; font-size: 14px; color: var(--accent); }
 .w-checks li::before { flex: none; content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 10px; vertical-align: -3px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
 .w-checks li.doing { color: var(--text); }
 .w-checks li.doing::before { box-shadow: inset 0 0 0 2px var(--accent); animation: w-pulse 1s infinite; }
 .w-checks li.done { color: var(--ink-2); }
 .w-checks li.done::before { content: "\2713"; color: #fff; background: #2f9e6a; box-shadow: none; text-align: center; font-size: 11px; line-height: 16px; font-weight: 700; }
 @keyframes w-pulse { 50% { opacity: .4; } }
-.w-try { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.w-key { font-size: 15px; padding: 9px 16px; transition: transform .12s, box-shadow .12s, background .12s; }
-.w-key.down { transform: translateY(2px); background: var(--accent); color: #fff; box-shadow: none; }
-/* The microphone test: a live level while you speak. */
-.w-mic { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--ink-3); }
-.w-meter { position: relative; width: 220px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.w-meter i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: linear-gradient(90deg, #9fd4ff, #ff9ec7); transition: width 60ms linear; }
-.w-heard { margin: 14px 0 0; font-size: 14px; line-height: 1.5; max-width: 460px; }
-.w-heard.good { color: var(--ink-2, inherit); }
-.w-heard .link { font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-.w-pad { width: 100%; box-sizing: border-box; min-height: 110px; padding: 16px 18px; border-radius: 14px; text-align: left; font-size: 17px; line-height: 1.5;
-  border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent); outline: none; }
-.w-pad:focus { border-color: var(--accent); }
-.w-pad:empty::before { content: attr(data-hint); color: var(--ink-3); }
-.w-pill { position: absolute; bottom: -18px; display: flex; gap: 4px; align-items: center; padding: 8px 14px; border-radius: 999px; background: #121318; opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .2s; }
-.w-pill.on { opacity: 1; transform: none; }
-.w-pill span { width: 4px; height: 8px; border-radius: 4px; background: linear-gradient(#ff9ec7, #9fd4ff); animation: w-wave .6s ease-in-out infinite alternate; }
-.w-pill span:nth-child(2) { animation-delay: .1s; } .w-pill span:nth-child(3) { animation-delay: .2s; } .w-pill span:nth-child(4) { animation-delay: .3s; } .w-pill span:nth-child(5) { animation-delay: .4s; }
-@keyframes w-wave { to { height: 20px; } }
 .w-tray { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 12px; background: #1c1d22; color: #cfd2da; font-size: 15px; box-shadow: 0 12px 40px -18px #000a; }
 .w-tray-mello { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #ffffff1c; }
 .w-tray-mello::after { content: ""; position: absolute; inset: -6px; border-radius: 12px; box-shadow: 0 0 0 2px var(--accent); animation: w-pulse 1.4s infinite; }
@@ -400,7 +386,7 @@ body.welcoming .app { visibility: hidden; }
 .w-dots li.on { width: 26px; background: var(--accent); }
 .w-dots li.done { background: var(--ink-3); }
 @media (max-width: 640px) { .w-h { font-size: 36px; } .w-langs { grid-template-columns: 1fr; } }
-@media (prefers-reduced-motion: reduce) { .w-step.on, .w-pill span, .w-tray-mello::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .w-step.on, .w-tray-mello::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .qt-wordmark-q { transition: none; } }
 
 /* The window's own title bar: see-through, so the scene shows behind it. Hold to move the
@@ -418,9 +404,6 @@ html[data-os="mac"] .qt-titlebar button { display: none; }
 .os-hidden { display: none !important; }
 .app { box-sizing: border-box; padding-top: var(--bar); }
 .welcome { top: var(--bar); }
-.w-keys { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.w-nokey { font-size: 13px; }
-.w-key.waiting { animation: hk-wait 1s ease-in-out infinite alternate; }
 </style>
 </head>
 <body data-status="ready">
@@ -475,23 +458,6 @@ html[data-os="mac"] .qt-titlebar button { display: none; }
       </ol>
       <p class="w-fine" id="wdlfine">It keeps going if you move on: look around while it downloads.</p>
       <div class="w-actions"><button class="w-go" data-next id="wdlgo">Continue while it downloads</button></div>
-    </section>
-
-    <section class="w-step" data-step="try">
-      <h1 class="w-h">Now try it.</h1>
-      <p class="w-p" data-key-line="Click in the box, hold {0}, say something, and let go."></p>
-      <p class="w-wait" id="wtrywait" hidden>Your voice is still getting ready. Try it once it's done; you can watch it in Voices.</p>
-      <div class="w-try">
-        <div class="w-keys"><kbd class="w-key hk" id="wkey">Right Ctrl</kbd><button class="link w-nokey" id="wnokey" data-on="windows linux">No Right Ctrl on your keyboard? Pick another key</button></div>
-        <div class="w-mic" aria-label="Microphone level"><span>Microphone</span><div class="w-meter" id="wmeter"><i></i></div></div>
-        <p class="w-wait" id="wmicblocked" hidden><span data-mac="macOS is blocking the microphone.">Windows is blocking the microphone.</span> <button class="link" data-micprivacy>Open privacy settings</button></p>
-        <p class="w-wait" id="wkeysblocked" hidden>Quiet Type can't hear your talk key yet. Tick it under Privacy &amp; Security → Accessibility in System Settings; it starts listening by itself. <button class="link" data-accessibility>Open System Settings</button></p>
-        <div class="w-pad" id="wpad" contenteditable="true" spellcheck="false" aria-label="Practice box" data-hint="Your words will appear here." data-raw></div>
-        <div class="w-pill" id="wpill" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-      </div>
-      <p class="w-heard" id="wheard" aria-live="polite" hidden><span id="wheardtext"></span> <button class="link" id="wup" hidden>Turn it up for me</button> <button class="link" id="wsound" data-on="windows mac" hidden>Open sound settings</button></p>
-      <p class="w-fine" data-key-line="Prefer not to hold it? Tap {0} once, talk, and tap again. Esc cancels. You can choose another key in Talk." data-key-plain></p>
-      <div class="w-actions"><button class="w-back" id="wdemo">Show me</button><button class="w-go" data-next>It works</button></div>
     </section>
 
     <section class="w-step" data-step="done">
@@ -626,7 +592,7 @@ html[data-os="mac"] .qt-titlebar button { display: none; }
         </section>
 
         <section id="about">
-          <p class="privacy">Your voice, your words and your history <em>never leave this laptop.</em> Quiet Type only goes online to download a voice you choose and to look for updates.</p>
+          <p class="privacy">Your voice, your words and your history <span>never leave this laptop.</span> Quiet Type only goes online to download a voice you choose and to look for updates.</p>
           <ul class="badges" aria-label="What Quiet Type promises">
             <li><span class="dot"></span>Runs on this laptop</li>
             <li><span class="dot"></span>Works without internet</li>
@@ -702,8 +668,8 @@ SCENES_JS
 // Talking to Rust: requests go out as JSON; answers come back through app.receive().
 const ask = (msg) => window.ipc && window.ipc.postMessage(JSON.stringify(msg));
 
-// Text size (Settings), saved with your other settings; "medium" until the app says otherwise.
-let textSizeNow = "medium";
+// Text size (Settings), saved with your other settings; "small" until the app says otherwise.
+let textSizeNow = "small";
 const textSize = () => textSizeNow;
 let refit = () => {};
 // Bigger window, bigger page (see --z in the styles): scaled by the window's width, so the
@@ -1801,9 +1767,34 @@ function showVoiceList() {
     const inUse = S.model && S.model.id === v.id && S.lang === code;
     const b = el("button", "button" + (inUse ? " ghost" : ""), inUse ? "In use" : v.installed ? "Use" : "Download and use");
     b.disabled = inUse || !!V.busy;
-    b.onclick = () => { V.busy = { code, id: v.id, name: v.name }; $("vmsg").textContent = "Setting up " + v.name + "…"; showVoiceList(); ask({ do: "use_voice", language: code, model: v.id }); };
-    if (V.busy && V.busy.id === v.id && V.busy.code === code) { const bar = el("div", "vbar"); bar.append(el("i")); bar.id = "vbar"; body.append(bar); }
-    li.append(body, b);
+    b.onclick = () => { V.busy = { code, id: v.id, name: v.name }; V.k = 0; $("vmsg").textContent = "Setting up " + v.name + "…"; showVoiceList(); ask({ do: "use_voice", language: code, model: v.id }); };
+    const mine = V.busy && V.busy.id === v.id && V.busy.code === code;
+    if (mine) { const bar = el("div", "vbar"), fill = el("i"); fill.style.width = Math.round((V.k || 0) * 100) + "%"; bar.append(fill); bar.id = "vbar"; body.append(bar); }
+    const act = el("div", "vact");
+    act.append(b);
+    // The ×: stops this voice's download while it downloads; deletes it once it's here.
+    if (mine && V.stage === "download") {
+      const x = el("button", "vx", "×");
+      x.setAttribute("aria-label", "Stop download"); x.title = "Stop download";
+      x.onclick = () => { x.disabled = true; ask({ do: "stop_voice" }); };
+      act.append(x);
+    } else if (v.installed && !inUse && !V.busy) {
+      if (V.confirm === v.id) {
+        const yes = el("button", "button", "Delete");
+        yes.onclick = () => { V.confirm = null; ask({ do: "delete_voice", model: v.id }); };
+        act.replaceChildren(yes);
+      } else {
+        const x = el("button", "vx", "×");
+        x.setAttribute("aria-label", "Delete this voice"); x.title = "Delete this voice";
+        x.onclick = () => {
+          V.confirm = v.id; showVoiceList();
+          clearTimeout(V.confirmTimer);
+          V.confirmTimer = setTimeout(() => { if (V.confirm === v.id) { V.confirm = null; showVoiceList(); } }, 4000);
+        };
+        act.append(x);
+      }
+    }
+    li.append(body, act);
     list.append(li);
   }
 }
@@ -1811,20 +1802,25 @@ $("vlang").addEventListener("change", showVoiceList);
 // Progress of a voice being set up, for the Voices page and the welcome alike.
 function onVoice(p) {
   const mb = (n) => Math.round(n / 1e6) + " MB";
+  V.stage = p.stage;
   if (p.stage === "download") {
-    const k = p.done / Math.max(1, p.total);
-    if ($("vbar")) $("vbar").firstChild.style.width = Math.round(k * 100) + "%";
+    // Kept in V.k: the list is redrawn below, and its bar is drawn at this width.
+    V.k = p.done / Math.max(1, p.total);
     if (V.busy) $("vmsg").textContent = "Downloading " + V.busy.name + ": " + mb(p.done) + " of " + mb(p.total);
   } else if (p.stage === "verify") {
+    V.k = 1;
     if (V.busy) $("vmsg").textContent = "Making sure " + V.busy.name + " is the genuine file…";
   } else if (p.stage === "load") {
     if (V.busy) $("vmsg").textContent = "Setting up " + V.busy.name + " on this laptop…";
   } else if (p.stage === "ready") {
     if (V.busy) $("vmsg").textContent = V.busy.name + " is ready. Quiet Type uses it from now on.";
-    V.busy = null; W.downloading = false; $("wtrywait").hidden = true;
+    V.busy = null; V.k = 0; W.downloading = false;
+  } else if (p.stage === "stopped") {
+    $("vmsg").textContent = "Download stopped.";
+    V.busy = null; V.k = 0; W.downloading = false;
   } else if (p.stage === "error") {
     $("vmsg").textContent = "That didn't work: " + p.detail;
-    V.busy = null; W.downloading = false;
+    V.busy = null; V.k = 0; W.downloading = false;
   }
   if (S.catalog) showVoiceList();
   welcomeVoice(p);
@@ -1875,7 +1871,7 @@ function welcomeData(msg) {
 }
 // The voices for the language picked in the welcome (the preview only has English's).
 const welcomeVoices = () => W.data.voices[W.lang] || (W.preview ? W.data.voices.en : []) || [];
-const W = { steps: ["hello", "language", "voice", "download", "try", "done"], at: 0, lang: "en", voice: null, data: null, preview: false };
+const W = { steps: ["hello", "language", "voice", "download", "done"], at: 0, lang: "en", voice: null, data: null, preview: false };
 function startWelcome(data, preview) {
   W.data = data; W.preview = preview; W.at = 0; W.voice = null;
   $("wdots").replaceChildren(...W.steps.map(() => el("li")));
@@ -1898,9 +1894,7 @@ function showStep() {
   }
   if (name === "download") runDownload();
   $("wskip").hidden = name === "done";
-  if (name === "try") $("wtrywait").hidden = !W.downloading;
   if (name === "language") setTimeout(() => $("wsearch").focus(), 50);
-  if (name === "try") setTimeout(() => $("wpad").focus(), 50);
 }
 function showLangs(q) {
   const list = $("wlangs"); q = q.trim().toLowerCase();
@@ -1940,7 +1934,7 @@ function runDownload() {
   $("wdlhead").textContent = "Getting your voice"; $("wdlline").textContent = v.name + ": starting…"; wProgress = 0;
   if (!W.preview) {
     // The Voices page follows it too, so it can keep going after the welcome is closed.
-    W.downloading = key; V.busy = { code: W.lang, id: v.id, name: v.name };
+    W.downloading = key; V.busy = { code: W.lang, id: v.id, name: v.name }; V.k = 0;
     ask({ do: "use_voice", language: W.lang, model: v.id });
     return;
   }
@@ -1987,38 +1981,6 @@ function welcomeVoice(p) {
     W.failed = true; $("wdlgo").textContent = "Try again"; $("wdlgo").disabled = false;
   }
 }
-// The microphone test in "Try it": the bar follows your voice ({mic} while you speak), and
-// after you let go mello says how the level was ({heard}).
-const MIC_SAYS = OS === "windows" ? {
-  very_quiet: "Your microphone is very quiet. Quiet Type turns it up, but for clearer words move closer or raise its level in Windows.",
-  quiet: "Your microphone is a little quiet. That's fine up close; to speak from further away, turn it up in Windows.",
-  good: "Your microphone sounds good.",
-  too_loud: "Your microphone is too loud, so your voice gets distorted. Turn it down a little in Windows.",
-} : {
-  very_quiet: "Your microphone is very quiet. Quiet Type turns it up, but for clearer words move closer or raise its level in your sound settings.",
-  quiet: "Your microphone is a little quiet. That's fine up close; to speak from further away, turn it up in your sound settings.",
-  good: "Your microphone sounds good.",
-  too_loud: "Your microphone is too loud, so your voice gets distorted. Turn it down a little in your sound settings.",
-};
-let micShown = 0;
-function showMic(level) {
-  micShown = Math.max(level, micShown * 0.85);
-  $("wmeter").firstChild.style.width = Math.round(Math.min(1, micShown) * 100) + "%";
-}
-function showHeard(h) {
-  if (!MIC_SAYS[h.verdict]) return;
-  micShown = 0; $("wmeter").firstChild.style.width = "0";
-  $("wheard").hidden = false; $("wheard").className = "w-heard " + h.verdict;
-  $("wheardtext").textContent = MIC_SAYS[h.verdict];
-  $("wsound").hidden = h.verdict === "good";
-  const quiet = h.verdict === "quiet" || h.verdict === "very_quiet";
-  $("wup").hidden = !(quiet && MIC.level != null && MIC.level < 0.995);
-}
-$("wup").onclick = () => {
-  ask({ do: "turn_mic_up" });
-  $("wup").hidden = true;
-  $("wheardtext").textContent = "Turned up. Try it again.";
-};
 // The talk key. Every "Right Ctrl" on the page (class "hk") follows the key you chose.
 let HOTKEY = "Right Ctrl", hkTimer = null;
 // Sentences with the talk key in the middle are translated whole, then the key is put
@@ -2141,8 +2103,6 @@ $("bugcopy").onclick = () => {
   ask({ do: "copy", text: lines.join("\n") });
   $("bugcopy").textContent = "Copied"; setTimeout(() => ($("bugcopy").textContent = "Copy"), 2000);
 };
-// In the welcome: many small laptops have no Right Ctrl. Same picking as Talk's Change button.
-$("wnokey").onclick = () => { $("hkchange").onclick(); $("wkey").textContent = "Press a key…"; $("wkey").classList.add("waiting"); };
 // How you talk: hold, tap, or press to start and stop.
 const TALK_HOW = {
   either: "Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.",
@@ -2184,20 +2144,6 @@ document.querySelectorAll("[data-accessibility]").forEach((b) => (b.onclick = ()
 // and on a Mac whether the talk key is allowed now.
 addEventListener("focus", () => ask({ do: "mic_check" }));
 $("mictipno").onclick = () => { $("mictip").hidden = true; ask({ do: "dismiss_quiet_tip" }); };
-$("wsound").onclick = () => ask({ do: "open_sound_settings" });
-function demoTry() {
-  // Shows what happens: the key goes down, the pill listens, the words appear.
-  const key = $("wkey"), pill = $("wpill"), pad = $("wpad"), words = "Hi! This is my first note with Quiet Type, typed just by talking.";
-  pad.textContent = ""; key.classList.add("down"); pill.classList.add("on");
-  const wobble = setInterval(() => showMic(0.25 + Math.random() * 0.45), 50);
-  setTimeout(() => {
-    clearInterval(wobble); showMic(0);
-    key.classList.remove("down"); pill.classList.remove("on");
-    if (W.preview) showHeard({ verdict: "quiet" });
-    let i = 0; const type = () => { pad.textContent = words.slice(0, ++i); if (i < words.length) setTimeout(type, 18); };
-    setTimeout(type, 350);
-  }, 2200);
-}
 function drawWelcome(now) {
   if ($("welcome").hidden) { W.drawing = false; return; }
   requestAnimationFrame(drawWelcome);
@@ -2224,7 +2170,6 @@ document.querySelectorAll("#welcome [data-next]").forEach((b) => (b.onclick = ()
 document.querySelectorAll("#welcome [data-back]").forEach((b) => (b.onclick = () => { W.at = Math.max(0, W.at - 1); showStep(); }));
 $("wsearch").addEventListener("input", (e) => showLangs(e.target.value));
 $("wdlgo").onclick = () => { if (W.failed) runDownload(); else { W.at++; showStep(); } };
-$("wdemo").onclick = demoTry;
 // Skip really skips: nothing is downloaded that you didn't choose. Without a voice yet,
 // mello opens on Voices so you can pick one; a download already started keeps going there.
 $("wskip").onclick = () => finishWelcome();
@@ -2278,8 +2223,8 @@ window.app = {
     if ("update" in msg) showUpdate(msg.update);
     if (msg.mics) showMics(msg.mics);
     if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;
-    if (msg.mic_blocked != null) { $("micblocked").hidden = !msg.mic_blocked; $("wmicblocked").hidden = !msg.mic_blocked; }
-    if (msg.keys_blocked != null) { $("keysblocked").hidden = !msg.keys_blocked; $("wkeysblocked").hidden = !msg.keys_blocked; }
+    if (msg.mic_blocked != null) { $("micblocked").hidden = !msg.mic_blocked; }
+    if (msg.keys_blocked != null) { $("keysblocked").hidden = !msg.keys_blocked; }
     if (msg.wayland != null) $("wayland").hidden = !msg.wayland;
     if (msg.default_key != null) DEFAULT_KEY = msg.default_key;
     if (msg.count != null) $("count").textContent = "Your last 7 dictations, only on this laptop.";
@@ -2305,8 +2250,11 @@ window.app = {
     if (msg.catalog) { S.catalog = msg.catalog; $("vlang").value = $("vlang").value || (S.model ? S.lang : W.lang) || "en"; showVoicePicker(); }
     if (msg.welcome && msg.catalog && !W.started) { W.started = true; startWelcome(welcomeData(msg), false); }
     if (msg.voice) onVoice(msg.voice);
-    if (msg.mic != null) showMic(msg.mic);
-    if (msg.heard) showHeard(msg.heard);
+    if (msg.voice_deleted) {
+      const gone = (S.catalog || []).flatMap((l) => l.voices).find((v) => v.id === msg.voice_deleted.model);
+      // The list itself is redrawn from msg.catalog, which comes with this.
+      $("vmsg").textContent = msg.voice_deleted.ok ? (gone ? gone.name : msg.voice_deleted.model) + " was deleted." : "Couldn't delete that voice.";
+    }
     if (msg.credits) showCredits(msg.credits);
     if ("donate" in msg) showDonate(msg.donate);
     S.first = false;

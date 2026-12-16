@@ -317,10 +317,6 @@ fn run() -> anyhow::Result<()> {
                 if let Some(p) = &pill {
                     p.show_level(level);
                 }
-                // The welcome's microphone test shows it too.
-                if let Some(w) = app_window.as_ref().filter(|w| w.is_visible()) {
-                    w.send(&json!({ "mic": level }));
-                }
             }
             Event::UserEvent(AppEvent::Heard { peak, verdict }) => {
                 if let Some(w) = &app_window {
@@ -363,6 +359,9 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Partial(text)) => {
+                if std::env::var_os("MELLO_PILL_STATS").is_some() {
+                    println!("  pill words: {text}");
+                }
                 if let Some(p) = &pill {
                     p.show_partial(&text);
                 }
@@ -516,14 +515,53 @@ fn run() -> anyhow::Result<()> {
                     }
                     Some(info) => {
                         let (swap_tx, switching) = (swap_tx.clone(), switching.clone());
+                        mello::download::clear_voice_stop();
                         std::thread::spawn(move || {
-                            if let Err(e) = switch_voice(&lang, info, &swap_tx, &notify) {
-                                println!("Couldn't switch voice: {e:#}");
-                                notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: format!("{e:#}") });
+                            match switch_voice(&lang, info, &swap_tx, &notify) {
+                                Ok(()) => {}
+                                Err(e) if e.downcast_ref::<mello::download::Stopped>().is_some() => {
+                                    println!("Stopped downloading {}.", info.display_name);
+                                    notify(AppEvent::Voice { stage: "stopped", done: 0, total: 0, detail: String::new() });
+                                }
+                                Err(e) => {
+                                    println!("Couldn't switch voice: {e:#}");
+                                    notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: format!("{e:#}") });
+                                }
                             }
                             switching.store(false, Ordering::SeqCst);
                         });
                     }
+                }
+            }
+            Event::UserEvent(AppEvent::Window(Request::StopVoice)) => mello::download::stop_voice(),
+            Event::UserEvent(AppEvent::Window(Request::DeleteVoice { model })) => {
+                // Only a voice from the catalog, never the one in use, and not while one is being set up.
+                let ok = match mello::catalog::find(&model) {
+                    Some(info) if about.model.is_some_and(|m| m.id == info.id) => {
+                        println!("Kept {}: it's the voice in use.", info.display_name);
+                        false
+                    }
+                    Some(info) if switching.load(Ordering::SeqCst) => {
+                        println!("Kept {}: a voice is being set up.", info.display_name);
+                        false
+                    }
+                    Some(info) => match mello::download::delete_voice(info.id, &paths::models_dir(), &settings) {
+                        Ok(()) => {
+                            println!("Deleted {}.", info.display_name);
+                            true
+                        }
+                        Err(e) => {
+                            println!("Couldn't delete {}: {e:#}", info.display_name);
+                            false
+                        }
+                    },
+                    None => false,
+                };
+                if let Some(w) = &app_window {
+                    let mut all = everything(&settings, &about, &words_file, status_now);
+                    all["catalog"] = voices_on_offer(&laptop);
+                    all["voice_deleted"] = json!({ "model": model, "ok": ok });
+                    w.send(&all);
                 }
             }
             Event::UserEvent(AppEvent::Voice { stage, done, total, detail }) => {
@@ -712,13 +750,20 @@ fn switch_voice(
         notify(AppEvent::Voice { stage: "download", done: total, total, detail: "already".into() });
         mello::download::record_model(&conn, info)?;
     } else {
-        mello::download::download(info, &paths::models_dir(), &conn, &mut |done, total| {
+        let fetched = mello::download::download(info, &paths::models_dir(), &conn, &mut |done, total| {
             let pct = done * 100 / total.max(1);
             if pct != shown {
                 shown = pct;
                 notify(AppEvent::Voice { stage: "download", done, total, detail: String::new() });
             }
-        })?;
+        });
+        if let Err(e) = fetched {
+            if e.downcast_ref::<mello::download::Stopped>().is_some() {
+                // You stopped it with the ×: none of it is kept, not even the files already done.
+                mello::download::delete_voice(info.id, &paths::models_dir(), &conn)?;
+            }
+            return Err(e);
+        }
     }
     // Step 2 of 3: re-read every file and check it is exactly the one its maker published,
     // the same check made before every load. A file damaged on disk is fetched again.
@@ -883,7 +928,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "motion": repo::get_setting(conn, MOTION_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto".into()),
         "text_size": repo::get_setting(conn, TEXT_SIZE_SETTING).ok().flatten()
-            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "medium".into()),
+            .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "small".into()),
         "status": status_name(status),
         "sounds": sound::is_on(),
         "start_with_windows": mello::autostart::is_on(),
