@@ -43,7 +43,7 @@ ApplicationServices calls are a few hand-written `extern "C"` lines.
   (XWayland) app is in front. The window says so.
 - **Mac permissions:** the talk key and the paste need Accessibility; the microphone asks on
   first use. The app isn't signed by Apple (that costs money every year), so the first open
-  is right-click → Open, and the Accessibility tick may need redoing after an update.
+  needs Open Anyway in System Settings → Privacy & Security, and the Accessibility tick may need redoing after an update.
 - **Linux terminals** paste with Ctrl+Shift+V, so words typed into a terminal won't arrive.
 
 ## How it is checked
@@ -68,7 +68,9 @@ extra tests for reading `/proc/meminfo` and the Downloads folder setting).
   and an `Info.plist`. Without `NSMicrophoneUsageDescription` in that file, macOS closes the app
   the moment it asks for the microphone.
 - **Unsigned means "ask once".** Without an Apple certificate the app gets an ad-hoc signature.
-  macOS blocks the first double-click; right-click → Open lets it in. Accessibility permission
+  macOS blocks the first open; since macOS 15 the only way past is *Open Anyway* under
+  Privacy & Security (right-click → Open no longer works). A file fetched with `curl` isn't marked
+  "from the internet", which is why the one-line installer skips the warning. Accessibility permission
   is tied to that signature, so after each update it must be ticked again.
 - **Linux clipboards belong to a running program.** On X11 the copied text lives inside the app
   that copied it. Quiet Type keeps one clipboard handle open for its whole life, or the text it

@@ -27,7 +27,8 @@ Darwin)
   done
   iconutil -c icns "$icons" -o "$app/Contents/Resources/QuietType.icns"
   rm -rf "$icons"
-  # Not signed by Apple: an ad-hoc signature only, so macOS asks once (right-click > Open).
+  # Not signed by Apple: an ad-hoc signature only, so macOS blocks the first open
+  # until Open Anyway is clicked in System Settings > Privacy & Security.
   codesign --force --deep --sign - "$app"
   # A disk image: open it and drag Quiet Type onto Applications.
   stage="$out/dmg"; mkdir -p "$stage"

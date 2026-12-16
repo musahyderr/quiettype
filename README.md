@@ -17,10 +17,22 @@ on a Mac), speak, let go, and your words are typed wherever your cursor is: in a
 ### Mac and Linux (new, not yet tested widely)
 
 - **Mac** (Apple silicon, macOS 11 or newer): open `QuietType-<version>-mac-arm64.dmg` and drag
-  *Quiet Type* onto Applications. It is not signed by Apple, so the first time **right-click it and
-  choose Open** (or allow it under System Settings → Privacy & Security → *Open Anyway*). Then allow
+  *Quiet Type* onto Applications. The first time you open it, macOS says it can't check the app:
+  open System Settings → Privacy & Security, scroll down and click **Open Anyway**. Then allow
   the **Microphone** and, under Privacy & Security → **Accessibility**, tick Quiet Type so it can
   hear your talk key and paste. After an update, tick it again. It lives in the menu bar.
+
+  **Or with one line**, if you don't mind Terminal: it downloads the latest version, checks its
+  fingerprint, installs it and opens it, without the warning
+  ([read the script first](scripts/install-mac.sh)):
+
+  ```
+  curl -fsSL https://raw.githubusercontent.com/musahyderr/quiettype/main/scripts/install-mac.sh | sh
+  ```
+
+  *Why the warning?* Quiet Type is free and has no company behind it, so it isn't signed by Apple
+  (that costs $99 a year). Its code is all here, CI builds every release from it, and each
+  download's SHA-256 fingerprint is in `SHA256SUMS.txt` next to it.
 - **Linux** (64-bit, X11): open `quiet-type_<version>_amd64.deb` to install it
   (Ubuntu, Debian, Mint; or `sudo apt install ./quiet-type_<version>_amd64.deb`), then find it in your apps menu.
   Works fully on X11 sessions. On **Wayland**, the talk key and typing work only while an X11
