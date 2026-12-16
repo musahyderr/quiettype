@@ -210,7 +210,20 @@ jobs:
           mkdir ../release
           mv QuietType-*-x64-setup.exe mac/QuietType-*.dmg linux/quiet-type_*.deb THIRD-PARTY-NOTICES.txt ../release/
           cat SHA256SUMS.txt mac/SHA256SUMS.txt linux/SHA256SUMS.txt > ../release/SHA256SUMS.txt
-          ls -l ../release
+          # Byte-identical copies under fixed names, for the website's
+          # releases/latest/download/... links. Updates use the versioned names.
+          cd ../release
+          copy() {
+            local found=($1)
+            if [ ${#found[@]} -ne 1 ] || [ ! -f "${found[0]}" ]; then echo "::error::expected exactly one $1"; exit 1; fi
+            cp "${found[0]}" "$2"
+            sha256sum "$2" >> SHA256SUMS.txt
+          }
+          copy 'QuietType-*-x64-setup.exe' QuietType-setup-x64.exe
+          copy 'QuietType-*-mac-arm64.dmg' QuietType-mac-arm64.dmg
+          copy 'quiet-type_*_amd64.deb' quiet-type-linux-amd64.deb
+          cat SHA256SUMS.txt
+          ls -l
 
       # The release list (quiet-type-update.json) and a .sig beside every file, made with the
       # update key from the repository's secrets. The tool refuses a key that isn't the one

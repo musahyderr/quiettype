@@ -26,13 +26,21 @@ pub struct FileEntry {
     pub sha256: String,
 }
 
-/// The system a release file is for, from its name (as `scripts/` and CI name them).
+/// The system a release file is for, from its versioned name (as `scripts/` and CI name
+/// them). The fixed-name copies the website links to (`QuietType-setup-x64.exe`,
+/// `QuietType-mac-arm64.dmg`, ...) are not packages here: updates always use the versioned ones.
 pub fn platform_of(name: &str) -> Option<&'static str> {
-    if name.starts_with("QuietType-") && name.ends_with("-x64-setup.exe") {
+    // The part between prefix and suffix must be a version: it starts with a digit.
+    let versioned = |prefix: &str, suffix: &str| {
+        name.strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(suffix))
+            .is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    if versioned("QuietType-", "-x64-setup.exe") {
         Some("windows-x64")
-    } else if name.starts_with("QuietType-") && name.ends_with("-mac-arm64.dmg") {
+    } else if versioned("QuietType-", "-mac-arm64.dmg") {
         Some("mac-arm64")
-    } else if name.starts_with("quiet-type_") && name.ends_with("_amd64.deb") {
+    } else if versioned("quiet-type_", "_amd64.deb") {
         Some("linux-x64-deb")
     } else {
         None
@@ -112,6 +120,10 @@ mod tests {
         assert_eq!(platform_of("QuietType-1.1.0-mac-arm64.dmg"), Some("mac-arm64"));
         assert_eq!(platform_of("quiet-type_1.1.0_amd64.deb"), Some("linux-x64-deb"));
         assert_eq!(platform_of("SHA256SUMS.txt"), None);
+        // The website's fixed-name copies are never taken for packages.
+        for fixed in ["QuietType-setup-x64.exe", "QuietType-mac-arm64.dmg", "quiet-type-linux-amd64.deb", "QuietType--mac-arm64.dmg"] {
+            assert_eq!(platform_of(fixed), None, "{fixed}");
+        }
     }
 
     #[test]
