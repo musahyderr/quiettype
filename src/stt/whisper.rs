@@ -17,6 +17,14 @@ fn window_for(samples: usize) -> i32 {
     frames.min(1500)
 }
 
+/// The most text pieces ("tokens") Whisper may write for a clip of `samples` (16 kHz).
+/// Nobody says more than about 5 words a second, about 8 tokens; this allows 12, plus 16.
+/// Without a cap, Whisper given half a second of sound can make up text until its limit of
+/// 224, then start over up to five times: 12 to 24 s on a laptop, for words nobody said.
+fn tokens_for(samples: usize) -> i32 {
+    (samples as f32 / 16_000.0 * 12.0).ceil() as i32 + 16
+}
+
 /// A loaded Whisper model, ready to transcribe.
 pub struct WhisperEngine {
     model_id: String,
@@ -53,6 +61,7 @@ impl Transcriber for WhisperEngine {
         params.set_n_threads(self.threads);
         params.set_no_context(true); // each clip stands alone
         params.set_audio_ctx(window_for(audio_16k.len()));
+        params.set_max_tokens(tokens_for(audio_16k.len()));
         params.set_print_special(false);
         params.set_print_progress(false);
         params.set_print_realtime(false);
@@ -104,6 +113,13 @@ mod tests {
     fn word_list_becomes_a_short_prompt() {
         assert_eq!(whisper_prompt(&["Priya Raman".into(), "NEET".into()]).as_deref(), Some("Priya Raman, NEET."));
         assert_eq!(whisper_prompt(&[]), None);
+    }
+
+    #[test]
+    fn text_is_capped_by_how_long_the_clip_is() {
+        assert_eq!(tokens_for(8_000), 22); // half a second: a few words at most
+        assert_eq!(tokens_for(16_000 * 10), 136); // ten seconds: room for fast speech
+        assert!(tokens_for(16_000 * 30) < 448, "under Whisper's own limit for a full window");
     }
 
     #[test]

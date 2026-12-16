@@ -202,11 +202,6 @@ impl AppWindow {
         self.window.set_maximized(!self.window.is_maximized());
     }
 
-    /// Whether the window is on screen (hidden ones aren't sent the live microphone level).
-    pub fn is_visible(&self) -> bool {
-        self.window.is_visible()
-    }
-
     /// Sends a JSON object to the page.
     pub fn send(&self, json: &serde_json::Value) {
         let _ = self.view.evaluate_script(&format!("app.receive({json})"));
