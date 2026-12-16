@@ -1,7 +1,7 @@
 ﻿# Quiet Type
 
-Voice typing for Windows that stays on your computer. Hold Right Ctrl, speak, let go, and your
-words are typed wherever your cursor is: in any app.
+Voice typing for Windows, macOS and Linux that stays on your computer. Hold Right Ctrl (Right Option
+on a Mac), speak, let go, and your words are typed wherever your cursor is: in any app.
 
 - **Private by design.** Speech is turned into text on your own computer. Quiet Type goes online
   only to download a voice you choose, and every download is fingerprint-checked. Nothing you say
@@ -13,6 +13,31 @@ words are typed wherever your cursor is: in any app.
 
 **Download:** [quiet-type.pages.dev](https://quiet-type.pages.dev) or the
 [latest release](https://github.com/musahyderr/quiettype/releases/latest) (Windows 10 and 11, 64-bit).
+
+### Mac and Linux (new, not yet tested widely)
+
+- **Mac** (Apple silicon, macOS 11 or newer): open `QuietType-<version>-mac-arm64.dmg` and drag
+  *Quiet Type* onto Applications. The first time you open it, macOS says it can't check the app:
+  open System Settings → Privacy & Security, scroll down and click **Open Anyway**. Then allow
+  the **Microphone** and, under Privacy & Security → **Accessibility**, tick Quiet Type so it can
+  hear your talk key and paste. After an update, tick it again. It lives in the menu bar.
+
+  **Or with one line**, if you don't mind Terminal: it downloads the latest version, checks its
+  fingerprint, installs it and opens it, without the warning
+  ([read the script first](scripts/install-mac.sh)):
+
+  ```
+  curl -fsSL https://raw.githubusercontent.com/musahyderr/quiettype/main/scripts/install-mac.sh | sh
+  ```
+
+  *Why the warning?* Quiet Type is free and has no company behind it, so it isn't signed by Apple
+  (that costs $99 a year). Its code is all here, CI builds every release from it, and each
+  download's SHA-256 fingerprint is in `SHA256SUMS.txt` next to it.
+- **Linux** (64-bit, X11): open `quiet-type_<version>_amd64.deb` to install it
+  (Ubuntu, Debian, Mint; or `sudo apt install ./quiet-type_<version>_amd64.deb`), then find it in your apps menu.
+  Works fully on X11 sessions. On **Wayland**, the talk key and typing work only while an X11
+  (XWayland) app is in front; elsewhere your words are copied and you press Ctrl+V. Pick an X11
+  session at sign-in (such as "Ubuntu on Xorg") for every app. In terminals, paste is Ctrl+Shift+V.
 
 ## Languages and voices
 
@@ -54,7 +79,19 @@ cargo run --release -- --open
 powershell -File scripts\build-installer.ps1
 ```
 
-The last line writes `target\installer\QuietType-<version>-x64-setup.exe` and its SHA-256 fingerprint
+On macOS or Linux (needs Rust, CMake, clang; on Linux also the WebKitGTK, GTK, Ayatana
+AppIndicator, ALSA, X11/XInput/XTest development packages listed in the
+[workflow](.github/workflows/build.yml)). `.cargo/config.toml` holds Windows compiler flags, so set
+these first:
+
+```
+export CMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG" CMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG"
+export CMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g -DNDEBUG" CMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g -DNDEBUG"
+cargo test --release
+bash scripts/package-unix.sh
+```
+
+On Windows, the last line writes `target\installer\QuietType-<version>-x64-setup.exe` and its SHA-256 fingerprint
 (see [`docs/learn/22-the-installer.md`](docs/learn/22-the-installer.md)). Official releases are built by
 [GitHub Actions](.github/workflows/build.yml) from this repository, not on a personal computer.
 

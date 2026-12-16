@@ -72,6 +72,14 @@ fn total_ram_gb() -> f32 {
             return status.ullTotalPhys as f32 / (1024.0 * 1024.0 * 1024.0);
         }
     }
+    #[cfg(target_os = "macos")]
+    if let Some(bytes) = crate::mac::total_ram() {
+        return bytes as f32 / (1024.0 * 1024.0 * 1024.0);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(bytes) = crate::linux::total_ram() {
+        return bytes as f32 / (1024.0 * 1024.0 * 1024.0);
+    }
     0.0
 }
 

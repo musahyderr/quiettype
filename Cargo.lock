@@ -1827,6 +1827,9 @@ dependencies = [
  "embed-resource",
  "flate2",
  "hound",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "rubato",
  "rusqlite",
  "rusqlite_migration",
@@ -1842,6 +1845,7 @@ dependencies = [
  "whisper-rs",
  "windows 0.101.0",
  "wry",
+ "x11-dl",
 ]
 
 [[package]]

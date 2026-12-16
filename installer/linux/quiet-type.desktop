@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Quiet Type
+Comment=Offline voice typing: hold a key, speak, let go
+Exec=quiet-type
+Icon=quiet-type
+Terminal=false
+Categories=Utility;Accessibility;

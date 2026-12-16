@@ -5,15 +5,25 @@
 //! The microphone is found by its name, the same name the picker shows (Windows calls it
 //! the "friendly name", e.g. "Microphone Array (Realtek(R) Audio)"). No name means Windows'
 //! default microphone.
+//!
+//! A Mac and Linux don't let apps change the microphone's level this way, so there the level
+//! is "unknown" and the window hides its slider; muting can't be told apart from silence.
 
+#[cfg(windows)]
 use anyhow::Context;
+#[cfg(windows)]
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{DEVICE_STATE_ACTIVE, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole};
+#[cfg(windows)]
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+#[cfg(windows)]
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ};
 
 /// The level control of the microphone called `name` (or the default one).
+#[cfg(windows)]
 fn volume_of(name: Option<&str>) -> anyhow::Result<IAudioEndpointVolume> {
     // SAFETY: standard COM calls. CoInitializeEx may report "already initialised", which is fine.
     unsafe {
@@ -29,6 +39,7 @@ fn volume_of(name: Option<&str>) -> anyhow::Result<IAudioEndpointVolume> {
 }
 
 /// The working microphone with this name.
+#[cfg(windows)]
 unsafe fn find_by_name(devices: &IMMDeviceEnumerator, name: &str) -> anyhow::Result<IMMDevice> {
     // SAFETY: COM calls on live objects; the name string is freed after copying.
     unsafe {
@@ -48,22 +59,41 @@ unsafe fn find_by_name(devices: &IMMDeviceEnumerator, name: &str) -> anyhow::Res
 }
 
 /// True if Windows has this microphone (or the default one) muted.
+#[cfg(windows)]
 pub fn mic_muted(name: Option<&str>) -> anyhow::Result<bool> {
     // SAFETY: a COM call on a live object.
     Ok(unsafe { volume_of(name)?.GetMute()?.as_bool() })
 }
 
 /// The microphone's level in Windows, 0.0 to 1.0 (the slider in Windows' sound settings).
+#[cfg(windows)]
 pub fn mic_level(name: Option<&str>) -> anyhow::Result<f32> {
     // SAFETY: a COM call on a live object.
     Ok(unsafe { volume_of(name)?.GetMasterVolumeLevelScalar()? })
 }
 
 /// Sets the microphone's level in Windows (0.0 to 1.0). Only ever done when you ask.
+#[cfg(windows)]
 pub fn set_mic_level(name: Option<&str>, level: f32) -> anyhow::Result<()> {
     // SAFETY: a COM call on a live object.
     unsafe { volume_of(name)?.SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0), std::ptr::null())? };
     Ok(())
+}
+
+/// Not known on this system (see the top of this file).
+#[cfg(not(windows))]
+pub fn mic_muted(_name: Option<&str>) -> anyhow::Result<bool> {
+    Ok(false)
+}
+
+#[cfg(not(windows))]
+pub fn mic_level(_name: Option<&str>) -> anyhow::Result<f32> {
+    anyhow::bail!("this system doesn't let apps read the microphone's level")
+}
+
+#[cfg(not(windows))]
+pub fn set_mic_level(_name: Option<&str>, _level: f32) -> anyhow::Result<()> {
+    anyhow::bail!("this system doesn't let apps change the microphone's level")
 }
 
 /// Where "Turn it up for me" takes a quiet microphone: to 80%, or from there to the top.

@@ -109,7 +109,14 @@ fn run() -> anyhow::Result<()> {
 
     // 4. The window event loop. It must be made on the main thread, before anything that
     //    wants to send it events. Other threads talk to it through `notify`.
-    let event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
+    #[allow(unused_mut)] // changed only on a Mac
+    let mut event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
+    // A Mac: Quiet Type lives in the menu bar, like a tray app, with no Dock icon.
+    #[cfg(target_os = "macos")]
+    {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        event_loop.set_activation_policy(ActivationPolicy::Accessory);
+    }
     let proxy = event_loop.create_proxy();
     let notify: Notify = Arc::new(move |event| {
         let _ = proxy.send_event(event);
@@ -172,12 +179,12 @@ fn run() -> anyhow::Result<()> {
         }
         match outcome {
             Outcome::Typed { text, duration_ms, latency_ms, model_id, app_name, session } => {
-                if mello::foreground::front_app_is_admin() {
-                    // Windows would silently drop our keys: leave the words for you to paste.
+                if let Some(why) = mello::foreground::why_you_must_paste() {
+                    // The system would silently drop our keys: leave the words for you to paste.
                     match typing::copy_for_you(&text) {
                         Ok(()) => {
-                            println!("  copied (the app in front runs as administrator): {text}");
-                            worker_notify(AppEvent::Problem(mello::i18n::t("That app runs as administrator, so Windows won't let Quiet Type type into it. Your words are copied: press Ctrl+V.")));
+                            println!("  copied ({why}): {text}");
+                            worker_notify(AppEvent::Problem(mello::i18n::t(why)));
                         }
                         Err(e) => worker_notify(AppEvent::Problem(format!("Couldn't copy it: {e:#}"))),
                     }
@@ -241,7 +248,7 @@ fn run() -> anyhow::Result<()> {
     let saved_key = repo::get_setting(&settings, hotkey::TALK_KEY_SETTING).ok().flatten()
         .and_then(|v| v.as_u64()).map(|v| v as u32)
         .filter(|&vk| hotkey::cannot_be_talk_key(vk).is_none());
-    hotkey::set_talk_key(saved_key.unwrap_or(hotkey::VK_RCONTROL));
+    hotkey::set_talk_key(saved_key.unwrap_or(hotkey::DEFAULT_KEY));
     if let Some(m) = repo::get_setting(&settings, mello::control::TALK_MODE_SETTING).ok().flatten()
         .and_then(|v| v.as_str().and_then(mello::control::TalkMode::parse))
     {
@@ -455,8 +462,8 @@ fn run() -> anyhow::Result<()> {
                 match &saved {
                     Ok(path) => {
                         println!("Saved a recording to {}", path.display());
-                        // Show it in File Explorer, selected.
-                        let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", path.display())).spawn();
+                        // Show it in File Explorer (Finder, the file manager), selected.
+                        let _ = mello::system::open(mello::system::Place::FileInFolder(path));
                     }
                     Err(e) => println!("Couldn't save the recording: {e:#}"),
                 }
@@ -569,8 +576,8 @@ fn run() -> anyhow::Result<()> {
                 hotkey::pick_next_key();
             }
             Event::UserEvent(AppEvent::Window(Request::DefaultKey)) => {
-                hotkey::set_talk_key(hotkey::VK_RCONTROL);
-                let _ = repo::set_setting(&settings, hotkey::TALK_KEY_SETTING, &json!(hotkey::VK_RCONTROL));
+                hotkey::set_talk_key(hotkey::DEFAULT_KEY);
+                let _ = repo::set_setting(&settings, hotkey::TALK_KEY_SETTING, &json!(hotkey::DEFAULT_KEY));
                 println!("Talk key: Right Ctrl");
                 if let Some(w) = &app_window {
                     w.send(&json!({ "hotkey": talk_key_state(None) }));
@@ -591,20 +598,27 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::OpenFolder)) => {
-                let _ = std::process::Command::new("explorer.exe").arg(paths::data_dir()).spawn();
+                let _ = mello::system::open(mello::system::Place::Folder(&paths::data_dir()));
             }
             Event::UserEvent(AppEvent::Window(Request::MicCheck)) => {
-                if let Some(w) = &app_window { w.send(&json!({ "mic_blocked": mello::mic_access::blocked() })); }
+                if let Some(w) = &app_window {
+                    w.send(&json!({ "mic_blocked": mello::mic_access::blocked(), "keys_blocked": !hotkey::allowed() }));
+                }
             }
             Event::UserEvent(AppEvent::Window(Request::OpenMicPrivacy)) => {
-                let _ = std::process::Command::new("explorer.exe").arg("ms-settings:privacy-microphone").spawn();
+                let _ = mello::system::open(mello::system::Place::MicPrivacy);
+            }
+            Event::UserEvent(AppEvent::Window(Request::OpenAccessibility)) => {
+                #[cfg(target_os = "macos")]
+                mello::mac::keys::ask_for_access();
+                let _ = mello::system::open(mello::system::Place::Accessibility);
             }
             Event::UserEvent(AppEvent::Window(Request::OpenSoundSettings)) => {
-                let _ = std::process::Command::new("explorer.exe").arg("ms-settings:sound").spawn();
+                let _ = mello::system::open(mello::system::Place::SoundSettings);
             }
             Event::UserEvent(AppEvent::Window(Request::OpenLink { url })) => {
                 if mello::app::window::safe_link(&url) {
-                    let _ = std::process::Command::new("explorer.exe").arg(&url).spawn();
+                    let _ = mello::system::open(mello::system::Place::Web(&url));
                 }
             }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. }
@@ -856,6 +870,12 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "pill_words": mello::control::live_words(),
         "mics": mic_state(),
         "mic_blocked": mello::mic_access::blocked(),
+        // Which system this is (the page hides rows that don't apply and words some lines
+        // its way), whether a Mac still has to allow the talk key, and Linux under Wayland.
+        "system": mello::keymap::CURRENT.name(),
+        "keys_blocked": !hotkey::allowed(),
+        "default_key": hotkey::DEFAULT_KEY,
+        "wayland": cfg!(target_os = "linux") && on_wayland(),
         "quiet_tip": repo::get_setting(conn, QUIET_TIP_OPEN).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false),
         "theme": repo::get_setting(conn, mello::app::window::THEME_SETTING).ok().flatten()
             .and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "prism".into()),
@@ -894,7 +914,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
 /// just pressed couldn't be used.
 fn talk_key_state(problem: Option<&str>) -> serde_json::Value {
     let vk = hotkey::talk_key();
-    json!({ "name": hotkey::key_name(vk), "note": hotkey::talk_key_note(vk), "problem": problem, "default": vk == hotkey::VK_RCONTROL })
+    json!({ "name": hotkey::key_name(vk), "note": hotkey::talk_key_note(vk), "problem": problem, "default": vk == hotkey::DEFAULT_KEY })
 }
 
 /// The saved background-motion choice (see FX in ui/app.html).
@@ -910,4 +930,12 @@ fn skipped_message(why: &str) -> String {
         "silent" => "Heard nothing: check that your microphone isn't muted.".into(),
         _ => "I didn't catch any words. Try again.".into(),
     }
+}
+
+/// Whether this Linux desktop runs Wayland (the talk key then only works in X11 apps).
+fn on_wayland() -> bool {
+    #[cfg(target_os = "linux")]
+    return mello::linux::on_wayland();
+    #[cfg(not(target_os = "linux"))]
+    false
 }

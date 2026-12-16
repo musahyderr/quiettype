@@ -4,6 +4,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use anyhow::Context;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
     VIRTUAL_KEY, VK_LCONTROL, VK_V,
@@ -127,6 +128,7 @@ pub fn clean_text(raw: &str) -> String {
 }
 
 /// One key press or release, in the form `SendInput` wants.
+#[cfg(windows)]
 fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
@@ -144,18 +146,36 @@ fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
 
 /// Puts text on the clipboard marked "private": Windows keeps it out of clipboard history
 /// (Win+V) and never uploads it to cloud clipboard sync. Your dictations stay on this laptop.
+/// On a Mac and on Linux the same mark tells clipboard managers not to keep it.
 pub fn set_private_text(clipboard: &mut arboard::Clipboard, text: &str) -> anyhow::Result<()> {
-    use arboard::SetExtWindows;
-    clipboard.set().exclude_from_monitoring().text(text.to_string())?;
+    #[cfg(windows)]
+    {
+        use arboard::SetExtWindows;
+        clipboard.set().exclude_from_monitoring().text(text.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use arboard::SetExtApple;
+        clipboard.set().exclude_from_history().text(text.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use arboard::SetExtLinux;
+        clipboard.set().exclude_from_history().text(text.to_string())?;
+    }
     Ok(())
 }
 
-/// For an app Windows won't let us type into (one running as administrator): leaves `text` on
-/// the clipboard, marked private, for you to paste with Ctrl+V. Your old clipboard isn't kept.
+/// For an app Quiet Type can't type into (one running as administrator on Windows, any app
+/// before a Mac allows it, a Wayland app on Linux): leaves `text` on the clipboard, marked
+/// private, for you to paste. Your old clipboard isn't kept.
 pub fn copy_for_you(text: &str) -> anyhow::Result<()> {
-    let mut clipboard = arboard::Clipboard::new().context("Couldn't open the clipboard")?;
+    let mut clipboard = open_clipboard_for_typing()?;
     set_private_text(&mut clipboard, text).context("Couldn't put the text on the clipboard")
 }
+
+/// How long the app in front gets to read the clipboard before yours is put back.
+const PASTE_WAIT: Duration = Duration::from_millis(if cfg!(windows) { 150 } else { 250 });
 
 /// Puts `text` at the cursor of whatever app is in front, by pasting it.
 /// Your clipboard is put back the way it was afterwards.
@@ -165,33 +185,98 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
     }
     // Everything you had copied (text, a picture, files, formatted text), to put back after.
     let saved = ClipboardSnapshot::take();
-    let mut clipboard = arboard::Clipboard::new().context("Couldn't open the clipboard")?;
+    let mut clipboard = open_clipboard_for_typing()?;
 
     // A trailing space, so the next dictation doesn't glue onto this one.
     set_private_text(&mut clipboard, &format!("{text} ")).context("Couldn't put the text on the clipboard")?;
-    sleep(Duration::from_millis(30)); // let Windows settle the clipboard
+    sleep(Duration::from_millis(30)); // let the system settle the clipboard
 
-    // Left Ctrl + V: Left, so our own Right Ctrl hotkey never sees it.
-    let presses = [key(VK_LCONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_LCONTROL, true)];
-    // SAFETY: a plain Win32 call with a correctly sized array of INPUT records.
-    let sent = unsafe { SendInput(&presses, std::mem::size_of::<INPUT>() as i32) };
-    if sent as usize != presses.len() {
-        anyhow::bail!("Windows blocked the paste (an app running as administrator can refuse it)");
-    }
+    press_paste()?;
 
-    sleep(Duration::from_millis(150)); // let the app read the clipboard before we restore it
+    sleep(PASTE_WAIT); // let the app read the clipboard before we restore it
     drop(clipboard);
     saved.restore().context("Couldn't put your clipboard back")?;
     Ok(())
 }
 
+/// The clipboard. On Linux the clipboard's contents live in the program that put them there,
+/// so Quiet Type keeps one handle open for good: what it puts back stays pasteable after.
+fn open_clipboard_for_typing() -> anyhow::Result<arboard::Clipboard> {
+    #[cfg(target_os = "linux")]
+    {
+        static KEEPER: std::sync::OnceLock<std::sync::Mutex<Option<arboard::Clipboard>>> = std::sync::OnceLock::new();
+        let keeper = KEEPER.get_or_init(|| std::sync::Mutex::new(arboard::Clipboard::new().ok()));
+        if let Ok(mut slot) = keeper.lock() {
+            if slot.is_none() {
+                *slot = arboard::Clipboard::new().ok();
+            }
+        }
+    }
+    arboard::Clipboard::new().context("Couldn't open the clipboard")
+}
+
+/// Presses the paste keys in the app in front: Left Ctrl+V on Windows and Linux (Left, so
+/// a Right Ctrl talk key never sees it), Cmd+V on a Mac.
+fn press_paste() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    {
+        let presses = [key(VK_LCONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_LCONTROL, true)];
+        // SAFETY: a plain Win32 call with a correctly sized array of INPUT records.
+        let sent = unsafe { SendInput(&presses, std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize != presses.len() {
+            anyhow::bail!("Windows blocked the paste (an app running as administrator can refuse it)");
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    return crate::mac::press_paste();
+    #[cfg(target_os = "linux")]
+    return crate::linux::press_paste();
+}
+
+#[cfg(target_os = "macos")]
+use crate::mac::pasteboard::Snapshot as ClipboardSnapshot;
+
+/// What was on the clipboard, on Linux: its text or its picture (the forms arboard can read
+/// back on X11). Other forms, such as copied files, aren't kept yet.
+#[cfg(target_os = "linux")]
+struct ClipboardSnapshot {
+    text: Option<String>,
+    image: Option<arboard::ImageData<'static>>,
+}
+
+#[cfg(target_os = "linux")]
+impl ClipboardSnapshot {
+    fn take() -> Self {
+        let Ok(mut clipboard) = arboard::Clipboard::new() else { return Self { text: None, image: None } };
+        let image = clipboard.get_image().ok().map(|i| i.to_owned_img());
+        let text = clipboard.get_text().ok();
+        Self { text, image }
+    }
+
+    fn restore(&self) -> anyhow::Result<()> {
+        use arboard::SetExtLinux;
+        let mut clipboard = open_clipboard_for_typing()?;
+        if let Some(image) = &self.image {
+            clipboard.set().exclude_from_history().image(image.clone())?;
+        } else if let Some(text) = &self.text {
+            clipboard.set().exclude_from_history().text(text.clone())?;
+        } else {
+            clipboard.clear()?;
+        }
+        Ok(())
+    }
+}
+
 /// A copy of everything on the clipboard, in every format it was offered in, so a dictation
 /// can borrow the clipboard and give it back exactly: text stays formatted, a copied picture
 /// stays a picture, files copied in Explorer can still be pasted.
+#[cfg(windows)]
 struct ClipboardSnapshot {
     formats: Vec<(u32, Vec<u8>)>,
 }
 
+#[cfg(windows)]
 impl ClipboardSnapshot {
     /// The most it keeps. A huge copy (a whole spreadsheet as pictures) is skipped past this.
     const MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -285,6 +370,7 @@ impl ClipboardSnapshot {
 }
 
 /// Opens the clipboard, waiting up to half a second for another app to let go of it.
+#[cfg(windows)]
 fn open_clipboard() -> bool {
     use windows::Win32::System::DataExchange::OpenClipboard;
     for _ in 0..25 {
@@ -300,6 +386,7 @@ fn open_clipboard() -> bool {
 /// Formats whose data is a block of memory, which can be copied byte for byte. The others
 /// hold GDI handles (bitmaps, metafiles, palettes) or are drawn by their app on request;
 /// Windows rebuilds a bitmap from the DIB copy, which is kept.
+#[cfg(windows)]
 fn is_memory_format(format: u32) -> bool {
     const BITMAP: u32 = 2;
     const METAFILEPICT: u32 = 3;
@@ -397,6 +484,7 @@ mod tests {
         assert_eq!(clean_text("(silence) hi (Laughs) there [Music]"), "hi there");
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "uses the real Windows clipboard"]
     fn a_dictation_gives_back_everything_you_had_copied() {
@@ -436,6 +524,7 @@ mod tests {
         assert_eq!(text_back.as_deref(), Some("hola"));
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "uses the real Windows clipboard"]
     fn a_copied_picture_is_still_a_picture_after_a_dictation() {
@@ -462,6 +551,7 @@ mod tests {
         assert!(!text, "no dictated text left behind");
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "uses the real Windows clipboard"]
     fn dictated_text_is_kept_out_of_clipboard_history() {

@@ -3,6 +3,7 @@
 pub mod paths;
 
 pub mod hotkey;
+pub mod keymap;
 pub mod audio;
 pub mod stt;
 pub mod typing;
@@ -24,3 +25,9 @@ pub mod i18n;
 pub mod history;
 pub mod autostart;
 pub mod mic_access;
+pub mod system;
+
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(target_os = "linux")]
+pub mod linux;

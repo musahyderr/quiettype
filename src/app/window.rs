@@ -9,7 +9,6 @@
 use serde::Deserialize;
 use tao::dpi::LogicalSize;
 use tao::event_loop::EventLoopWindowTarget;
-use tao::platform::windows::WindowBuilderExtWindows;
 use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use wry::{WebContext, WebView, WebViewBuilder};
 
@@ -87,8 +86,10 @@ pub enum Request {
     /// Is the microphone switched off in Windows' privacy settings? (asked when the window
     /// comes back to the front, in case you just changed it)
     MicCheck,
-    /// Open Windows' microphone privacy settings.
+    /// Open Windows' microphone privacy settings (System Settings on a Mac).
     OpenMicPrivacy,
+    /// Open the Mac's Accessibility list, where Quiet Type is allowed to hear the talk key.
+    OpenAccessibility,
     /// How big the window's text is: "small", "medium" or "large".
     TextSize { size: String },
     /// Start Quiet Type, by the clock, when you sign in to Windows.
@@ -125,26 +126,38 @@ impl AppWindow {
         on_request: impl Fn(Request) + 'static,
     ) -> anyhow::Result<Self> {
         let asked_at = std::time::Instant::now();
-        let window = WindowBuilder::new()
+        let builder = WindowBuilder::new()
             .with_title("Quiet Type")
             .with_inner_size(LogicalSize::new(940.0, 660.0))
             .with_min_inner_size(LogicalSize::new(720.0, 520.0))
             .with_window_icon(Some(icon()))
-            .with_visible(false) // shown once the page is in, so it never flashes white
-            // No white Windows title bar: the page draws its own (see `.qt-titlebar` in app.html).
-            // The window keeps its shadow, and its edges still resize it.
-            .with_decorations(false)
-            .with_undecorated_shadow(true)
-            .build(target)?;
-        let view = WebViewBuilder::new_with_web_context(context)
+            .with_visible(false); // shown once the page is in, so it never flashes white
+        // No white Windows title bar: the page draws its own (see `.qt-titlebar` in app.html).
+        // The window keeps its shadow, and its edges still resize it.
+        #[cfg(windows)]
+        let builder = {
+            use tao::platform::windows::WindowBuilderExtWindows;
+            builder.with_decorations(false).with_undecorated_shadow(true)
+        };
+        // On a Mac the page's bar sits under the window's own see-through title bar, so the
+        // red, yellow and green buttons stay where Mac people expect them (the page hides its own).
+        #[cfg(target_os = "macos")]
+        let builder = {
+            use tao::platform::macos::WindowBuilderExtMacOS;
+            builder.with_titlebar_transparent(true).with_title_hidden(true).with_fullsize_content_view(true)
+        };
+        #[cfg(target_os = "linux")]
+        let builder = builder.with_decorations(false);
+        let window = builder.build(target)?;
+        let builder = WebViewBuilder::new_with_web_context(context)
             .with_html(page())
             .with_background_color((0xf5, 0xf3, 0xee, 0xff))
             .with_ipc_handler(move |req| {
                 if let Some(r) = Request::read(req.body()) {
                     on_request(r);
                 }
-            })
-            .build(&window)?;
+            });
+        let view = build_view(builder, &window)?;
         println!("  window: built in {} ms", asked_at.elapsed().as_millis());
         Ok(Self { asked_at, window, view })
     }
@@ -194,6 +207,22 @@ impl AppWindow {
     }
 }
 
+/// Puts a page into a window. Linux's web view lives inside GTK, so it is given the window's
+/// GTK box there (which also makes it work on Wayland).
+pub(crate) fn build_view<'a>(builder: WebViewBuilder<'a>, window: &'a Window) -> wry::Result<WebView> {
+    #[cfg(target_os = "linux")]
+    {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        match window.default_vbox() {
+            Some(vbox) => builder.build_gtk(vbox),
+            None => builder.build(window),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    builder.build(window)
+}
+
 /// The page with its fonts built in (as data addresses), so it needs no files or server.
 fn page() -> String {
     let font = |bytes: &[u8]| format!("url(data:font/woff2;base64,{}) format(\"woff2\")", base64(bytes));
@@ -203,6 +232,7 @@ fn page() -> String {
         .replace("SCENES_JS", SCENES)
         .replace("I18N_JS", &crate::i18n::script())
         .replace("START_APP_LANGUAGE", crate::i18n::current())
+        .replace("START_SYSTEM_NAME", crate::keymap::CURRENT.name())
         .replace("LOGO_PNG", &format!("data:image/png;base64,{}", base64(LOGO)))
 }
 
@@ -297,6 +327,7 @@ mod tests {
         assert_eq!(Request::read(r#"{"do":"pill_words","on":false}"#), Some(Request::PillWords { on: false }));
         assert_eq!(Request::read(r#"{"do":"mic_check"}"#), Some(Request::MicCheck));
         assert_eq!(Request::read(r#"{"do":"open_mic_privacy"}"#), Some(Request::OpenMicPrivacy));
+        assert_eq!(Request::read(r#"{"do":"open_accessibility"}"#), Some(Request::OpenAccessibility));
         assert_eq!(Request::read(r#"{"do":"text_size","size":"large"}"#), Some(Request::TextSize { size: "large".into() }));
         assert_eq!(Request::read(r#"{"do":"start_with_windows","on":true}"#), Some(Request::StartWithWindows { on: true }));
         assert_eq!(Request::read(r#"{"do":"window_drag"}"#), Some(Request::WindowDrag));

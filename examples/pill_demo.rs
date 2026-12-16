@@ -12,6 +12,7 @@ use mello::app::Status;
 use mello::app::pill::Pill;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use wry::WebContext;
 
@@ -25,6 +26,14 @@ enum Step {
     Done,
 }
 
+/// The window with the keyboard focus. (Only Windows is checked: elsewhere the pill is made
+/// unfocusable, so this is always the same.)
+#[cfg(not(windows))]
+fn foreground() -> isize {
+    0
+}
+
+#[cfg(windows)]
 fn foreground() -> isize {
     // SAFETY: a plain query with no arguments.
     unsafe { GetForegroundWindow() }.0 as isize
