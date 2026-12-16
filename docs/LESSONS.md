@@ -315,3 +315,24 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Fix:** build.rs now fills the label in from Cargo.toml, so there is only one place to bump.
 - **Rule:** keep one source for a version number and generate every other copy from it; check
   the built file's name and version before calling a release ready.
+
+## A silent install would have left Quiet Type closed (2026-12-16)
+
+- **What happened:** the updater was planned on the belief that the installer "closes and reopens
+  Quiet Type". Reading `quiet-type.iss` showed the reopen line has `skipifsilent`, so the silent
+  install the updater runs would close Quiet Type and never open it again.
+- **Root cause:** the flag was right for a hand-run silent install (no surprise windows) and
+  nobody had needed the other case.
+- **Fix:** a second `[Run]` line opens Quiet Type only when the updater passes `/RELAUNCH=1`.
+- **Rule:** before relying on what a script or installer "already does", read the exact lines
+  and flags for the way you'll run it (silent, elevated, from another program).
+
+## The same crypto library built in the app but not in the signing tool (2026-12-16)
+
+- **What happened:** `tools/update-key` names `aws-lc-rs` exactly as the app does, yet its first
+  build failed with "NASM command not found".
+- **Root cause:** in the app, rustls switches on aws-lc-rs's `prebuilt-nasm` feature, so the
+  ready-made assembly is used. The tool has no rustls, so nothing switched it on.
+- **Fix:** both Cargo.toml files list `prebuilt-nasm` themselves.
+- **Rule:** when a second project reuses a library, copy the features the first one gets
+  through other libraries too (`cargo tree -e features -i <crate>` shows them).

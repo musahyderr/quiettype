@@ -4,8 +4,12 @@ Voice typing for Windows, macOS and Linux that stays on your computer. Hold Righ
 on a Mac), speak, let go, and your words are typed wherever your cursor is: in any app.
 
 - **Private by design.** Speech is turned into text on your own computer. Quiet Type goes online
-  only to download a voice you choose, and every download is fingerprint-checked. Nothing you say
-  is sent anywhere.
+  only to download a voice you choose and, once a day, to ask GitHub whether a new version is out
+  (switch that off in Settings). Every download is fingerprint-checked. Nothing you say is sent
+  anywhere.
+- **Updates from inside the app** (from 1.1.0): About → Check for updates, then Update. Every
+  release is signed with the owner's update key, and Quiet Type refuses anything that isn't
+  ([how it works](docs/learn/27-updates.md)).
 - **32 languages**, each voice tested on real speech before it is offered.
 - **History** of your last 7 dictations, with their sound: play back, save, copy or delete.
   Deleted dictations are overwritten on disk.
