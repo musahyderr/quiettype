@@ -133,6 +133,10 @@ kbd { white-space: nowrap; font: 500 13px var(--mono); padding: 6px 11px; border
 .mic-tip { margin: 6px 0 10px; padding: 14px 16px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--accent); }
 .mic-tip p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; }
 .mic-tip-actions { display: flex; gap: 8px; }
+/* Updates (block 27): the card in About, and the same news on the first page. */
+.upd-notes { white-space: pre-line; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); margin: 0 0 10px; max-height: 12em; overflow: auto; }
+.upd-msg { margin: 0 0 10px; font-size: 13.5px; }
+.upd-msg:empty { display: none; }
 .vlist li { align-items: center; }
 .vlist .vb { display: grid; gap: 3px; }
 .vlist .vb small { color: var(--muted, #8a8f9c); font-size: 13.5px; }
@@ -519,6 +523,10 @@ html[data-os="mac"] .qt-titlebar button { display: none; }
           <div class="row"><div><div class="t">Talk</div><div class="d" id="talkhow">Hold it while you speak, or tap it, speak, and tap again. Your words are typed where your cursor is.</div>
             <div class="d hk-note" id="hknote" hidden></div></div>
             <div class="hk-pick"><kbd id="hotkey1" class="hk">Right Ctrl</kbd><button class="button ghost" id="hkchange">Change</button><button class="link" id="hkdefault" data-mac="Use Right Option" hidden>Use Right Ctrl</button></div></div>
+          <div class="mic-tip" id="updnews" hidden>
+            <p id="updnewstext"></p>
+            <div class="mic-tip-actions"><button class="button" id="updnewsgo">See what's new</button></div>
+          </div>
           <div class="mic-tip" id="keysblocked" hidden>
             <p>Quiet Type can't hear your talk key yet. Tick it under Privacy &amp; Security → Accessibility in System Settings; it starts listening by itself.</p>
             <div class="mic-tip-actions"><button class="button" data-accessibility>Open System Settings</button></div>
@@ -611,12 +619,14 @@ html[data-os="mac"] .qt-titlebar button { display: none; }
           <div class="qt-group-title">Listening</div>
           <div class="row"><div><div class="t">Pause</div><div class="d">Quiet Type ignores the key until you turn this off.</div></div><input type="checkbox" class="switch" id="paused" aria-label="Pause"></div>
           <div class="row"><div><div class="t" data-mac="Open at login" data-linux="Start when you sign in">Start with Windows</div><div class="d" data-mac="Quiet Type waits in the menu bar when you log in, ready for your key." data-linux="Quiet Type waits in the tray when you sign in, ready for your key.">Quiet Type waits by the clock when you sign in, ready for your key.</div></div><input type="checkbox" class="switch" id="autostart" aria-label="Start with Windows" data-mac-label="Open at login" data-linux-label="Start when you sign in"></div>
+          <div class="qt-group-title">Updates</div>
+          <div class="row"><div><div class="t">Check for updates automatically</div><div class="d">Once a day, Quiet Type asks GitHub whether a new version is out. Only that question is sent: nothing about you or what you say.</div></div><input type="checkbox" class="switch" id="updauto" aria-label="Check for updates automatically" checked></div>
           <div class="qt-group-title">Your data</div>
           <div class="row"><div><div class="t">Data folder</div><div class="d">Your history, voices and word list, kept only on this laptop.</div></div><button class="button ghost" id="folder">Open</button></div>
         </section>
 
         <section id="about">
-          <p class="privacy">Your voice, your words and your history <em>never leave this laptop.</em> Quiet Type only goes online to download a voice you choose.</p>
+          <p class="privacy">Your voice, your words and your history <em>never leave this laptop.</em> Quiet Type only goes online to download a voice you choose and to look for updates.</p>
           <ul class="badges" aria-label="What Quiet Type promises">
             <li><span class="dot"></span>Runs on this laptop</li>
             <li><span class="dot"></span>Works without internet</li>
@@ -636,13 +646,13 @@ html[data-os="mac"] .qt-titlebar button { display: none; }
 
           <div class="qt-group-title">Checks</div>
           <div class="row"><div><div class="t">The voice file is checked every time it loads</div><div class="d">Its sha256 fingerprint must match the one recorded when it was published. A changed or damaged file is never used.</div></div><span class="pill-ok">&#10003; checked</span></div>
-          <div class="row"><div><div class="t">Every trip online is written down</div><div class="d">Quiet Type keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is only a voice download.</div></div></div>
+          <div class="row"><div><div class="t">Every trip online is written down</div><div class="d">Quiet Type keeps a privacy log on this laptop of each time it connects, where to and why. Normally that is a voice download or the daily update check.</div></div></div>
           <div class="row"><div><div class="t">Only your last 7 dictations are kept</div><div class="d">Their text and sound stay in Quiet Type's folder on this laptop, so you can play them back in History. Each new one deletes the oldest, and nothing is ever uploaded.</div></div></div>
 
           <div class="qt-group-title">Something wrong?</div>
           <div class="row"><div><div class="t">Copy details for a bug report</div><div class="d">Your version, Windows, voice and settings, ready to paste into an email or a GitHub issue. Nothing is sent, and your dictations are never included.</div></div><button class="button ghost" id="bugcopy">Copy</button></div>
           <div class="qt-group-title">Questions</div>
-          <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. Quiet Type uses the internet only to download a voice you choose.</p></details>
+          <details class="faq"><summary>Does anything I say go online?</summary><p>No. Your speech is turned into text on this laptop. Quiet Type uses the internet only to download a voice you choose and to look for updates (you can switch that off in Settings).</p></details>
           <details class="faq"><summary>Do I need an account?</summary><p>No. There's no sign-up, no email address and no tracking.</p></details>
           <details class="faq"><summary>Is it really free?</summary><p>Yes. No ads, no trial and no paid version.</p></details>
           <details class="faq"><summary>Will it run on my laptop?</summary><p data-mac="It runs on Macs with Apple silicon (M1 or newer), on the processor; no graphics card needed." data-linux="It runs on 64-bit Linux desktops that use X11, on the processor; no graphics card needed.">It runs on Windows 10 and 11, on the processor; no graphics card needed.</p></details>
@@ -662,7 +672,16 @@ html[data-os="mac"] .qt-titlebar button { display: none; }
             <button class="card" data-url="https://github.com/musahyderr/quiettype/issues"><b>Tell us what broke</b><span>Bugs, missing words, rough edges.</span><em>Report a problem &#8599;</em></button>
           </div>
 
-          <div class="row"><div><div class="t">Version</div><div class="d" id="aboutversion"></div></div></div>
+          <div class="qt-group-title">Updates</div>
+          <div class="row"><div><div class="t">Version</div><div class="d" id="aboutversion"></div></div><button class="button ghost" id="updcheck">Check for updates</button></div>
+          <div class="mic-tip" id="updcard" hidden>
+            <p><b id="updtitle"></b></p>
+            <p class="upd-notes" id="updnotes" data-raw></p>
+            <div class="vbar" id="updbar" hidden><i id="updfill"></i></div>
+            <p class="upd-msg" id="updmsg" aria-live="polite"></p>
+            <div class="mic-tip-actions"><button class="button" id="updgo">Update</button><button class="button ghost" id="updpage">See it on GitHub</button></div>
+          </div>
+          <p class="muted upd-msg" id="updline" aria-live="polite"></p>
           <div class="qt-group-title">Credits</div>
           <ul class="list" id="credits"></ul>
         </section>
@@ -2063,6 +2082,48 @@ window.addEventListener("keydown", (e) => {
   }
 }, true);
 $("hkdefault").onclick = () => ask({ do: "default_key" });
+// ---- Updates (block 27) ----
+// Rust sends {update: {state, ...}}: checking, current, available, downloading, installing,
+// restarting, manual or failed. Release notes are shown as plain text (data-raw: not translated).
+let UPD = null;
+function showUpdate(u) {
+  UPD = u || null;
+  const st = u ? u.state : "";
+  const pct = u && u.total ? Math.round((u.done / u.total) * 100) : 0;
+  const busy = ["checking", "downloading", "installing", "restarting"].includes(st);
+  // A check's answer (or a failed check) is one line; a found update gets the card.
+  const card = !!(u && u.version) && st !== "current";
+  $("updcard").hidden = !card;
+  $("updnews").hidden = st !== "available";
+  $("updline").textContent = st === "checking" ? "Checking…"
+    : st === "current" ? "You have the newest version (" + u.version + ")."
+    : st === "failed" && !card ? u.detail : "";
+  $("updcheck").disabled = busy;
+  if (!card) return;
+  $("updtitle").textContent = $("updnewstext").textContent = "Quiet Type " + u.version + " is ready";
+  if (u.notes != null) $("updnotes").textContent = u.notes;
+  $("updnotes").hidden = !$("updnotes").textContent;
+  $("updbar").hidden = st !== "downloading";
+  $("updfill").style.width = pct + "%";
+  $("updmsg").textContent =
+      st === "downloading" ? "Downloading… " + pct + "%"
+    : st === "installing" ? "Checking the download's signature and installing…"
+    : st === "restarting" ? "Quiet Type will close and open again in a moment."
+    : st === "manual" && u.how === "mac" ? "Downloaded and checked. Quiet Type couldn't replace itself from where it runs: open the disk image shown in Finder and drag Quiet Type onto Applications."
+    : st === "manual" ? "Downloaded and checked. Double-click the file shown to install it."
+    : st === "failed" ? u.detail
+    : !u.install ? "This update can't be installed from here. Download it from GitHub."
+    : OS === "mac" ? "After updating, macOS may ask you to tick Quiet Type under Accessibility again."
+    : OS === "linux" ? "Your computer will ask for your password to install it."
+    : "";
+  $("updgo").hidden = !u.install || !["available", "failed"].includes(st);
+  $("updgo").disabled = busy;
+}
+$("updcheck").onclick = () => ask({ do: "check_updates" });
+$("updgo").onclick = () => { $("updgo").disabled = true; ask({ do: "install_update" }); };
+$("updpage").onclick = () => UPD && UPD.page && ask({ do: "open_link", url: UPD.page });
+$("updnewsgo").onclick = () => { go("about"); $("updcard").scrollIntoView({ block: "center" }); };
+$("updauto").addEventListener("change", (e) => ask({ do: "auto_updates", on: e.target.checked }));
 // About → Copy details for a bug report: facts about the setup only, never your dictations.
 const REPORT = {};
 $("bugcopy").onclick = () => {
@@ -2213,6 +2274,8 @@ window.app = {
     if (msg.text_size) { textSizeNow = msg.text_size; refit(); }
     if (msg.start_with_windows != null) $("autostart").checked = msg.start_with_windows;
     if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
+    if (msg.update_auto != null) $("updauto").checked = msg.update_auto;
+    if ("update" in msg) showUpdate(msg.update);
     if (msg.mics) showMics(msg.mics);
     if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;
     if (msg.mic_blocked != null) { $("micblocked").hidden = !msg.mic_blocked; $("wmicblocked").hidden = !msg.mic_blocked; }

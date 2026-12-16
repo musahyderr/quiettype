@@ -1819,10 +1819,11 @@ dependencies = [
 
 [[package]]
 name = "mello"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "aws-lc-rs",
  "cpal",
  "embed-resource",
  "flate2",

@@ -101,6 +101,12 @@ pub enum Request {
     WindowMinimize,
     WindowMaximize,
     WindowClose,
+    /// About's "Check for updates" button.
+    CheckUpdates,
+    /// The Update button: download the checked update and install it.
+    InstallUpdate,
+    /// Settings' "Check for updates automatically" switch.
+    AutoUpdates { on: bool },
 }
 
 impl Request {

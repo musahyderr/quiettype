@@ -1,0 +1,23 @@
+# The update-key tool (block 27): makes Quiet Type's update key and signs release files with it.
+# A separate small program, so signing a release (in CI) doesn't need the whole app built.
+# It compiles the app's own signing code (src/update/sign.rs and manifest.rs), so what signs
+# and what checks are always the same code.
+[package]
+name = "update-key"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Its own project, not part of the app's.
+[workspace]
+
+[dependencies]
+anyhow = "=1.0.105"
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+
+[dev-dependencies]
+tempfile = "=3.27.0"

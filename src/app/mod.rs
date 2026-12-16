@@ -64,6 +64,8 @@ pub enum AppEvent {
     Voice { stage: &'static str, done: u64, total: u64, detail: String },
     /// The chosen voice is loaded and in use.
     VoiceReady { language: String, model: &'static str, device: &'static str },
+    /// How an update check or install is going (block 27), for the About page.
+    Update(serde_json::Value),
 }
 
 /// The tray menu's items.
