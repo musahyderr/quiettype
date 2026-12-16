@@ -1,8 +1,8 @@
-# Builds Quiet Type's Windows installer from this repository, so every release can be traced to
+# Builds Quiet Type for Windows (installer), macOS (zipped app) and Linux (.tar.gz) from this repository, so every release can be traced to
 # its source. Runs on every pull request, by hand (Actions > Build installer > Run workflow), and
 # for every tag like v1.0.1.
 # Every tool it downloads is pinned to a version and checked against its SHA-256 before use.
-# For a tag, it also prepares a draft release with the installer; a person publishes it by hand.
+# For a tag, it also prepares a draft release with all three; a person publishes it by hand.
 name: Build installer
 
 on:
@@ -76,11 +76,79 @@ jobs:
             target/installer/THIRD-PARTY-NOTICES.txt
           if-no-files-found: error
 
-  # A tag like v1.0.1 gets a draft release with the installer and its fingerprint. Nothing goes public
+  # macOS (Apple silicon) and Linux (x64): the same tests, then a package to try by hand.
+  build-unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            artifact: quiet-type-mac
+            sherpa: sherpa-onnx-v2.0.4-osx-arm64-shared-lib.tar.bz2
+            sherpa_sha256: "9a4eed2cc5315d1de1edd5bba8c826605f1c2e319410c50c900f1b5df172751c"
+          - os: ubuntu-24.04
+            artifact: quiet-type-linux
+            sherpa: sherpa-onnx-v2.0.4-linux-x64-shared-lib.tar.bz2
+            sherpa_sha256: "aa6c181dc00285bb56ad0c9d7dcce77e536d44e265f96cb87da29cc8761ab242"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      RUST_VERSION: "1.100.1"
+      # .cargo/config.toml holds MSVC compiler flags for Windows. These take their place here
+      # (a variable set by the system wins over that file).
+      CMAKE_C_FLAGS_RELEASE: "-O3 -DNDEBUG"
+      CMAKE_CXX_FLAGS_RELEASE: "-O3 -DNDEBUG"
+      CMAKE_C_FLAGS_RELWITHDEBINFO: "-O2 -g -DNDEBUG"
+      CMAKE_CXX_FLAGS_RELWITHDEBINFO: "-O2 -g -DNDEBUG"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          rustc --version
+
+      - name: Linux libraries (window, web view, tray, sound, X11)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev libxdo-dev libasound2-dev libx11-dev libxi-dev libxtst-dev
+
+      - name: Download and check sherpa-onnx
+        env:
+          SHERPA: ${{ matrix.sherpa }}
+          SHERPA_SHA256: ${{ matrix.sherpa_sha256 }}
+        run: |
+          dir="$RUNNER_TEMP/sherpa"
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/$SHERPA" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/$SHERPA"
+          echo "$SHERPA_SHA256  $dir/$SHERPA" | shasum -a 256 -c -
+          echo "SHERPA_ONNX_ARCHIVE_DIR=$dir" >> "$GITHUB_ENV"
+
+      - name: Fetch libraries (pinned by Cargo.lock)
+        run: cargo fetch --locked
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Pack
+        run: bash scripts/package-unix.sh
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/package/
+          if-no-files-found: error
+
+  # A tag like v1.0.1 gets a draft release with every package and its fingerprint. Nothing goes public
   # until someone opens the draft on GitHub and clicks Publish.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, build-unix]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -89,6 +157,14 @@ jobs:
         with:
           name: quiet-type-installer
           path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: quiet-type-mac
+          path: dist/mac
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: quiet-type-linux
+          path: dist/linux
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -96,6 +172,11 @@ jobs:
         run: |
           cd dist
           sha256sum -c SHA256SUMS.txt
-          gh release create "$TAG" QuietType-*-x64-setup.exe SHA256SUMS.txt THIRD-PARTY-NOTICES.txt \
+          (cd mac && sha256sum -c SHA256SUMS.txt)
+          (cd linux && sha256sum -c SHA256SUMS.txt)
+          mv mac/QuietType-* linux/QuietType-* .
+          cat mac/SHA256SUMS.txt linux/SHA256SUMS.txt >> SHA256SUMS.txt
+          gh release create "$TAG" QuietType-*-x64-setup.exe QuietType-*-mac-arm64.zip QuietType-*-linux-x64.tar.gz \
+            SHA256SUMS.txt THIRD-PARTY-NOTICES.txt \
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Quiet Type ${TAG#v}" --generate-notes

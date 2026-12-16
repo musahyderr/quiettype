@@ -8,8 +8,10 @@ import json, subprocess, sys
 from pathlib import Path
 
 out = Path(sys.argv[1])
+# The libraries that go into the program built on this computer (Windows, macOS or Linux).
+host = next(l.split()[1] for l in subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout.splitlines() if l.startswith("host:"))
 meta = json.loads(subprocess.run(
-    ["cargo", "metadata", "--format-version", "1", "--offline", "--filter-platform", "x86_64-pc-windows-msvc"],
+    ["cargo", "metadata", "--format-version", "1", "--offline", "--filter-platform", host],
     capture_output=True, text=True, encoding="utf-8", check=True).stdout)
 pkgs = {p["id"]: p for p in meta["packages"]}
 nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
