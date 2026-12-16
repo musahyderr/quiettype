@@ -44,18 +44,53 @@ fn known(code: &str) -> Option<&'static str> {
     LANGS.iter().copied().find(|l| *l == code)
 }
 
-/// The language to start in: the saved choice, else Windows' own language, else English.
+/// The language to start in: the saved choice, else the system's own language, else English.
 pub fn pick(saved: Option<&str>) -> &'static str {
-    saved.and_then(known).unwrap_or_else(|| from_windows_id(windows_ui_language()))
+    saved.and_then(known).unwrap_or_else(system_language)
+}
+
+/// The system's display language, when it is one of mello's.
+#[cfg(windows)]
+fn system_language() -> &'static str {
+    from_windows_id(windows_ui_language())
+}
+
+/// A Mac's first preferred language that mello speaks.
+#[cfg(target_os = "macos")]
+fn system_language() -> &'static str {
+    first_known(crate::mac::preferred_languages().iter().map(String::as_str))
+}
+
+/// Linux: `LANGUAGE` (a list, most wanted first), else `LC_ALL`, `LC_MESSAGES`, `LANG`.
+#[cfg(target_os = "linux")]
+fn system_language() -> &'static str {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let list = var("LANGUAGE").or_else(|| var("LC_ALL")).or_else(|| var("LC_MESSAGES")).or_else(|| var("LANG")).unwrap_or_default();
+    first_known(list.split(':'))
+}
+
+/// The first of these locale names ("de_DE.UTF-8", "pt-BR", "zh-Hans-CN") that is one of
+/// mello's languages, else English.
+#[cfg_attr(windows, allow(dead_code))]
+fn first_known<'a>(names: impl Iterator<Item = &'a str>) -> &'static str {
+    names
+        .filter_map(|name| {
+            let code = name.split(['_', '-', '.', '@']).next()?.to_ascii_lowercase();
+            known(&code)
+        })
+        .next()
+        .unwrap_or("en")
 }
 
 /// Windows' display language, as a language id (e.g. 0x0420 for Urdu, Pakistan).
+#[cfg(windows)]
 fn windows_ui_language() -> u16 {
     // SAFETY: a plain Win32 call with no arguments.
     unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() }
 }
 
 /// Which of mello's languages a Windows language id is (its low 10 bits name the language).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn from_windows_id(id: u16) -> &'static str {
     match id & 0x3ff {
         0x01 => "ar",
@@ -101,6 +136,16 @@ mod tests {
         assert_eq!(from_windows_id(0x0416), "pt"); // Portuguese, Brazil
         assert_eq!(from_windows_id(0x0809), "en"); // English, UK
         assert_eq!(from_windows_id(0x0411), "en"); // Japanese: not offered, so English
+    }
+
+    #[test]
+    fn mac_and_linux_locale_names_map_to_ours() {
+        assert_eq!(first_known(["de_DE.UTF-8"].into_iter()), "de");
+        assert_eq!(first_known(["pt-BR"].into_iter()), "pt");
+        assert_eq!(first_known(["zh-Hans-CN"].into_iter()), "zh");
+        assert_eq!(first_known(["ja-JP", "ur-PK"].into_iter()), "ur", "the first one mello speaks");
+        assert_eq!(first_known(["C", "POSIX"].into_iter()), "en");
+        assert_eq!(first_known([].into_iter()), "en");
     }
 
     #[test]

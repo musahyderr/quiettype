@@ -51,6 +51,18 @@ pub fn show_problem(text: &str) {
         // SAFETY: both strings end in a zero and live until the box is closed.
         unsafe { MessageBoxW(None, PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
     }
-    #[cfg(not(windows))]
-    let _ = text;
+    // A Mac: the system's own alert, through AppleScript. The text is passed as an argument,
+    // never written into the script, so nothing in it can be run.
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("/usr/bin/osascript")
+            .args(["-e", "on run argv", "-e", "display alert \"Quiet Type\" message (item 1 of argv) as critical", "-e", "end run", text])
+            .status();
+    }
+    // Linux: zenity's box when it is installed (most GNOME desktops); else the message only
+    // reaches a terminal.
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("zenity").args(["--error", "--title=Quiet Type", "--no-markup", "--text", text]).status();
+    }
 }

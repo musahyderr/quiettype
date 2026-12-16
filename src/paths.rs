@@ -1,7 +1,8 @@
 //! Where mello keeps its data on this computer.
 //!
 //! Everything the app saves (database, models, debug recordings) lives in
-//! `%LOCALAPPDATA%\mello`, outside the code folder, so it can never be pushed to GitHub.
+//! `%LOCALAPPDATA%\mello` on Windows, `~/Library/Application Support/mello` on a Mac and
+//! `~/.local/share/mello` on Linux: outside the code folder, so it can never be pushed to GitHub.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -11,10 +12,7 @@ use std::path::{Path, PathBuf};
 /// Tests (and you, when experimenting) can point it somewhere else by setting the
 /// `MELLO_DATA_DIR` environment variable.
 pub fn data_dir() -> PathBuf {
-    let dir = resolve_data_dir(
-        std::env::var_os("MELLO_DATA_DIR"),
-        std::env::var_os("LOCALAPPDATA"),
-    );
+    let dir = resolve_data_dir(std::env::var_os("MELLO_DATA_DIR"), system_data_dir());
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -29,7 +27,19 @@ pub fn db_path() -> PathBuf {
     db_path_in(&data_dir())
 }
 
-/// Picks the data folder: the override if given, else `%LOCALAPPDATA%\mello`.
+/// The system's folder for apps' own data, which mello makes its folder in.
+fn system_data_dir() -> Option<OsString> {
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    if cfg!(windows) {
+        var("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|home| Path::new(&home).join("Library/Application Support").into_os_string())
+    } else {
+        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|home| Path::new(&home).join(".local/share").into_os_string()))
+    }
+}
+
+/// Picks the data folder: the override if given, else `<system data folder>/mello`.
 /// Kept separate from `data_dir()` so it can be tested without touching real settings.
 fn resolve_data_dir(override_dir: Option<OsString>, local_app_data: Option<OsString>) -> PathBuf {
     match override_dir {

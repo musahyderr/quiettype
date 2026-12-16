@@ -10,15 +10,21 @@
 //! - `WS_EX_TOOLWINDOW`: no taskbar button and no Alt+Tab entry;
 //! - shown once with `SW_SHOWNOACTIVATE`, then always left "visible". The page itself fades
 //!   in and out, so mello never calls "show window" again (which could activate it).
+//!
+//! On a Mac and on Linux the same is asked of tao: a window that can't be focused, shown on
+//! every desktop, ignoring the mouse except over the card.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
-use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Window, WindowBuilder};
+#[cfg(windows)]
+use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GA_ROOT, SPI_GETWORKAREA,
     SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
@@ -41,12 +47,14 @@ type CardRect = [f64; 4];
 pub struct Pill {
     window: Window,
     view: WebView,
+    #[cfg(windows)]
     hwnd: HWND,
     /// Where the card is while it shows, as the page last reported (None while hidden).
     card: Rc<Cell<Option<CardRect>>>,
     /// Whether the pill currently takes mouse clicks (the pointer is over the card).
     clickable: Cell<bool>,
     /// The window that had the focus before the pointer came over the card.
+    #[cfg(windows)]
     focus_before: Cell<isize>,
 }
 
@@ -59,25 +67,39 @@ impl Pill {
         theme: &str,
         on_cancel: impl Fn() + 'static,
     ) -> anyhow::Result<Self> {
-        let window = WindowBuilder::new()
+        let builder = WindowBuilder::new()
             .with_title("Quiet Type pill")
             .with_decorations(false)
             .with_transparent(true)
             .with_resizable(false)
             .with_always_on_top(true)
             .with_focused(false)
-            .with_visible(false)
-            .with_skip_taskbar(true)
-            .with_undecorated_shadow(false)
-            .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
-            .build(target)?;
+            .with_inner_size(LogicalSize::new(WIDTH, HEIGHT));
+        #[cfg(windows)]
+        let window = builder.with_visible(false).with_skip_taskbar(true).with_undecorated_shadow(false).build(target)?;
+        #[cfg(not(windows))]
+        let window = {
+            // Visible from the start (the page is see-through until it has something to say):
+            // showing it later could bring it to the front with the focus.
+            let builder = builder.with_visible(true).with_focusable(false).with_visible_on_all_workspaces(true);
+            #[cfg(target_os = "linux")]
+            let builder = {
+                use tao::platform::unix::WindowBuilderExtUnix;
+                builder.with_skip_taskbar(true)
+            };
+            let window = builder.build(target)?;
+            let _ = window.set_ignore_cursor_events(true);
+            window
+        };
+        #[cfg(windows)]
         let hwnd = HWND(window.hwnd() as *mut _);
+        #[cfg(windows)]
         never_take_focus(hwnd);
         place_at_bottom_centre(&window);
 
         let card = Rc::new(Cell::new(None));
         let page_card = card.clone();
-        let view = WebViewBuilder::new_with_web_context(context)
+        let builder = WebViewBuilder::new_with_web_context(context)
             .with_html(PAGE.replace("PILL_THEME", theme).replace("I18N_JS", &crate::i18n::script()).replace("PILL_LANG", crate::i18n::current()))
             .with_transparent(true)
             .with_focused(false)
@@ -92,13 +114,18 @@ impl Pill {
                         println!("pill: {text}");
                     }
                 }
-            })
-            .build(&window)?;
-        // SAFETY: a valid window handle we own.
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            });
+        let view = super::window::build_view(builder, &window)?;
+        #[cfg(windows)]
+        {
+            // SAFETY: a valid window handle we own.
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            Ok(Self { window, view, hwnd, card, clickable: Cell::new(false), focus_before: Cell::new(0) })
         }
-        Ok(Self { window, view, hwnd, card, clickable: Cell::new(false), focus_before: Cell::new(0) })
+        #[cfg(not(windows))]
+        Ok(Self { window, view, card, clickable: Cell::new(false) })
     }
 
     /// True while the card shows: the main loop should then call `check_mouse` often.
@@ -109,6 +136,7 @@ impl Pill {
     /// Lets clicks in only while the pointer is over the card, so the rest of the window
     /// never blocks the app behind it. If a click ever took the keyboard focus, it is handed
     /// straight back to the window that had it, so mello's next paste lands there.
+    #[cfg(windows)]
     pub fn check_mouse(&self) {
         let over = self.card.get().is_some_and(|rect| self.pointer_over(rect));
         if over != self.clickable.get() {
@@ -129,6 +157,17 @@ impl Pill {
         }
     }
 
+    /// The pill can't take the focus here (it was made unfocusable), so only the clicks change.
+    #[cfg(not(windows))]
+    pub fn check_mouse(&self) {
+        let over = self.card.get().is_some_and(|rect| self.pointer_over(rect));
+        if over != self.clickable.get() {
+            let _ = self.window.set_ignore_cursor_events(!over);
+            self.clickable.set(over);
+        }
+    }
+
+    #[cfg(windows)]
     fn pointer_over(&self, rect: CardRect) -> bool {
         let mut p = POINT::default();
         // SAFETY: GetCursorPos writes one POINT.
@@ -138,6 +177,13 @@ impl Pill {
         let Ok(origin) = self.window.inner_position() else { return false };
         let scale = self.window.scale_factor();
         inside(rect, ((p.x - origin.x) as f64 / scale, (p.y - origin.y) as f64 / scale))
+    }
+
+    #[cfg(not(windows))]
+    fn pointer_over(&self, rect: CardRect) -> bool {
+        let (Ok(p), Ok(origin)) = (self.window.cursor_position(), self.window.inner_position()) else { return false };
+        let scale = self.window.scale_factor();
+        inside(rect, ((p.x - origin.x as f64) / scale, (p.y - origin.y as f64) / scale))
     }
 
     pub fn show_status(&self, status: Status) {
@@ -224,6 +270,7 @@ fn inside([x, y, w, h]: CardRect, (px, py): (f64, f64)) -> bool {
 }
 
 /// Turns "clicks pass through" on or off.
+#[cfg(windows)]
 fn set_click_through(hwnd: HWND, through: bool) {
     // SAFETY: reading and writing the style bits of our own window.
     unsafe {
@@ -234,6 +281,7 @@ fn set_click_through(hwnd: HWND, through: bool) {
 }
 
 /// Adds the "never active, clicks pass through, no taskbar button" styles.
+#[cfg(windows)]
 fn never_take_focus(hwnd: HWND) {
     // SAFETY: reading and writing the style bits of a window we just created.
     unsafe {
@@ -243,7 +291,17 @@ fn never_take_focus(hwnd: HWND) {
     }
 }
 
+/// A screen area in physical pixels: left, top, right, bottom.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Area {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
 /// Bottom centre of the main screen's work area (the part not covered by the taskbar).
+#[cfg(windows)]
 fn place_at_bottom_centre(window: &Window) {
     let mut area = RECT::default();
     // SAFETY: SPI_GETWORKAREA writes one RECT into the pointer we pass.
@@ -253,13 +311,31 @@ fn place_at_bottom_centre(window: &Window) {
     if ok.is_err() {
         return;
     }
+    let area = Area { left: area.left, top: area.top, right: area.right, bottom: area.bottom };
     let size = window.outer_size();
     let (x, y) = bottom_centre(&area, size.width as i32, size.height as i32);
     window.set_outer_position(PhysicalPosition::new(x, y));
 }
 
+/// Room left at the bottom of the screen for the Dock (Mac) or a panel (Linux), in points:
+/// tao can't ask for the "work area", so the pill keeps clear of the usual size.
+#[cfg(not(windows))]
+const BOTTOM_GAP: f64 = if cfg!(target_os = "macos") { 72.0 } else { 48.0 };
+
+/// Bottom centre of the screen the pill is on, above the Dock or panel.
+#[cfg(not(windows))]
+fn place_at_bottom_centre(window: &Window) {
+    let Some(screen) = window.current_monitor().or_else(|| window.primary_monitor()) else { return };
+    let (pos, size) = (screen.position(), screen.size());
+    let gap = (BOTTOM_GAP * screen.scale_factor()) as i32;
+    let area = Area { left: pos.x, top: pos.y, right: pos.x + size.width as i32, bottom: pos.y + size.height as i32 - gap };
+    let outer = window.outer_size();
+    let (x, y) = bottom_centre(&area, outer.width as i32, outer.height as i32);
+    window.set_outer_position(PhysicalPosition::new(x, y));
+}
+
 /// Where a `w`×`h` window goes: centred, resting on the bottom of `area`.
-fn bottom_centre(area: &RECT, w: i32, h: i32) -> (i32, i32) {
+fn bottom_centre(area: &Area, w: i32, h: i32) -> (i32, i32) {
     (area.left + (area.right - area.left - w) / 2, area.bottom - h)
 }
 
@@ -276,9 +352,9 @@ mod tests {
 
     #[test]
     fn pill_sits_centred_on_the_taskbar_edge() {
-        let area = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+        let area = Area { left: 0, top: 0, right: 1920, bottom: 1040 };
         assert_eq!(bottom_centre(&area, 380, 170), (770, 870));
-        let second = RECT { left: 1920, top: 0, right: 3840, bottom: 1080 };
+        let second = Area { left: 1920, top: 0, right: 3840, bottom: 1080 };
         assert_eq!(bottom_centre(&second, 380, 170), (2690, 910));
     }
 

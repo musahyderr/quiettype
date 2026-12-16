@@ -45,11 +45,13 @@ fn vocab_from_tokens(tokens: &str) -> String {
 }
 
 /// The sherpa-onnx DLL every Parakeet call goes through.
+#[cfg(windows)]
 const RUNTIME_DLL: &str = "sherpa-onnx-c-api.dll";
 
 /// Tells Windows where to load the sherpa-onnx DLLs from: next to mello.exe when they're
 /// there (an installed mello), otherwise the build folder (tests while developing).
 /// Must run before the first sherpa-onnx call (see build.rs).
+#[cfg(windows)]
 pub(super) fn point_windows_at_runtime() -> anyhow::Result<()> {
     use windows::Win32::System::LibraryLoader::SetDllDirectoryW;
     use windows::core::HSTRING;
@@ -63,6 +65,13 @@ pub(super) fn point_windows_at_runtime() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("{RUNTIME_DLL} not found next to mello.exe; Parakeet can't start"))?;
     // SAFETY: plain Win32 call with a valid, owned string.
     unsafe { SetDllDirectoryW(&HSTRING::from(dir.as_os_str()))? };
+    Ok(())
+}
+
+/// On a Mac and Linux the program itself says where its sherpa-onnx libraries are (beside it,
+/// or the build folder while developing), so there is nothing to do.
+#[cfg(not(windows))]
+pub(super) fn point_windows_at_runtime() -> anyhow::Result<()> {
     Ok(())
 }
 

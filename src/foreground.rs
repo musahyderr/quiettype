@@ -1,14 +1,49 @@
-//! Which app is in front (the one your words get typed into), e.g. "notepad.exe".
-//! Saved with each dictation so history can say where you said it.
+//! Which app is in front (the one your words get typed into), e.g. "notepad.exe" (on a Mac
+//! "safari", on Linux "firefox"). Saved with each dictation so history can say where you said it.
 
+#[cfg(windows)]
 use windows::Win32::Foundation::CloseHandle;
+#[cfg(windows)]
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+#[cfg(windows)]
 use windows::core::PWSTR;
 
+/// The name of the app in front, or `None` if the system won't say.
+#[cfg(target_os = "macos")]
+pub fn foreground_app() -> Option<String> {
+    crate::mac::front_app()
+}
+
+/// The name of the app in front, or `None` if the system won't say (or it is a Wayland app).
+#[cfg(target_os = "linux")]
+pub fn foreground_app() -> Option<String> {
+    crate::linux::front_app()
+}
+
+/// When Quiet Type can't type into the app in front, why (in English; the caller translates
+/// it). The words are then left on the clipboard for you to paste.
+pub fn why_you_must_paste() -> Option<&'static str> {
+    #[cfg(windows)]
+    if front_app_is_admin() {
+        return Some("That app runs as administrator, so Windows won't let Quiet Type type into it. Your words are copied: press Ctrl+V.");
+    }
+    #[cfg(target_os = "macos")]
+    if !crate::hotkey::allowed() {
+        return Some("Quiet Type isn't allowed to type yet: tick it in System Settings → Privacy & Security → Accessibility. Your words are copied: press Cmd+V.");
+    }
+    #[cfg(target_os = "linux")]
+    if crate::linux::on_wayland() && foreground_app().is_none() {
+        return Some("Wayland doesn't let Quiet Type type into this app. Your words are copied: press Ctrl+V.");
+    }
+    None
+}
+
 /// The file name of the app in front, or `None` if Windows won't say.
+#[cfg(windows)]
 pub fn foreground_app() -> Option<String> {
     // SAFETY: plain Win32 calls; the process handle is closed before returning.
     unsafe {
@@ -30,6 +65,7 @@ pub fn foreground_app() -> Option<String> {
 }
 
 /// "C:\Windows\notepad.exe" → "notepad.exe" (lowercase, so names compare cleanly).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn file_name(path: &str) -> Option<String> {
     let name = path.rsplit(['\\', '/']).next()?.trim();
     (!name.is_empty()).then(|| name.to_lowercase())
@@ -56,6 +92,7 @@ mod tests {
 /// silently drops the keys Quiet Type sends it (a protection called UIPI), so the words must
 /// be pasted by you instead. Windows also refuses to show us such an app's details: that
 /// refusal is the sign.
+#[cfg(windows)]
 pub fn front_app_is_admin() -> bool {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};

@@ -20,7 +20,12 @@ pub fn blocked() -> bool {
         let nonpackaged = format!(r"{STORE}\NonPackaged");
         blocked_by(&[read(HKEY_LOCAL_MACHINE, STORE), read(HKEY_CURRENT_USER, STORE), read(HKEY_CURRENT_USER, &nonpackaged)])
     }
-    #[cfg(not(windows))]
+    // A Mac asks you once, the first time Quiet Type listens; a "no" is kept in System Settings.
+    #[cfg(target_os = "macos")]
+    {
+        crate::mac::mic_blocked()
+    }
+    #[cfg(target_os = "linux")]
     {
         false
     }

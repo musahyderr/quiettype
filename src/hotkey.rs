@@ -2,21 +2,37 @@
 //! Settings) goes down and up, in any app, and tells the rest of mello through a channel.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::Instant;
 
-/// Right Ctrl's Windows "virtual key" number: the talk key unless you pick another.
+use crate::keymap::{self, Os};
+
+/// Right Ctrl's Windows "virtual key" number: the talk key on Windows and Linux unless you
+/// pick another.
 pub const VK_RCONTROL: u32 = 0xA3;
+/// Right Option on a Mac (Windows' number for Right Alt, the key in the same place).
+pub const VK_ROPTION: u32 = 0xA5;
+/// The talk key until you pick another: Right Option on a Mac (many Macs have no Right
+/// Control), Right Ctrl elsewhere.
+pub const DEFAULT_KEY: u32 = if matches!(keymap::CURRENT, Os::Mac) { VK_ROPTION } else { VK_RCONTROL };
 /// The saved setting for the talk key (its virtual key number).
 pub const TALK_KEY_SETTING: &str = "talk_key";
 
 /// The talk key now. The hook reads it on every key, so a change works at once.
-static TALK_KEY: AtomicU32 = AtomicU32::new(VK_RCONTROL);
+static TALK_KEY: AtomicU32 = AtomicU32::new(DEFAULT_KEY);
 /// Set while Settings waits for you to press the new talk key. The window catches that key
 /// itself (as Handy-style apps do), so meanwhile the hook stands aside: no dictation starts
 /// and no key is kept from the window.
 static PICKING: AtomicBool = AtomicBool::new(false);
-/// When standing aside ends by itself (Windows' tick count, in ms), so a forgotten "Change"
-/// can never leave the talk key off.
+/// When standing aside ends by itself (ms on `now_ms`'s clock), so a forgotten "Change" can
+/// never leave the talk key off.
 static PICK_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+/// Milliseconds since the hotkey first asked: a clock that only goes forward.
+fn now_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
 
 pub fn talk_key() -> u32 {
     TALK_KEY.load(Ordering::Relaxed)
@@ -28,9 +44,7 @@ pub fn set_talk_key(vk: u32) {
 
 /// The window is waiting for the new talk key: for up to 10 s the hook lets every key through.
 pub fn pick_next_key() {
-    // SAFETY: a plain Win32 call with no arguments.
-    let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
-    PICK_UNTIL.store(now + 10_000, Ordering::Relaxed);
+    PICK_UNTIL.store(now_ms() + 10_000, Ordering::Relaxed);
     PICKING.store(true, Ordering::Relaxed);
 }
 
@@ -54,35 +68,83 @@ fn standing_aside(now: u64) -> bool {
 /// Every key mello can name, with its name and what to say if it is picked: the window uses
 /// this to show a key the moment you press it, with the same words Rust uses.
 pub fn key_table() -> Vec<(u32, String, Option<String>, Option<&'static str>)> {
+    key_table_on(keymap::CURRENT)
+}
+
+fn key_table_on(os: Os) -> Vec<(u32, String, Option<String>, Option<&'static str>)> {
     (0x01..=0xFE)
-        .filter(|&vk| !key_name(vk).starts_with("Key "))
-        .map(|vk| (vk, key_name(vk), talk_key_note(vk), cannot_be_talk_key(vk)))
+        .filter(|&vk| !key_name_on(vk, os).starts_with("Key ") && keymap::can_report(vk, os))
+        .map(|vk| (vk, key_name_on(vk, os), talk_key_note_on(vk, os), cannot_be_talk_key_on(vk, os)))
         .collect()
 }
 
-/// Ctrl, Alt and Shift keep working while they are the talk key (Right Ctrl+C still copies).
-/// Every other talk key is kept from your apps, so holding P doesn't type ppppp.
+/// Ctrl, Alt and Shift keep working while they are the talk key (Right Ctrl+C still copies),
+/// and so does Command on a Mac. Every other talk key is kept from your apps, so holding P
+/// doesn't type ppppp.
 pub fn passes_through(vk: u32) -> bool {
-    matches!(vk, 0xA0..=0xA5)
+    passes_through_on(vk, keymap::CURRENT)
+}
+
+fn passes_through_on(vk: u32, os: Os) -> bool {
+    matches!(vk, 0xA0..=0xA5) || (os == Os::Mac && matches!(vk, 0x5B | 0x5C))
 }
 
 /// Why this key can't be the talk key, if it can't.
 pub fn cannot_be_talk_key(vk: u32) -> Option<&'static str> {
+    cannot_be_talk_key_on(vk, keymap::CURRENT)
+}
+
+fn cannot_be_talk_key_on(vk: u32, os: Os) -> Option<&'static str> {
     match vk {
         VK_ESCAPE => Some("Esc cancels a dictation, so it can't also start one."),
         0x01..=0x06 => Some("That's a mouse button. Pick a key on the keyboard."),
+        // Linux lets an app listen to keys but not keep them from other apps.
+        _ if os == Os::Linux && types_text(vk) => {
+            Some("On Linux the talk key still reaches your apps, so pick one that doesn't type, such as Right Ctrl or F8.")
+        }
         _ => None,
     }
 }
 
-/// A note for a talk key that normally types something: it won't while it's the talk key.
-pub fn talk_key_note(vk: u32) -> Option<String> {
-    let types = matches!(vk, 0x08 | 0x09 | 0x0D | 0x20 | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2);
-    types.then(|| format!("While it's your talk key, {} won't type in your apps.", key_name(vk)))
+/// Keys that type something in an app (letters, digits, Space, Enter…).
+fn types_text(vk: u32) -> bool {
+    matches!(vk, 0x08 | 0x09 | 0x0D | 0x20 | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
 }
 
-/// The key's name as people know it, e.g. "Right Ctrl", "F8", "P".
+/// A note for a talk key that normally types something: it won't while it's the talk key.
+pub fn talk_key_note(vk: u32) -> Option<String> {
+    talk_key_note_on(vk, keymap::CURRENT)
+}
+
+fn talk_key_note_on(vk: u32, os: Os) -> Option<String> {
+    (types_text(vk) && os != Os::Linux)
+        .then(|| format!("While it's your talk key, {} won't type in your apps.", key_name_on(vk, os)))
+}
+
+/// The key's name as people know it, e.g. "Right Ctrl", "F8", "P" (on a Mac, "Right Option").
 pub fn key_name(vk: u32) -> String {
+    key_name_on(vk, keymap::CURRENT)
+}
+
+fn key_name_on(vk: u32, os: Os) -> String {
+    let on_this_system = match (os, vk) {
+        (Os::Mac, 0x08) => "Delete",
+        (Os::Mac, 0x0D) => "Return",
+        (Os::Mac, 0x2D) => "Help",
+        (Os::Mac, 0x2E) => "Forward Delete",
+        (Os::Mac, 0x5B) => "Left Command",
+        (Os::Mac, 0x5C) => "Right Command",
+        (Os::Mac, 0xA2) => "Left Control",
+        (Os::Mac, 0xA3) => "Right Control",
+        (Os::Mac, 0xA4) => "Left Option",
+        (Os::Mac, 0xA5) => "Right Option",
+        (Os::Linux, 0x5B) => "Left Super",
+        (Os::Linux, 0x5C) => "Right Super",
+        _ => "",
+    };
+    if !on_this_system.is_empty() {
+        return on_this_system.to_string();
+    }
     let named = match vk {
         0x08 => "Backspace", 0x09 => "Tab", 0x0D => "Enter", 0x13 => "Pause", 0x14 => "Caps Lock", 0x1B => "Esc",
         0x20 => "Space", 0x21 => "Page Up", 0x22 => "Page Down", 0x23 => "End", 0x24 => "Home",
@@ -183,12 +245,49 @@ impl KeyState {
     }
 }
 
-// ---- The Windows part: a low-level keyboard hook on its own thread ----
+/// What a Mac or Linux listener does with one key press or release: stands aside while the
+/// window picks a new key, sends the talk key's events into `tx`, and answers whether the key
+/// should be kept from your apps (a talk key that would otherwise type).
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn feed(state: &mut KeyState, tx: &std::sync::mpsc::Sender<KeyEvent>, vk: u32, down: bool, injected: bool) -> bool {
+    let aside = PICKING.load(Ordering::Relaxed) && standing_aside(now_ms());
+    feed_key(state, tx, (vk, down, injected), talk_key(), aside)
+}
 
+/// `feed` with the talk key and "the window is picking" given, so it can be tested.
+fn feed_key(state: &mut KeyState, tx: &std::sync::mpsc::Sender<KeyEvent>, (vk, down, injected): (u32, bool, bool), talk: u32, aside: bool) -> bool {
+    if aside {
+        return false;
+    }
+    state.set_key(talk);
+    if let Some(event) = state.on(vk, if down { WM_KEYDOWN } else { WM_KEYUP }, injected) {
+        let _ = tx.send(event);
+    }
+    vk == talk && !injected && !passes_through(talk)
+}
+
+#[cfg(target_os = "macos")]
+pub use crate::mac::keys::{allowed, spawn_listener};
+#[cfg(target_os = "linux")]
+pub use crate::linux::keys::spawn_listener;
+#[cfg(windows)]
+pub use windows_hook::spawn_listener;
+
+/// Whether the system lets Quiet Type hear the talk key and press keys in other apps. Only a
+/// Mac asks (Privacy & Security → Accessibility); elsewhere this is always true.
+#[cfg(not(target_os = "macos"))]
+pub fn allowed() -> bool {
+    true
+}
+
+// ---- The Windows part: a low-level keyboard hook on its own thread ----
+#[cfg(windows)]
+mod windows_hook {
 use std::cell::RefCell;
 use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
 
+use super::*;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -210,8 +309,7 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
         let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let injected = kb.flags.0 & LLKHF_INJECTED.0 != 0;
         // Picking a new talk key in Settings: the window catches it, so stand aside.
-        // SAFETY: a plain Win32 call with no arguments.
-        if PICKING.load(Ordering::Relaxed) && standing_aside(unsafe { windows::Win32::System::SystemInformation::GetTickCount64() }) {
+        if PICKING.load(Ordering::Relaxed) && standing_aside(now_ms()) {
             return unsafe { CallNextHookEx(None, code, wparam, lparam) };
         }
         let talk = TALK_KEY.load(Ordering::Relaxed);
@@ -260,6 +358,7 @@ pub fn spawn_listener(tx: Sender<KeyEvent>) -> anyhow::Result<JoinHandle<()>> {
         Ok(Err(e)) => anyhow::bail!("Windows refused the keyboard hook: {e}"),
         Err(_) => anyhow::bail!("the hotkey thread stopped before it started"),
     }
+}
 }
 
 #[cfg(test)]
@@ -332,28 +431,28 @@ mod tests {
 
     #[test]
     fn keys_have_plain_names() {
-        assert_eq!(key_name(0xA3), "Right Ctrl");
-        assert_eq!(key_name(0x50), "P");
-        assert_eq!(key_name(0x77), "F8");
-        assert_eq!(key_name(0x14), "Caps Lock");
-        assert_eq!(key_name(0x63), "Numpad 3");
+        assert_eq!(key_name_on(0xA3, Os::Windows), "Right Ctrl");
+        assert_eq!(key_name_on(0x50, Os::Windows), "P");
+        assert_eq!(key_name_on(0x77, Os::Windows), "F8");
+        assert_eq!(key_name_on(0x14, Os::Windows), "Caps Lock");
+        assert_eq!(key_name_on(0x63, Os::Windows), "Numpad 3");
     }
 
     #[test]
     fn escape_and_mouse_buttons_cannot_be_the_talk_key() {
-        assert!(cannot_be_talk_key(VK_ESCAPE).is_some());
-        assert!(cannot_be_talk_key(0x01).is_some());
-        assert!(cannot_be_talk_key(0x50).is_none());
-        assert!(cannot_be_talk_key(VK_RCONTROL).is_none());
+        assert!(cannot_be_talk_key_on(VK_ESCAPE, Os::Windows).is_some());
+        assert!(cannot_be_talk_key_on(0x01, Os::Windows).is_some());
+        assert!(cannot_be_talk_key_on(0x50, Os::Windows).is_none());
+        assert!(cannot_be_talk_key_on(VK_RCONTROL, Os::Windows).is_none());
     }
 
     #[test]
     fn typing_keys_get_a_note_and_modifiers_still_work() {
-        assert_eq!(talk_key_note(0x50).unwrap(), "While it's your talk key, P won't type in your apps.");
-        assert!(talk_key_note(0x77).is_none(), "F8 types nothing");
-        assert!(talk_key_note(VK_RCONTROL).is_none());
-        assert!(passes_through(VK_RCONTROL) && passes_through(0xA4));
-        assert!(!passes_through(0x50) && !passes_through(0x14) && !passes_through(0x5C));
+        assert_eq!(talk_key_note_on(0x50, Os::Windows).unwrap(), "While it's your talk key, P won't type in your apps.");
+        assert!(talk_key_note_on(0x77, Os::Windows).is_none(), "F8 types nothing");
+        assert!(talk_key_note_on(VK_RCONTROL, Os::Windows).is_none());
+        assert!(passes_through_on(VK_RCONTROL, Os::Windows) && passes_through_on(0xA4, Os::Windows));
+        assert!(!passes_through_on(0x50, Os::Windows) && !passes_through_on(0x14, Os::Windows) && !passes_through_on(0x5C, Os::Windows));
     }
 
     #[test]
@@ -365,7 +464,7 @@ mod tests {
 
     #[test]
     fn the_window_gets_every_keys_name_and_note() {
-        let table = key_table();
+        let table = key_table_on(Os::Windows);
         let find = |vk| table.iter().find(|k| k.0 == vk).cloned();
         assert_eq!(find(VK_RCONTROL).map(|k| k.1), Some("Right Ctrl".to_string()));
         let p = find(0x50).unwrap();
@@ -386,5 +485,47 @@ mod tests {
         let until = PICK_UNTIL.load(Ordering::Relaxed);
         assert!(!standing_aside(until + 1), "a forgotten Change ends by itself");
         assert!(!PICKING.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_mac_names_its_own_keys_and_starts_on_right_option() {
+        assert_eq!(key_name_on(0xA5, Os::Mac), "Right Option");
+        assert_eq!(key_name_on(0x5C, Os::Mac), "Right Command");
+        assert_eq!(key_name_on(0xA3, Os::Mac), "Right Control");
+        assert_eq!(key_name_on(0x77, Os::Mac), "F8");
+        assert!(passes_through_on(0x5C, Os::Mac), "Command+C still copies");
+        let table = key_table_on(Os::Mac);
+        assert!(table.iter().any(|k| k.0 == VK_ROPTION && k.1 == "Right Option"));
+        assert!(!table.iter().any(|k| k.0 == 0x14), "Caps Lock can't be picked on a Mac");
+        if cfg!(target_os = "macos") {
+            assert_eq!(DEFAULT_KEY, VK_ROPTION);
+        }
+    }
+
+    #[test]
+    fn linux_refuses_keys_that_type_because_it_cant_keep_them() {
+        assert!(cannot_be_talk_key_on(0x50, Os::Linux).is_some(), "P would still type");
+        assert!(cannot_be_talk_key_on(0x20, Os::Linux).is_some(), "Space");
+        assert!(cannot_be_talk_key_on(VK_RCONTROL, Os::Linux).is_none());
+        assert!(cannot_be_talk_key_on(0x77, Os::Linux).is_none(), "F8 types nothing");
+        assert!(talk_key_note_on(0x50, Os::Linux).is_none());
+        assert_eq!(key_name_on(0x5C, Os::Linux), "Right Super");
+    }
+
+    #[test]
+    fn a_listener_sends_the_talk_keys_events_and_keeps_typing_keys() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let f8 = 0x77;
+        let mut state = KeyState::new(f8);
+        assert!(feed_key(&mut state, &tx, (f8, true, false), f8, false), "F8 is kept from your apps");
+        assert!(feed_key(&mut state, &tx, (f8, false, false), f8, false));
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![KeyEvent::Down, KeyEvent::Up]);
+        assert!(!feed_key(&mut state, &tx, (f8, true, true), f8, false), "a program's key is never kept");
+        assert!(rx.try_recv().is_err(), "and never starts a dictation");
+        assert!(!feed_key(&mut state, &tx, (VK_ESCAPE, true, false), f8, false), "Esc reaches your app");
+        assert_eq!(rx.try_recv(), Ok(KeyEvent::Escape));
+        assert!(!feed_key(&mut state, &tx, (VK_RCONTROL, true, false), VK_RCONTROL, false), "Right Ctrl still works as Ctrl");
+        assert!(!feed_key(&mut state, &tx, (f8, true, false), f8, true), "picking a key: stand aside");
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![KeyEvent::Down], "only Right Ctrl's press");
     }
 }

@@ -113,6 +113,7 @@ pub fn data_url(id: i64) -> anyhow::Result<String> {
 
 /// Your Downloads folder, where Windows keeps it: people move it (to OneDrive, another drive),
 /// so it is asked for, not assumed to be in your user folder.
+#[cfg(windows)]
 fn downloads_folder() -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
@@ -124,6 +125,18 @@ fn downloads_folder() -> Option<PathBuf> {
         CoTaskMemFree(Some(path.0 as *const _));
         text.map(PathBuf::from)
     }
+}
+
+/// Your Downloads folder on a Mac (it can't be moved there).
+#[cfg(target_os = "macos")]
+fn downloads_folder() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("HOME")?).join("Downloads"))
+}
+
+/// Your Downloads folder on Linux, as your desktop names it.
+#[cfg(target_os = "linux")]
+fn downloads_folder() -> Option<PathBuf> {
+    crate::linux::downloads_folder()
 }
 
 /// Copies the sound of dictation `id` to your Downloads folder and returns where it went.

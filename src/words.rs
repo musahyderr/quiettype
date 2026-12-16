@@ -115,7 +115,7 @@ pub fn open_in_editor() -> anyhow::Result<PathBuf> {
     if !path.exists() {
         std::fs::write(&path, STARTER)?;
     }
-    std::process::Command::new("notepad.exe").arg(&path).spawn()?;
+    crate::system::open(crate::system::Place::TextFile(&path))?;
     Ok(path)
 }
 
