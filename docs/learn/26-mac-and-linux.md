@@ -1,7 +1,5 @@
 # 26. Quiet Type on a Mac and on Linux
 
-*Draft: the plan. It becomes the lesson once the Mac and Linux builds work.*
-
 Quiet Type was written for Windows. Most of it doesn't care which system it runs on: the
 microphone (cpal), the voices (sherpa-onnx, whisper.cpp), the database, the pages in the
 window. A handful of small parts talk to Windows directly. Each one gets a Mac and a Linux
@@ -56,3 +54,24 @@ functions; the parts that decide things (key codes → key numbers, file content
 rules) are plain functions with unit tests that run on all three systems. What only a person
 can check (a key press in another app, a paste, the menu bar icon) is listed in the pull
 request for a Mac owner to try.
+
+The first CI run passed everywhere: Windows 218 tests, macOS 218, Linux 221 (Linux has a few
+extra tests for reading `/proc/meminfo` and the Downloads folder setting).
+
+## What surprised us
+
+- **`.cargo/config.toml` is shared by every system.** Its compiler flags were written for
+  Microsoft's compiler (`-nologo -MD`) and would break clang and gcc. A setting made by the
+  system itself wins over that file, so the Mac and Linux jobs (and the README) set the normal
+  `-O3` flags first.
+- **A Mac app is a folder.** `Quiet Type.app/Contents/` holds the program, its libraries, an icon
+  and an `Info.plist`. Without `NSMicrophoneUsageDescription` in that file, macOS closes the app
+  the moment it asks for the microphone.
+- **Unsigned means "ask once".** Without an Apple certificate the app gets an ad-hoc signature.
+  macOS blocks the first double-click; right-click → Open lets it in. Accessibility permission
+  is tied to that signature, so after each update it must be ticked again.
+- **Linux clipboards belong to a running program.** On X11 the copied text lives inside the app
+  that copied it. Quiet Type keeps one clipboard handle open for its whole life, or the text it
+  puts back after pasting would vanish.
+- **Wayland keeps apps apart on purpose.** One app can't hear another's keys or type into it, so
+  Quiet Type says so plainly instead of failing silently.

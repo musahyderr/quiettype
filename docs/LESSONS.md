@@ -293,3 +293,13 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
   annotation first. On private repos, batch commits before pushing and cancel runs that a newer
   push makes pointless.
 
+## Windows-only build settings hid in a shared file (2026-12-16)
+
+- **What happened:** planning the Mac and Linux builds, `.cargo/config.toml` turned out to set
+  MSVC-only compiler flags (`-nologo -MD /utf-8`) for every system.
+- **Root cause:** the file was written when Windows was the only target; cargo applies `[env]` on
+  every system.
+- **Fix:** the Mac and Linux CI jobs set the CMake flags as system variables, which win over the
+  file; the README tells local builders to do the same.
+- **Rule:** before adding a new system, read every shared build file for settings that only fit
+  the old one.
