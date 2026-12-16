@@ -376,5 +376,10 @@
   "{0}  ·  offline voice typing for Linux": "{0}  ·  Linux کے لیے آف لائن وائس ٹائپنگ",
   "On Linux the talk key still reaches your apps, so pick one that doesn't type, such as Right Ctrl or F8.": "Linux پر بولنے کی کلید پھر بھی آپ کی ایپس تک پہنچتی ہے، اس لیے ایسی کلید چنیں جو ٹائپ نہ کرے، جیسے Right Ctrl یا F8۔",
   "Quiet Type isn't allowed to type yet: tick it in System Settings → Privacy & Security → Accessibility. Your words are copied: press Cmd+V.": "Quiet Type کو ابھی ٹائپ کرنے کی اجازت نہیں: System Settings → Privacy & Security → Accessibility میں اسے منتخب کریں۔ آپ کے الفاظ کاپی ہو گئے ہیں: Cmd+V دبائیں۔",
-  "Wayland doesn't let Quiet Type type into this app. Your words are copied: press Ctrl+V.": "Wayland، Quiet Type کو اس ایپ میں ٹائپ نہیں کرنے دیتا۔ آپ کے الفاظ کاپی ہو گئے ہیں: Ctrl+V دبائیں۔"
+  "Wayland doesn't let Quiet Type type into this app. Your words are copied: press Ctrl+V.": "Wayland، Quiet Type کو اس ایپ میں ٹائپ نہیں کرنے دیتا۔ آپ کے الفاظ کاپی ہو گئے ہیں: Ctrl+V دبائیں۔",
+  "Stop download": "ڈاؤن لوڈ روکیں",
+  "Delete this voice": "یہ آواز حذف کریں",
+  "Download stopped.": "ڈاؤن لوڈ روک دیا گیا۔",
+  "{0} was deleted.": "{0} حذف کر دی گئی۔",
+  "Couldn't delete that voice.": "وہ آواز حذف نہیں ہو سکی۔"
 }

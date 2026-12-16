@@ -376,5 +376,10 @@
   "{0}  ·  offline voice typing for Linux": "{0}  ·  digitação por voz offline para Linux",
   "On Linux the talk key still reaches your apps, so pick one that doesn't type, such as Right Ctrl or F8.": "No Linux a tecla de fala ainda chega aos seus apps, então escolha uma que não digite, como Right Ctrl ou F8.",
   "Quiet Type isn't allowed to type yet: tick it in System Settings → Privacy & Security → Accessibility. Your words are copied: press Cmd+V.": "O Quiet Type ainda não tem permissão para digitar: marque-o em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade. Suas palavras foram copiadas: pressione Cmd+V.",
-  "Wayland doesn't let Quiet Type type into this app. Your words are copied: press Ctrl+V.": "O Wayland não deixa o Quiet Type digitar neste app. Suas palavras foram copiadas: pressione Ctrl+V."
+  "Wayland doesn't let Quiet Type type into this app. Your words are copied: press Ctrl+V.": "O Wayland não deixa o Quiet Type digitar neste app. Suas palavras foram copiadas: pressione Ctrl+V.",
+  "Stop download": "Parar o download",
+  "Delete this voice": "Excluir esta voz",
+  "Download stopped.": "Download interrompido.",
+  "{0} was deleted.": "{0} foi excluída.",
+  "Couldn't delete that voice.": "Não foi possível excluir essa voz."
 }

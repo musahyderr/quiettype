@@ -376,5 +376,10 @@
   "{0}  ·  offline voice typing for Linux": "{0}  ·  голосовой ввод без интернета для Linux",
   "On Linux the talk key still reaches your apps, so pick one that doesn't type, such as Right Ctrl or F8.": "В Linux клавиша всё равно доходит до приложений, поэтому выберите ту, что ничего не печатает, например Right Ctrl или F8.",
   "Quiet Type isn't allowed to type yet: tick it in System Settings → Privacy & Security → Accessibility. Your words are copied: press Cmd+V.": "Quiet Type пока не может печатать: отметьте его в Системных настройках → Конфиденциальность и безопасность → Универсальный доступ. Ваши слова скопированы: нажмите Cmd+V.",
-  "Wayland doesn't let Quiet Type type into this app. Your words are copied: press Ctrl+V.": "Wayland не даёт Quiet Type печатать в этом приложении. Ваши слова скопированы: нажмите Ctrl+V."
+  "Wayland doesn't let Quiet Type type into this app. Your words are copied: press Ctrl+V.": "Wayland не даёт Quiet Type печатать в этом приложении. Ваши слова скопированы: нажмите Ctrl+V.",
+  "Stop download": "Остановить загрузку",
+  "Delete this voice": "Удалить этот голос",
+  "Download stopped.": "Загрузка остановлена.",
+  "{0} was deleted.": "{0} удалён.",
+  "Couldn't delete that voice.": "Не удалось удалить этот голос."
 }

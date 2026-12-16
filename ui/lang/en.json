@@ -376,5 +376,10 @@
   "{0}  ·  offline voice typing for Linux": "{0} is the version number.",
   "On Linux the talk key still reaches your apps, so pick one that doesn't type, such as Right Ctrl or F8.": "",
   "Quiet Type isn't allowed to type yet: tick it in System Settings → Privacy & Security → Accessibility. Your words are copied: press Cmd+V.": "",
-  "Wayland doesn't let Quiet Type type into this app. Your words are copied: press Ctrl+V.": ""
+  "Wayland doesn't let Quiet Type type into this app. Your words are copied: press Ctrl+V.": "",
+  "Stop download": "Voices page: the × beside a voice that is downloading. Stops it and deletes what was fetched.",
+  "Delete this voice": "Voices page: the × beside a downloaded voice. A second click, on 'Delete', confirms.",
+  "Download stopped.": "Voices page, after the × stopped a download.",
+  "{0} was deleted.": "{0} voice name. Voices page, after deleting a voice.",
+  "Couldn't delete that voice.": "Voices page: deleting a voice failed (e.g. a file in use)."
 }

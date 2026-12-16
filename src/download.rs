@@ -4,12 +4,41 @@
 use std::fs::File;
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
 use sha2::{Digest, Sha256};
 
 use crate::catalog::ModelInfo;
 use crate::db::repo::{self, Connection, ModelFileRow, ModelRow};
+
+/// Set by the × beside a voice that is downloading: its download stops and its files are deleted.
+/// Only voice downloads read it, so an app update downloading at the same time carries on.
+static VOICE_STOP: AtomicBool = AtomicBool::new(false);
+/// Never set: for downloads that can't be stopped from the window.
+static NEVER: AtomicBool = AtomicBool::new(false);
+
+/// Asks the voice download under way to stop.
+pub fn stop_voice() {
+    VOICE_STOP.store(true, Ordering::SeqCst);
+}
+
+/// Clears an old stop, before a new voice download starts.
+pub fn clear_voice_stop() {
+    VOICE_STOP.store(false, Ordering::SeqCst);
+}
+
+/// The error a download ends with when you stopped it (not a fault: nothing to report).
+#[derive(Debug)]
+pub struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The download was stopped.")
+    }
+}
+
+impl std::error::Error for Stopped {}
 
 /// The sha256 fingerprint of some bytes, as 64 lowercase hex characters.
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -67,6 +96,19 @@ pub fn download_file(
     sha256: &str,
     progress: &mut dyn FnMut(u64, u64),
 ) -> anyhow::Result<PathBuf> {
+    download_file_until(url, dir, name, size_bytes, sha256, progress, &NEVER)
+}
+
+/// `download_file`, which also stops, deleting its part, as soon as `stop` is set.
+fn download_file_until(
+    url: &str,
+    dir: &Path,
+    name: &str,
+    size_bytes: u64,
+    sha256: &str,
+    progress: &mut dyn FnMut(u64, u64),
+    stop: &AtomicBool,
+) -> anyhow::Result<PathBuf> {
     let dest = dir.join(name);
     if dest.exists() && verify(&dest, sha256).is_ok() {
         progress(size_bytes, size_bytes);
@@ -76,10 +118,14 @@ pub fn download_file(
     let part = dir.join(format!("{name}.part"));
     let mut tries = 0;
     loop {
-        match fetch_to(url, &part, size_bytes, sha256, progress) {
+        match fetch_to(url, &part, size_bytes, sha256, progress, stop) {
             Ok(()) => {
                 std::fs::rename(&part, &dest).with_context(|| format!("saving {}", dest.display()))?;
                 return Ok(dest);
+            }
+            Err(Fetch::Stopped) => {
+                let _ = std::fs::remove_file(&part); // you asked for it gone, not kept for later
+                return Err(Stopped.into());
             }
             Err(Fetch::Bad(e)) => {
                 let _ = std::fs::remove_file(&part); // wrong data: never resume from it
@@ -96,16 +142,18 @@ pub fn download_file(
     }
 }
 
-/// Why a download didn't finish: the connection (worth carrying on) or the data (start again).
+/// Why a download didn't finish: the connection (worth carrying on), the data (start again),
+/// or you stopped it.
 enum Fetch {
     Interrupted(anyhow::Error),
     Bad(anyhow::Error),
+    Stopped,
 }
 
 /// Streams `url` into `part`, hashing as it goes, and checks size and fingerprint. If `part`
 /// already holds the start of the file, only the rest is asked for (an HTTP "Range"); a server
 /// that sends the whole file instead is fine too: the part is started again.
-fn fetch_to(url: &str, part: &Path, size_bytes: u64, sha256: &str, progress: &mut dyn FnMut(u64, u64)) -> Result<(), Fetch> {
+fn fetch_to(url: &str, part: &Path, size_bytes: u64, sha256: &str, progress: &mut dyn FnMut(u64, u64), stop: &AtomicBool) -> Result<(), Fetch> {
     let interrupted = |e: anyhow::Error| Fetch::Interrupted(e);
     let have = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     let have = if have > 0 && have < size_bytes { have } else { 0 };
@@ -137,6 +185,9 @@ fn fetch_to(url: &str, part: &Path, size_bytes: u64, sha256: &str, progress: &mu
     let mut body = response.into_body().into_reader();
     let mut buf = vec![0u8; 1 << 16];
     loop {
+        if stop.load(Ordering::SeqCst) {
+            return Err(Fetch::Stopped);
+        }
         let n = body.read(&mut buf).context("The download was interrupted").map_err(interrupted)?;
         if n == 0 {
             break;
@@ -182,7 +233,7 @@ pub fn download(
         if already {
             progress(before + f.size_bytes, total); // checked just above; no need to read it twice
         } else {
-            download_file(f.url, &dir, f.name, f.size_bytes, f.sha256, &mut |done, _| progress(before + done, total))?;
+            download_file_until(f.url, &dir, f.name, f.size_bytes, f.sha256, &mut |done, _| progress(before + done, total), &VOICE_STOP)?;
         }
         before += f.size_bytes;
     }
@@ -209,6 +260,20 @@ pub fn record_model(conn: &Connection, info: &ModelInfo) -> anyhow::Result<()> {
             .collect::<Vec<_>>(),
     )?;
     Ok(())
+}
+
+/// Deletes a voice from this laptop: its folder (whole or half downloaded) and its record.
+/// Your dictations stay; they just no longer name the voice that wrote them.
+pub fn delete_voice(id: &str, models_dir: &Path, conn: &Connection) -> anyhow::Result<()> {
+    // Only a plain folder name inside the voices folder, never a path out of it.
+    anyhow::ensure!(!id.is_empty() && !id.contains(['/', '\\', ':']) && !id.starts_with('.'), "not a voice name: {id:?}");
+    match std::fs::remove_dir_all(models_dir.join(id)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(e).with_context(|| format!("deleting the files of {id}"));
+        }
+        _ => {}
+    }
+    repo::delete_model(conn, id)
 }
 
 #[cfg(test)]
@@ -286,6 +351,44 @@ mod tests {
         assert!(result.is_err());
         assert!(!dir.path().join("m.bin").exists(), "no half file under the real name");
         assert_eq!(std::fs::read(dir.path().join("m.bin.part")).unwrap().len(), 100, "the 100 bytes are kept");
+    }
+
+    #[test]
+    fn a_stopped_download_leaves_nothing_behind() {
+        let body = vec![7u8; 1000];
+        let url = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n".into(), body.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let stop = AtomicBool::new(true); // the × was pressed
+        let err = download_file_until(&url, dir.path(), "m.bin", 1000, &sha256_hex(&body), &mut |_, _| {}, &stop).unwrap_err();
+        assert!(err.downcast_ref::<Stopped>().is_some(), "{err:#}");
+        assert!(!dir.path().join("m.bin").exists());
+        assert!(!dir.path().join("m.bin.part").exists(), "no half file kept");
+    }
+
+    #[test]
+    fn deleting_a_voice_removes_its_folder_and_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("mello.db")).unwrap();
+        let models = dir.path().join("models");
+        let info = crate::catalog::find("whisper-base-en").unwrap();
+        std::fs::create_dir_all(models.join(info.id)).unwrap();
+        std::fs::write(models.join(info.id).join("half.bin.part"), b"half").unwrap();
+        record_model(&conn, info).unwrap();
+        delete_voice(info.id, &models, &conn).unwrap();
+        assert!(!models.join(info.id).exists());
+        assert!(repo::installed_models(&conn, "en").unwrap().is_empty());
+        assert!(models.exists(), "only that voice's folder goes");
+        delete_voice(info.id, &models, &conn).unwrap(); // already gone: fine
+    }
+
+    #[test]
+    fn delete_voice_refuses_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("mello.db")).unwrap();
+        for bad in ["", "..", "../x", "a/b", "a\\b", "C:x"] {
+            assert!(delete_voice(bad, dir.path(), &conn).is_err(), "{bad:?}");
+        }
+        assert!(dir.path().join("mello.db").exists());
     }
 
     #[test]
