@@ -808,12 +808,25 @@ function sceneGradient(scene) {
 }
 // ---- Keeping it smooth: how much the background moves ----
 // Full: 60 frames a second. Light: 30, the scene at half resolution, no film grain and fewer
-// particles. Still: painted once. Auto picks Light on smaller laptops (4 threads or fewer,
-// or 4 GB of memory or less) and steps down by itself if frames start to drop. Everything
-// pauses while you scroll, so scrolling never competes with the background.
+// particles. Still: painted once. Auto picks Still when there is no graphics chip to draw
+// with (the processor would have to paint every frame, and the whole window lags), Light on
+// smaller laptops (4 threads or fewer, or 4 GB of memory or less), and steps down by itself,
+// Full to Light to Still, if frames keep dropping. Everything pauses while you scroll, so
+// scrolling never competes with the background.
+function drawnInSoftware() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true });
+    if (!gl) return true; // no WebGL, or only a slow software one
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /swiftshader|basic render|llvmpipe|softpipe|software/i.test(name);
+  } catch { return true; }
+}
 const FX = {
   choice: "auto",
-  auto: (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 ? "light" : "full",
+  auto: drawnInSoftware() ? "still"
+    : (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 ? "light" : "full",
   scrolling: false,
   get tier() { return reduce ? "still" : this.choice === "auto" ? this.auto : this.choice; },
   get fps() { return this.tier === "full" ? 60 : 30; },
@@ -829,7 +842,8 @@ $("scroll").addEventListener("scroll", () => {
   FX.scrolling = true; clearTimeout(fxScrollTimer);
   fxScrollTimer = setTimeout(() => (FX.scrolling = false), 160);
 }, { passive: true });
-// Auto steps down when the window can't keep up: fewer than 40 frames a second, three times running.
+// Auto steps down when the window can't keep up: fewer than 40 frames a second (Full) or 24
+// (Light), three times running.
 (() => {
   let frames = 0, since = performance.now(), slow = 0;
   const watch = (now) => {
@@ -839,8 +853,8 @@ $("scroll").addEventListener("scroll", () => {
     if (now - since < 2000) return;
     const rate = (frames * 1000) / (now - since);
     frames = 0; since = now;
-    slow = rate < 40 ? slow + 1 : 0;
-    if (slow >= 3 && FX.auto === "full") { FX.auto = "light"; slow = 0; applyTheme(theme, false); }
+    slow = rate < (FX.auto === "full" ? 40 : 24) ? slow + 1 : 0;
+    if (slow >= 3) { FX.auto = FX.auto === "full" ? "light" : "still"; slow = 0; applyTheme(theme, false); }
   };
   requestAnimationFrame(watch);
 })();

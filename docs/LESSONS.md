@@ -357,3 +357,15 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** "Start with Windows" was a switch in Settings that was off by default, and nothing turned it on, so most people never had it.
 - **Fix:** finishing the welcome turns it on; the switch still turns it off.
 - **Rule:** a background tool must be running before its key can work; decide the start-at-sign-in default on purpose, not by leaving it off.
+
+## Opening Quiet Type from the Start menu did nothing (2026-12-19)
+- **What happened:** with Quiet Type already waiting in the tray (for example after starting with Windows), clicking it in the Start menu showed nothing.
+- **Root cause:** the second copy saw the first one's lock and quietly quit; it never told the first copy to show its window. Starting with Windows (1.1.2) made this the usual case.
+- **Fix:** the running copy listens for an "open" signal (a named event on Windows, a socket on Mac and Linux); a second copy sends it, then quits.
+- **Rule:** a single-instance app must hand a second launch over to the first copy, never drop it.
+
+## The window lagged on PCs without a usable graphics chip (2026-12-19)
+- **What happened:** on another PC every tab switch lagged, despite plenty of memory.
+- **Root cause:** the moving background is drawn by the graphics chip; where WebView2 can't use one, the processor drew it every frame. Auto only stepped down to Light, which still moves.
+- **Fix:** Auto picks Still when WebGL is missing or software-drawn, and steps Full → Light → Still when frames keep dropping.
+- **Rule:** decide effects by what the machine can draw, not by memory or core count; always have a no-motion floor.

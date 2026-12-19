@@ -61,7 +61,12 @@ fn run() -> anyhow::Result<()> {
 
     // 1. Only one copy at a time.
     let Some(_guard) = instance::claim("mello-single-instance")? else {
-        println!("Quiet Type is already running. Use that window, or close it first.");
+        // Opened again (say, from the Start menu) while it waits by the clock: show that copy.
+        if instance::ask_to_open("mello-single-instance") {
+            println!("Quiet Type is already running; its window is opening.");
+        } else {
+            println!("Quiet Type is already running. Use that window, or close it first.");
+        }
         return Ok(());
     };
 
@@ -121,6 +126,10 @@ fn run() -> anyhow::Result<()> {
     let notify: Notify = Arc::new(move |event| {
         let _ = proxy.send_event(event);
     });
+    let open_notify = notify.clone();
+    if let Err(e) = instance::listen_for_open("mello-single-instance", move || open_notify(AppEvent::Menu(MenuChoice::Open))) {
+        eprintln!("Opening Quiet Type again won't show this window: {e:#}");
+    }
     let paused = Arc::new(AtomicBool::new(false));
 
     // 5. The worker: turns each recording into text, pastes it, and saves it.
