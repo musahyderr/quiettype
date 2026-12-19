@@ -337,6 +337,20 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Rule:** when a second project reuses a library, copy the features the first one gets
   through other libraries too (`cargo tree -e features -i <crate>` shows them).
 
+## The Mac build was cancelled twice with no code run (2026-12-16)
+
+- **What happened:** PR #11's Mac job ended "cancelled" after exactly 15 minutes, twice, with no
+  steps and no runner name. Windows and Linux passed on the same commit.
+- **Root cause:** GitHub had too few macOS arm64 machines. The check's note said "The job was not
+  acquired by Runner of type hosted even after multiple attempts" and warned of capacity limits.
+  The repo is public, so build minutes were not the cause.
+- **Fix:** the PR was merged on the strength of the green commit before it (the last commit only
+  added a text file); the v1.1.0 tag build then got a Mac machine and passed.
+- **Rule:** a job with no steps and no runner never ran our code: read its annotations
+  (`gh api repos/<owner>/<repo>/check-runs/<id>/annotations`) before blaming the code. Re-run
+  only the failed job, and remember the release job waits for every build, so a missing Mac
+  machine delays a release but can never publish a broken one.
+
 ## The pill showed no live words with any voice but Parakeet (2026-12-16)
 
 - **What happened:** with Whisper small, the pill stayed empty while you spoke, and one
