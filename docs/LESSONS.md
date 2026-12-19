@@ -369,3 +369,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** the moving background is drawn by the graphics chip; where WebView2 can't use one, the processor drew it every frame. Auto only stepped down to Light, which still moves.
 - **Fix:** Auto picks Still when WebGL is missing or software-drawn, and steps Full → Light → Still when frames keep dropping.
 - **Rule:** decide effects by what the machine can draw, not by memory or core count; always have a no-motion floor.
+
+## Quiet Type took about ten seconds to appear (2026-12-20)
+- **What happened:** clicking Quiet Type in the Start menu showed nothing for around ten seconds, so it felt broken.
+- **Root cause:** the saved voice (660 MB for Parakeet) was fingerprint-checked and loaded before the tray and window were made.
+- **Fix:** the window and tray appear at once (1.4 s measured); the voice is checked and loaded in a background thread and swapped in when ready. Pressing the key before then says the voice is still getting ready.
+- **Rule:** never do slow work before the first thing a person sees; show the window, then load.

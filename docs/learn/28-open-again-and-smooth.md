@@ -35,3 +35,15 @@ So when the window opens, Quiet Type asks for a WebGL canvas that must *not* be 
 It also keeps watching: if the window draws fewer than 40 frames a second on Full, or 24 on
 Light, three checks in a row, it steps down one level, all the way to Still. Choosing Full,
 Light or Still yourself in Settings turns this off.
+
+## Showing the window first
+
+The saved voice has to be checked (every file compared with the one its maker published) and
+loaded before it can type. For Parakeet that's about ten seconds, and it used to happen before
+anything appeared, so clicking Quiet Type seemed to do nothing.
+
+Now `main.rs` starts with a stand-in voice (`VoiceLoading`) and hands the real one to a
+`load-voice` thread. The tray and window appear in about a second and a half. When the thread
+is done, it sends the voice down the same channel used when you pick another voice on the
+Voices page, and the worker swaps it in. The check still runs first, every start: it is never
+skipped or trusted from last time.

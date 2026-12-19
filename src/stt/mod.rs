@@ -24,6 +24,18 @@ impl Transcriber for NoVoice {
     }
 }
 
+/// Stands in while the saved voice is checked and loaded in the background at start-up.
+pub struct VoiceLoading;
+
+impl Transcriber for VoiceLoading {
+    fn transcribe(&mut self, _audio_16k: &[f32]) -> anyhow::Result<String> {
+        anyhow::bail!("your voice is still getting ready; try again in a few seconds")
+    }
+    fn model_id(&self) -> &str {
+        "none"
+    }
+}
+
 pub trait Transcriber: Send {
     /// `audio_16k`: mono samples at 16 000 per second (what `audio::prep::prepare` gives).
     fn transcribe(&mut self, audio_16k: &[f32]) -> anyhow::Result<String>;
