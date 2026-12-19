@@ -4,7 +4,7 @@
 
 #define AppName "Quiet Type"
 #ifndef AppVersion
-  #define AppVersion "1.1.2"
+  #define AppVersion "1.1.3"
 #endif
 #define AppExe "Quiet Type.exe"
 #define Release "..\target\dist\release"
