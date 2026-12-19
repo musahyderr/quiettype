@@ -61,7 +61,12 @@ fn run() -> anyhow::Result<()> {
 
     // 1. Only one copy at a time.
     let Some(_guard) = instance::claim("mello-single-instance")? else {
-        println!("Quiet Type is already running. Use that window, or close it first.");
+        // Opened again (say, from the Start menu) while it waits by the clock: show that copy.
+        if instance::ask_to_open("mello-single-instance") {
+            println!("Quiet Type is already running; its window is opening.");
+        } else {
+            println!("Quiet Type is already running. Use that window, or close it first.");
+        }
         return Ok(());
     };
 
@@ -87,16 +92,11 @@ fn run() -> anyhow::Result<()> {
     }
     let chosen = if in_console { Some(setup::choose(&conn)?) } else { setup::saved(&conn)? };
     let welcome = chosen.is_none();
+    // The saved voice is checked and loaded in the background (below, once the window can be
+    // told), so the tray and window appear at once instead of after ten seconds or so.
+    let to_load = chosen.as_ref().map(|(language, info)| (language.clone(), *info));
     let (engine, mut about): (Box<dyn mello::stt::Transcriber>, About) = match chosen {
-        Some((language, info)) => {
-            let started = Instant::now();
-            let dir = paths::models_dir().join(info.id);
-            let (engine, device) =
-                setup::load_with_repair(|| setup::load_fastest(info, &dir, &language, &conn), || setup::fetch(info, &conn))?;
-            let on = device_name(device);
-            println!("{} loaded on the {on} in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
-            (engine, About { language, model: Some(info), device: on })
-        }
+        Some((language, info)) => (Box::new(mello::stt::VoiceLoading), About { language, model: Some(info), device: "processor" }),
         None => {
             println!("No voice chosen yet: the welcome in Quiet Type's window will ask.");
             (Box::new(mello::stt::NoVoice), About { language: "en".into(), model: None, device: "processor" })
@@ -121,6 +121,10 @@ fn run() -> anyhow::Result<()> {
     let notify: Notify = Arc::new(move |event| {
         let _ = proxy.send_event(event);
     });
+    let open_notify = notify.clone();
+    if let Err(e) = instance::listen_for_open("mello-single-instance", move || open_notify(AppEvent::Menu(MenuChoice::Open))) {
+        eprintln!("Opening Quiet Type again won't show this window: {e:#}");
+    }
     let paused = Arc::new(AtomicBool::new(false));
 
     // 5. The worker: turns each recording into text, pastes it, and saves it.
@@ -140,6 +144,38 @@ fn run() -> anyhow::Result<()> {
     // A newly chosen voice, loaded on another thread, goes to the worker this way.
     let (swap_tx, swap_rx) = mpsc::channel::<Box<dyn mello::stt::Transcriber>>();
     let switching = Arc::new(AtomicBool::new(false));
+    if let Some((lang, info)) = to_load {
+        // Counts as setting up a voice, so another can't be chosen until this one is in.
+        switching.store(true, Ordering::SeqCst);
+        let (swap_tx, switching, notify) = (swap_tx.clone(), switching.clone(), notify.clone());
+        std::thread::Builder::new().name("load-voice".into()).spawn(move || {
+            let started = Instant::now();
+            let loaded = db::open(&paths::db_path()).and_then(|conn| {
+                let dir = paths::models_dir().join(info.id);
+                // The fingerprint check runs before the load, every start (never trusted from before).
+                setup::load_with_repair(|| setup::load_fastest(info, &dir, &lang, &conn), || setup::fetch(info, &conn))
+            });
+            match loaded {
+                Ok((engine, device)) => {
+                    let on = device_name(device);
+                    println!("{} loaded on the {on} in {} ms (fingerprint checked).", info.display_name, started.elapsed().as_millis());
+                    if swap_tx.send(engine).is_ok() {
+                        notify(AppEvent::VoiceReady { language: lang, model: info.id, device: on });
+                    }
+                }
+                Err(e) => {
+                    // Never leave the "still getting ready" stand-in in place: say what went
+                    // wrong now, and every time the key is used, until another voice is set up.
+                    let why = format!("Couldn't load {}: {e:#}. Open Quiet Type, then Voices, to set it up again.", info.display_name);
+                    eprintln!("{why}");
+                    let _ = swap_tx.send(Box::new(mello::stt::VoiceUnavailable(why.clone())));
+                    notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: format!("{e:#}") });
+                    notify(AppEvent::Problem(why));
+                }
+            }
+            switching.store(false, Ordering::SeqCst);
+        })?;
+    }
     let worker_language = language.clone();
     let worker_notify = notify.clone();
     let worker_paused = paused.clone();
@@ -415,6 +451,9 @@ fn run() -> anyhow::Result<()> {
                     all["catalog"] = voices_on_offer(&laptop);
                     all["laptop"] = json!(laptop.describe());
                     all["welcome"] = json!(about.model.is_none());
+                    // A voice being set up keeps the processor busy; the window shouldn't judge
+                    // its own smoothness meanwhile.
+                    all["voice_busy"] = json!(switching.load(Ordering::SeqCst));
                     w.send(&all);
                     w.show();
                 }
@@ -699,6 +738,9 @@ fn run() -> anyhow::Result<()> {
                 app_window = None;
                 *control_flow = ControlFlow::Exit;
             }
+            // A Mac starts no second copy when you open a running app again (Dock, Launchpad,
+            // Finder): it asks this one to "reopen" instead.
+            Event::Reopen { .. } => notify(AppEvent::Menu(MenuChoice::Open)),
             Event::UserEvent(AppEvent::Menu(MenuChoice::Open)) => match &app_window {
                 Some(w) => w.focus(),
                 None => {

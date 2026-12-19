@@ -24,6 +24,30 @@ impl Transcriber for NoVoice {
     }
 }
 
+/// Stands in when the saved voice couldn't be loaded, and says why each time it's used.
+pub struct VoiceUnavailable(pub String);
+
+impl Transcriber for VoiceUnavailable {
+    fn transcribe(&mut self, _audio_16k: &[f32]) -> anyhow::Result<String> {
+        anyhow::bail!("{}", self.0)
+    }
+    fn model_id(&self) -> &str {
+        "none"
+    }
+}
+
+/// Stands in while the saved voice is checked and loaded in the background at start-up.
+pub struct VoiceLoading;
+
+impl Transcriber for VoiceLoading {
+    fn transcribe(&mut self, _audio_16k: &[f32]) -> anyhow::Result<String> {
+        anyhow::bail!("your voice is still getting ready; try again in a few seconds")
+    }
+    fn model_id(&self) -> &str {
+        "none"
+    }
+}
+
 pub trait Transcriber: Send {
     /// `audio_16k`: mono samples at 16 000 per second (what `audio::prep::prepare` gives).
     fn transcribe(&mut self, audio_16k: &[f32]) -> anyhow::Result<String>;
@@ -185,6 +209,16 @@ mod thread_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_voice_that_failed_to_load_says_why_every_time() {
+        let mut v = VoiceUnavailable("Couldn't load Parakeet: file damaged.".into());
+        for _ in 0..2 {
+            let e = v.transcribe(&[0.0; 160]).unwrap_err().to_string();
+            assert!(e.contains("Couldn't load Parakeet"), "{e}");
+        }
+        assert!(VoiceLoading.transcribe(&[0.0; 160]).unwrap_err().to_string().contains("still getting ready"));
+    }
 
     #[test]
     fn both_families_can_run() {

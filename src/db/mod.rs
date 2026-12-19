@@ -81,6 +81,9 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     let mut conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
     // Foreign keys are off by default in SQLite; switch them on for every connection.
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    // Several threads keep their own connection (the worker, a voice being loaded). When two
+    // write at once, wait for the other instead of failing at once with "database is locked".
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     // WAL: writing history never blocks reading it.
     conn.pragma_update(None, "journal_mode", "WAL")?;
     // A deleted dictation is overwritten with zeros, not just marked free: it can't be read
@@ -119,6 +122,19 @@ mod tests {
     }
 
     /// The owner's real mello.db was made by migration 1 only. Upgrading must lose nothing.
+    #[test]
+    fn a_second_connection_waits_for_the_first_instead_of_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mello.db");
+        let first = open(&path).unwrap();
+        let second = open(&path).unwrap();
+        first.execute_batch("BEGIN IMMEDIATE; INSERT INTO settings (key, value_json) VALUES ('a', '1');").unwrap();
+        let writer = std::thread::spawn(move || second.execute("INSERT INTO settings (key, value_json) VALUES ('b', '2')", []));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        first.execute_batch("COMMIT;").unwrap();
+        writer.join().unwrap().expect("the second write waited and went through");
+    }
+
     #[test]
     fn migration_2_keeps_english_install_and_history() {
         let dir = tempfile::tempdir().unwrap();
