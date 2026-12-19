@@ -585,7 +585,16 @@ fn run() -> anyhow::Result<()> {
                     w.send(&all);
                 }
             }
-            Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => println!("Welcome finished."),
+            Event::UserEvent(AppEvent::Window(Request::WelcomeDone)) => {
+                println!("Welcome finished.");
+                // A voice-typing key is only useful if Quiet Type is already running, so a new
+                // install starts with Windows; the switch in Settings turns it off.
+                match mello::autostart::set(true) {
+                    Ok(()) => println!("Start with Windows on."),
+                    Err(e) => eprintln!("Couldn't turn on starting with Windows: {e:#}"),
+                }
+                if let Some(w) = &app_window { w.send(&json!({ "start_with_windows": mello::autostart::is_on() })); }
+            }
             Event::UserEvent(AppEvent::Window(Request::StartWithWindows { on })) => {
                 match mello::autostart::set(on) {
                     Ok(()) => println!("Start with Windows {}.", if on { "on" } else { "off" }),

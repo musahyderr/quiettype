@@ -351,3 +351,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Rule:** a feature that runs on every voice is measured on every installed voice, not
   just the default one. A warm-up was tried first and measured; it made no difference, so it
   was taken out again.
+
+## Quiet Type didn't come back after a restart (2026-12-19)
+- **What happened:** after a restart the talk key did nothing until Quiet Type was opened by hand.
+- **Root cause:** "Start with Windows" was a switch in Settings that was off by default, and nothing turned it on, so most people never had it.
+- **Fix:** finishing the welcome turns it on; the switch still turns it off.
+- **Rule:** a background tool must be running before its key can work; decide the start-at-sign-in default on purpose, not by leaving it off.
