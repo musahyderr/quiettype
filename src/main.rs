@@ -164,8 +164,13 @@ fn run() -> anyhow::Result<()> {
                     }
                 }
                 Err(e) => {
-                    eprintln!("Couldn't load {}: {e:#}", info.display_name);
+                    // Never leave the "still getting ready" stand-in in place: say what went
+                    // wrong now, and every time the key is used, until another voice is set up.
+                    let why = format!("Couldn't load {}: {e:#}. Open Quiet Type, then Voices, to set it up again.", info.display_name);
+                    eprintln!("{why}");
+                    let _ = swap_tx.send(Box::new(mello::stt::VoiceUnavailable(why.clone())));
                     notify(AppEvent::Voice { stage: "error", done: 0, total: 0, detail: format!("{e:#}") });
+                    notify(AppEvent::Problem(why));
                 }
             }
             switching.store(false, Ordering::SeqCst);
@@ -446,6 +451,9 @@ fn run() -> anyhow::Result<()> {
                     all["catalog"] = voices_on_offer(&laptop);
                     all["laptop"] = json!(laptop.describe());
                     all["welcome"] = json!(about.model.is_none());
+                    // A voice being set up keeps the processor busy; the window shouldn't judge
+                    // its own smoothness meanwhile.
+                    all["voice_busy"] = json!(switching.load(Ordering::SeqCst));
                     w.send(&all);
                     w.show();
                 }
@@ -730,6 +738,9 @@ fn run() -> anyhow::Result<()> {
                 app_window = None;
                 *control_flow = ControlFlow::Exit;
             }
+            // A Mac starts no second copy when you open a running app again (Dock, Launchpad,
+            // Finder): it asks this one to "reopen" instead.
+            Event::Reopen { .. } => notify(AppEvent::Menu(MenuChoice::Open)),
             Event::UserEvent(AppEvent::Menu(MenuChoice::Open)) => match &app_window {
                 Some(w) => w.focus(),
                 None => {

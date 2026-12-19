@@ -375,3 +375,9 @@ One entry per surprise: what happened, why, the fix, and the rule that prevents 
 - **Root cause:** the saved voice (660 MB for Parakeet) was fingerprint-checked and loaded before the tray and window were made.
 - **Fix:** the window and tray appear at once (1.4 s measured); the voice is checked and loaded in a background thread and swapped in when ready. Pressing the key before then says the voice is still getting ready.
 - **Rule:** never do slow work before the first thing a person sees; show the window, then load.
+
+## Moving slow work to the background brought four new bugs (2026-12-20, caught in review)
+- **What happened:** loading the voice in the background (for a fast window) was reviewed before release, and four problems were found.
+- **Root causes:** (1) a failed load left the "still getting ready" stand-in in place forever, with the error shown only on a window that might not be open; (2) a Mac never starts a second copy, it sends the running one a "reopen" event, which wasn't handled; (3) the window's smoothness watcher counted the load's busy seconds against the graphics and stepped down for good; (4) SQLite connections had no busy timeout, so two threads writing at once failed with "database is locked".
+- **Fix:** a stand-in that says why the voice failed, every time, plus a pill message; `Event::Reopen` opens the window; the watcher pauses while a voice is set up; `busy_timeout(5 s)` on every connection. Tests for the stand-in and for two connections writing at once.
+- **Rule:** when work moves to a background thread, check what happens when it fails, who else is busy meanwhile, and who shares its resources (database, processor).

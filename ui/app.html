@@ -828,6 +828,8 @@ const FX = {
   auto: drawnInSoftware() ? "still"
     : (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 ? "light" : "full",
   scrolling: false,
+  // True while a voice is being checked or loaded: that work, not the window, is what's slow.
+  busy: false,
   get tier() { return reduce ? "still" : this.choice === "auto" ? this.auto : this.choice; },
   get fps() { return this.tier === "full" ? 60 : 30; },
   // Pixels per CSS pixel for the scene (soft, so it can be drawn small) and for the 2D layers.
@@ -848,7 +850,7 @@ $("scroll").addEventListener("scroll", () => {
   let frames = 0, since = performance.now(), slow = 0;
   const watch = (now) => {
     requestAnimationFrame(watch);
-    if (document.hidden || !document.hasFocus() || FX.scrolling || FX.choice !== "auto" || FX.tier === "still") { frames = 0; since = now; return; }
+    if (document.hidden || !document.hasFocus() || FX.scrolling || FX.busy || FX.choice !== "auto" || FX.tier === "still") { frames = 0; since = now; slow = 0; return; }
     frames++;
     if (now - since < 2000) return;
     const rate = (frames * 1000) / (now - since);
@@ -2263,7 +2265,8 @@ window.app = {
     if ("model" in msg) { S.model = msg.model; if (msg.language) S.lang = msg.language.code; showModel(msg.model, msg.language, msg.installed || []); }
     if (msg.catalog) { S.catalog = msg.catalog; $("vlang").value = $("vlang").value || (S.model ? S.lang : W.lang) || "en"; showVoicePicker(); }
     if (msg.welcome && msg.catalog && !W.started) { W.started = true; startWelcome(welcomeData(msg), false); }
-    if (msg.voice) onVoice(msg.voice);
+    if (msg.voice_busy != null) FX.busy = msg.voice_busy;
+    if (msg.voice) { FX.busy = ["download", "verify", "load"].includes(msg.voice.stage); onVoice(msg.voice); }
     if (msg.voice_deleted) {
       const gone = (S.catalog || []).flatMap((l) => l.voices).find((v) => v.id === msg.voice_deleted.model);
       // The list itself is redrawn from msg.catalog, which comes with this.
