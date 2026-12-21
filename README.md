@@ -1,4 +1,4 @@
-﻿<p align="center">
+<p align="center">
   <a href="https://quiet-type.pages.dev"><img alt="Quiet Type: speak it, and it's typed. Your voice never leaves your computer." src="docs/images/banner.png" width="100%"></a>
 </p>
 
@@ -9,7 +9,6 @@
   <br>
   <a href="https://github.com/musahyderr/quiettype/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/musahyderr/quiettype?label=release&style=flat-square&labelColor=0d1117&color=30363d"></a>
   <a href="https://github.com/musahyderr/quiettype/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/musahyderr/quiettype/total?label=downloads&style=flat-square&labelColor=0d1117&color=30363d"></a>
-  <a href="https://github.com/musahyderr/quiettype/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/musahyderr/quiettype/build.yml?branch=main&label=build&style=flat-square&labelColor=0d1117"></a>
   <a href="LICENSE"><img alt="Licence: GPL-3.0-or-later" src="https://img.shields.io/badge/licence-GPL--3.0--or--later-30363d?style=flat-square&labelColor=0d1117"></a>
 </p>
 
