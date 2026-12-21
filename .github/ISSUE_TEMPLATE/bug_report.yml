@@ -1,0 +1,36 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows 11, Windows 10, macOS, Linux (X11), Linux (Wayland)]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Quiet Type version
+      description: In the app, under About.
+      placeholder: "1.1.4"
+    validations:
+      required: true
+  - type: input
+    id: voice
+    attributes:
+      label: Voice and language
+      placeholder: Parakeet (English)
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, or the app in which typing went wrong. Please don't paste private text.
