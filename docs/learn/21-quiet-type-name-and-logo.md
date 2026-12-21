@@ -2,9 +2,10 @@
 
 **What people see is now called Quiet Type.** The window title, the logo text, the tray menu
 ("Open Quiet Type", "Quit Quiet Type"), the status tooltip, every message and all ten app
-languages say Quiet Type. Inside, the code is still called mello: the program file, the data
-folder (`%LOCALAPPDATA%\mello`), the settings and the links. Renaming those would lose your
-voices and history and break links, and nobody sees them.
+languages say Quiet Type. Inside, the code is still called mello: the program file, the settings
+and the links. Renaming those would break links, and nobody sees them. The data folder was
+`%LOCALAPPDATA%\mello` too until 1.1.4, which moves it to `%LOCALAPPDATA%\Quiet Type` (and
+`mello.db` to `quiet-type.db`) on its first start, keeping everything: see `src/paths.rs`.
 
 **The logo** is a face made of flat facets, with a finger to its lips: quiet. It replaces the
 little drawn drop in three places:

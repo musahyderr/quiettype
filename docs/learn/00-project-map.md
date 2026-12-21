@@ -43,8 +43,8 @@ mello/
 Not in the code folder. Everything the app saves goes in:
 
 ```
-%LOCALAPPDATA%\mello\
-├── mello.db      the database (your dictation history)
+%LOCALAPPDATA%\Quiet Type\   (called mello up to 1.1.3)
+├── quiet-type.db the database (your dictation history)
 ├── models\       downloaded speech models (hundreds of MB)
 └── debug\        test recordings
 ```
@@ -100,6 +100,6 @@ cargo test        # runs every test; look for "test result: ok"
 cargo run         # prints where the data folder is
 ```
 
-Then break a test on purpose: in `src/paths.rs`, change `"mello.db"` to `"other.db"` and run
+Then break a test on purpose: in `src/paths.rs`, change `"quiet-type.db"` to `"other.db"` and run
 `cargo test` again. Read the failure message, then change it back. Seeing a test catch a
 mistake is the whole point of having tests.
