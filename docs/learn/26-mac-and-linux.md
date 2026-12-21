@@ -18,7 +18,7 @@ version behind the same few functions, so the rest of the app never asks "which 
 | One copy only (`instance`) | named mutex | a locked file | a locked file |
 | Sounds (`app::sound`) | PlaySound | cpal output | cpal output |
 | Mic level slider | Windows' endpoint volume | hidden | hidden |
-| Data folder (`paths`) | `%LOCALAPPDATA%\mello` | `~/Library/Application Support/mello` | `~/.local/share/mello` |
+| Data folder (`paths`) | `%LOCALAPPDATA%\Quiet Type` | `~/Library/Application Support/Quiet Type` | `~/.local/share/quiet-type` |
 | Downloads folder | asked of Windows | `~/Downloads` | `XDG_DOWNLOAD_DIR`, else `~/Downloads` |
 | App language (`i18n`) | Windows' UI language | the Mac's preferred languages | `LANGUAGE` / `LANG` |
 | Pill window | Win32 window styles | tao: no focus, clicks pass through | the same |

@@ -1,6 +1,7 @@
 ﻿; Quiet Type's Windows installer (Inno Setup 6). Build it with scripts/build-installer.ps1.
 ; Per-user: no administrator rights needed. Your voices, history and settings live in
-; %LOCALAPPDATA%\mello and are kept unless you choose to remove them when uninstalling.
+; %LOCALAPPDATA%\Quiet Type (called %LOCALAPPDATA%\mello up to 1.1.3) and are kept unless you
+; choose to remove them when uninstalling.
 
 #define AppName "Quiet Type"
 #ifndef AppVersion
@@ -111,16 +112,21 @@ begin
   Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;
 
-// Your voices, dictations and settings: removed only if you say so.
+// Your voices, dictations and settings: removed only if you say so. They are in
+// "Quiet Type", or still in "mello" if this version never started after updating from 1.1.3.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var Data: String;
+var Data, Old: String;
 begin
   if CurUninstallStep = usPostUninstall then begin
-    Data := ExpandConstant('{localappdata}\mello');
+    Data := ExpandConstant('{localappdata}\{#AppName}');
+    Old := ExpandConstant('{localappdata}\mello');
+    if not DirExists(Data) then Data := Old;
     if DirExists(Data) then
       // Silent uninstalls (/SUPPRESSMSGBOXES) take the safe answer: keep them.
       if SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteData'), ['{#AppName}']) + #13#10 + Data,
-                mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+                mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then begin
         DelTree(Data, True, True, True);
+        if DirExists(Old) then DelTree(Old, True, True, True);
+      end;
   end;
 end;

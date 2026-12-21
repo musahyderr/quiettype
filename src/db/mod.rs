@@ -1,4 +1,4 @@
-//! Block 7: the database. One SQLite file (`mello.db`) in the data folder, never in git.
+//! Block 7: the database. One SQLite file (`quiet-type.db`, `mello.db` up to 1.1.3) in the data folder, never in git.
 //!
 //! The tables are created and upgraded only by numbered migrations, appended to the end of
 //! `MIGRATIONS`. Never edit or reorder an old one: every user's file must be able to upgrade
@@ -89,7 +89,7 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     // A deleted dictation is overwritten with zeros, not just marked free: it can't be read
     // back out of the file later.
     conn.pragma_update(None, "secure_delete", "ON")?;
-    migrations().to_latest(&mut conn).context("upgrading mello.db")?;
+    migrations().to_latest(&mut conn).context("upgrading the database")?;
     Ok(conn)
 }
 

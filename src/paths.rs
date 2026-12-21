@@ -1,18 +1,48 @@
-//! Where mello keeps its data on this computer.
+//! Where Quiet Type keeps its data on this computer.
 //!
-//! Everything the app saves (database, models, debug recordings) lives in
-//! `%LOCALAPPDATA%\mello` on Windows, `~/Library/Application Support/mello` on a Mac and
-//! `~/.local/share/mello` on Linux: outside the code folder, so it can never be pushed to GitHub.
+//! Everything the app saves (database, models, recordings, settings) lives in
+//! `%LOCALAPPDATA%\Quiet Type` on Windows, `~/Library/Application Support/Quiet Type` on a Mac
+//! and `~/.local/share/quiet-type` on Linux: outside the code folder, so it can never be pushed
+//! to GitHub.
+//!
+//! Up to version 1.1.3 the folder was called `mello` (the app's code name) and the database
+//! `mello.db`. The first start of a newer version moves them to the new names, once. If the
+//! move can't happen (a file in use), nothing is lost: the app keeps using the old names and
+//! tries again next time.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-/// The folder mello saves everything in, created if it is missing.
+/// The data folder's name before version 1.1.4.
+const OLD_FOLDER: &str = "mello";
+/// The database's name before version 1.1.4.
+const OLD_DB: &str = "mello.db";
+/// The database's name.
+const DB_FILE: &str = "quiet-type.db";
+
+/// The data folder's name: "Quiet Type" where folder names usually have spaces and capitals
+/// (Windows, Mac), "quiet-type" on Linux.
+fn folder_name() -> &'static str {
+    if cfg!(any(windows, target_os = "macos")) { "Quiet Type" } else { "quiet-type" }
+}
+
+/// The folder Quiet Type saves everything in, created if it is missing.
 ///
 /// Tests (and you, when experimenting) can point it somewhere else by setting the
 /// `MELLO_DATA_DIR` environment variable.
 pub fn data_dir() -> PathBuf {
-    let dir = resolve_data_dir(std::env::var_os("MELLO_DATA_DIR"), system_data_dir());
+    // Chosen once per run, so a move from the old folder happens before anything is opened
+    // and every part of the app agrees on one folder.
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    let dir = DIR
+        .get_or_init(|| {
+            let dir = resolve_data_dir(std::env::var_os("MELLO_DATA_DIR"), system_data_dir());
+            let _ = std::fs::create_dir_all(&dir);
+            move_old_database(&dir);
+            dir
+        })
+        .clone();
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -27,7 +57,7 @@ pub fn db_path() -> PathBuf {
     db_path_in(&data_dir())
 }
 
-/// The system's folder for apps' own data, which mello makes its folder in.
+/// The system's folder for apps' own data, which Quiet Type makes its folder in.
 fn system_data_dir() -> Option<OsString> {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
     if cfg!(windows) {
@@ -39,12 +69,52 @@ fn system_data_dir() -> Option<OsString> {
     }
 }
 
-/// Picks the data folder: the override if given, else `<system data folder>/mello`.
+/// Picks the data folder: the override if given, else `<system data folder>/Quiet Type`
+/// (moving an old `mello` folder there first).
 /// Kept separate from `data_dir()` so it can be tested without touching real settings.
-fn resolve_data_dir(override_dir: Option<OsString>, local_app_data: Option<OsString>) -> PathBuf {
+fn resolve_data_dir(override_dir: Option<OsString>, system_dir: Option<OsString>) -> PathBuf {
     match override_dir {
         Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(local_app_data.unwrap_or_else(|| OsString::from("."))).join("mello"),
+        None => settle_folder(&PathBuf::from(system_dir.unwrap_or_else(|| OsString::from(".")))),
+    }
+}
+
+/// The data folder inside `base`. If only the old `mello` folder is there, it is renamed to
+/// the new name; if that fails, the old folder is used as it is (and the move tried next run).
+fn settle_folder(base: &Path) -> PathBuf {
+    let new = base.join(folder_name());
+    let old = base.join(OLD_FOLDER);
+    if new.exists() || !old.is_dir() {
+        return new;
+    }
+    match std::fs::rename(&old, &new) {
+        Ok(()) => new,
+        Err(_) => old,
+    }
+}
+
+/// Renames `mello.db` (and its `-wal` and `-shm` companions) to `quiet-type.db`, all or nothing:
+/// if one rename fails, the ones already done are put back, so the database is never split
+/// between two names. Does nothing if the new database is already there.
+fn move_old_database(dir: &Path) {
+    if dir.join(DB_FILE).exists() || !dir.join(OLD_DB).exists() {
+        return;
+    }
+    // The -wal file holds the newest changes, so it moves first and the main file last.
+    let mut done: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for suffix in ["-wal", "-shm", ""] {
+        let from = dir.join(format!("{OLD_DB}{suffix}"));
+        if !from.exists() {
+            continue;
+        }
+        let to = dir.join(format!("{DB_FILE}{suffix}"));
+        if std::fs::rename(&from, &to).is_err() {
+            for (from, to) in done.iter().rev() {
+                let _ = std::fs::rename(to, from);
+            }
+            return;
+        }
+        done.push((from, to));
     }
 }
 
@@ -52,8 +122,12 @@ fn models_dir_in(data: &Path) -> PathBuf {
     data.join("models")
 }
 
+/// `quiet-type.db`, unless only an old `mello.db` is there (its move didn't happen yet):
+/// then that one, so a failed move never looks like lost history.
 fn db_path_in(data: &Path) -> PathBuf {
-    data.join("mello.db")
+    let new = data.join(DB_FILE);
+    let old = data.join(OLD_DB);
+    if !new.exists() && old.exists() { old } else { new }
 }
 
 #[cfg(test)]
@@ -67,15 +141,84 @@ mod tests {
     }
 
     #[test]
-    fn default_is_local_app_data_mello() {
-        let dir = resolve_data_dir(None, Some(OsString::from(r"C:\L")));
-        assert_eq!(dir, PathBuf::from(r"C:\L").join("mello"));
+    fn default_is_the_quiet_type_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = resolve_data_dir(None, Some(tmp.path().as_os_str().to_owned()));
+        assert_eq!(dir, tmp.path().join(folder_name()));
     }
 
     #[test]
-    fn db_and_models_sit_inside_data_dir() {
+    fn old_mello_folder_moves_with_everything_in_it() {
         let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("mello");
+        std::fs::create_dir_all(old.join("models").join("parakeet")).unwrap();
+        std::fs::write(old.join("models").join("parakeet").join("model.onnx"), b"voice").unwrap();
+        std::fs::write(old.join("words.txt"), b"Quiet Type").unwrap();
+
+        let dir = settle_folder(tmp.path());
+        assert_eq!(dir, tmp.path().join(folder_name()));
+        assert!(!old.exists());
+        assert_eq!(std::fs::read(dir.join("models").join("parakeet").join("model.onnx")).unwrap(), b"voice");
+        assert_eq!(std::fs::read(dir.join("words.txt")).unwrap(), b"Quiet Type");
+    }
+
+    #[test]
+    fn new_folder_wins_when_both_exist() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("mello")).unwrap();
+        std::fs::create_dir_all(tmp.path().join(folder_name())).unwrap();
+        assert_eq!(settle_folder(tmp.path()), tmp.path().join(folder_name()));
+        assert!(tmp.path().join("mello").exists(), "the old folder is left alone, not deleted");
+    }
+
+    #[test]
+    fn old_database_moves_with_its_wal_and_shm() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (name, body) in [("mello.db", "main"), ("mello.db-wal", "wal"), ("mello.db-shm", "shm")] {
+            std::fs::write(tmp.path().join(name), body).unwrap();
+        }
+        move_old_database(tmp.path());
+        assert_eq!(std::fs::read_to_string(tmp.path().join("quiet-type.db")).unwrap(), "main");
+        assert_eq!(std::fs::read_to_string(tmp.path().join("quiet-type.db-wal")).unwrap(), "wal");
+        assert_eq!(std::fs::read_to_string(tmp.path().join("quiet-type.db-shm")).unwrap(), "shm");
+        assert!(!tmp.path().join("mello.db").exists());
+        assert_eq!(db_path_in(tmp.path()), tmp.path().join("quiet-type.db"));
+    }
+
+    #[test]
+    fn a_real_database_still_opens_after_the_move() {
+        let tmp = tempfile::tempdir().unwrap();
+        {
+            let conn = crate::db::open(&tmp.path().join("mello.db")).unwrap();
+            conn.execute_batch("CREATE TABLE kept (v TEXT); INSERT INTO kept VALUES ('history');").unwrap();
+        }
+        move_old_database(tmp.path());
+        let conn = crate::db::open(&db_path_in(tmp.path())).unwrap();
+        let v: String = conn.query_row("SELECT v FROM kept", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, "history");
+    }
+
+    #[test]
+    fn new_database_is_never_overwritten() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("mello.db"), "old").unwrap();
+        std::fs::write(tmp.path().join("quiet-type.db"), "new").unwrap();
+        move_old_database(tmp.path());
+        assert_eq!(std::fs::read_to_string(tmp.path().join("quiet-type.db")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(tmp.path().join("mello.db")).unwrap(), "old");
+    }
+
+    #[test]
+    fn old_database_is_used_until_it_can_move() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("mello.db"), "old").unwrap();
         assert_eq!(db_path_in(tmp.path()), tmp.path().join("mello.db"));
+    }
+
+    #[test]
+    fn models_sit_inside_data_dir() {
+        let tmp = tempfile::tempdir().unwrap();
         assert_eq!(models_dir_in(tmp.path()), tmp.path().join("models"));
+        assert_eq!(db_path_in(tmp.path()), tmp.path().join("quiet-type.db"));
     }
 }

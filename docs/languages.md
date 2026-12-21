@@ -8,7 +8,7 @@ every result, including the failures. The code's copy of the passes is `catalog:
 - **Speech:** the first 10 clips of each language's test set in Google's FLEURS
   (CC BY 4.0, pinned version `70bb2e8`). These are people reading sentences aloud, 4 to 15 s each.
 - **Tool:** `cargo run --release --example language_check -- <lang>`, plus `--all-models`
-  or `--model <id>`. Clips are cached in `%LOCALAPPDATA%\mello\debug\fleurs\`, never in git.
+  or `--model <id>`. Clips are cached in `%LOCALAPPDATA%\Quiet Type\debug\fleurs\`, never in git.
 - **Score:** word error rate (WER), the share of words wrong, missing or extra, after removing
   punctuation and capitals. For Chinese, Cantonese, Japanese and Thai, which don't put spaces
   between words, character error rate (CER) is used instead.
