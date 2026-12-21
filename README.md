@@ -1,110 +1,189 @@
-﻿# Quiet Type
+﻿<p align="center">
+  <a href="https://quiet-type.pages.dev"><img alt="Quiet Type: speak it, and it's typed. Your voice never leaves your computer." src="docs/images/banner.png" width="100%"></a>
+</p>
 
-Voice typing for Windows, macOS and Linux that stays on your computer. Hold Right Ctrl (Right Option
-on a Mac), speak, let go, and your words are typed wherever your cursor is: in any app.
+<p align="center">
+  <a href="https://github.com/musahyderr/quiettype/releases/latest/download/QuietType-setup-x64.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/download-Windows-30363d?style=flat-square&logo=windows&logoColor=white&labelColor=0d1117"></a>
+  <a href="https://github.com/musahyderr/quiettype/releases/latest/download/QuietType-mac-arm64.dmg"><img alt="Download for Mac" src="https://img.shields.io/badge/download-Mac-30363d?style=flat-square&logo=apple&logoColor=white&labelColor=0d1117"></a>
+  <a href="https://github.com/musahyderr/quiettype/releases/latest/download/quiet-type-linux-amd64.deb"><img alt="Download for Linux" src="https://img.shields.io/badge/download-Linux-30363d?style=flat-square&logo=linux&logoColor=white&labelColor=0d1117"></a>
+  <br>
+  <a href="https://github.com/musahyderr/quiettype/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/musahyderr/quiettype?label=release&style=flat-square&labelColor=0d1117&color=30363d"></a>
+  <a href="https://github.com/musahyderr/quiettype/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/musahyderr/quiettype/total?label=downloads&style=flat-square&labelColor=0d1117&color=30363d"></a>
+  <a href="https://github.com/musahyderr/quiettype/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/musahyderr/quiettype/build.yml?branch=main&label=build&style=flat-square&labelColor=0d1117"></a>
+  <a href="LICENSE"><img alt="Licence: GPL-3.0-or-later" src="https://img.shields.io/badge/licence-GPL--3.0--or--later-30363d?style=flat-square&labelColor=0d1117"></a>
+</p>
 
-- **Private by design.** Speech is turned into text on your own computer. Quiet Type goes online
-  only to download a voice you choose and, once a day, to ask GitHub whether a new version is out
-  (switch that off in Settings). Every download is fingerprint-checked. Nothing you say is sent
-  anywhere.
-- **Updates from inside the app** (from 1.1.0): About → Check for updates, then Update. Every
-  release is signed with the owner's update key, and Quiet Type refuses anything that isn't
-  ([how it works](docs/learn/27-updates.md)).
-- **32 languages**, each voice tested on real speech before it is offered.
-- **History** of your last 7 dictations, with their sound: play back, save, copy or delete.
-  Deleted dictations are overwritten on disk.
-- **No account, no tracking, free.**
+**Quiet Type puts a keyboard in your voice.** Hold Right Ctrl (Right Option on a Mac), say what you
+want to write, and let go: the words land wherever your cursor is, in any app. The speech
+recognition runs on your own computer, so what you say is never uploaded, stored by anyone else or
+used to train anything.
 
-**Download:** [quiet-type.pages.dev](https://quiet-type.pages.dev) or the
-[latest release](https://github.com/musahyderr/quiettype/releases/latest) (Windows 10 and 11, 64-bit).
+Free, with no account, in 32 languages. Website: **[quiet-type.pages.dev](https://quiet-type.pages.dev)**.
 
-### Mac and Linux (new, not yet tested widely)
+---
 
-- **Mac** (Apple silicon, macOS 11 or newer): open `QuietType-<version>-mac-arm64.dmg` and drag
-  *Quiet Type* onto Applications. The first time you open it, macOS says it can't check the app:
-  open System Settings → Privacy & Security, scroll down and click **Open Anyway**. Then allow
-  the **Microphone** and, under Privacy & Security → **Accessibility**, tick Quiet Type so it can
-  hear your talk key and paste. After an update, tick it again. It lives in the menu bar.
+## Contents
 
-  **Or with one line**, if you don't mind Terminal: it downloads the latest version, checks its
-  fingerprint, installs it and opens it, without the warning
-  ([read the script first](scripts/install-mac.sh)):
+- [Download](#download)
+- [What you get](#what-you-get)
+- [Privacy, in detail](#privacy-in-detail)
+- [Languages and voices](#languages-and-voices)
+- [Mac and Linux notes](#mac-and-linux-notes)
+- [Building from source](#building-from-source)
+- [How the repository is laid out](#how-the-repository-is-laid-out)
+- [Bugs, ideas and security](#bugs-ideas-and-security)
+- [Licences](#licences)
 
-  ```
-  curl -fsSL https://raw.githubusercontent.com/musahyderr/quiettype/main/scripts/install-mac.sh | sh
-  ```
+## Download
 
-  *Why the warning?* Quiet Type is free and has no company behind it, so it isn't signed by Apple
-  (that costs $99 a year). Its code is all here, CI builds every release from it, and each
-  download's SHA-256 fingerprint is in `SHA256SUMS.txt` next to it.
-- **Linux** (64-bit, X11): open `quiet-type_<version>_amd64.deb` to install it
-  (Ubuntu, Debian, Mint; or `sudo apt install ./quiet-type_<version>_amd64.deb`), then find it in your apps menu.
-  Works fully on X11 sessions. On **Wayland**, the talk key and typing work only while an X11
-  (XWayland) app is in front; elsewhere your words are copied and you press Ctrl+V. Pick an X11
-  session at sign-in (such as "Ubuntu on Xorg") for every app. In terminals, paste is Ctrl+Shift+V.
+| System | File | Notes |
+| --- | --- | --- |
+| Windows 10 and 11, 64-bit | [`QuietType-setup-x64.exe`](https://github.com/musahyderr/quiettype/releases/latest/download/QuietType-setup-x64.exe) | Installs for you only; no administrator rights needed |
+| Mac, Apple silicon, macOS 11+ | [`QuietType-mac-arm64.dmg`](https://github.com/musahyderr/quiettype/releases/latest/download/QuietType-mac-arm64.dmg) | Lives in the menu bar. See [Mac notes](#mac-and-linux-notes) |
+| Linux, 64-bit (Ubuntu, Debian, Mint) | [`quiet-type-linux-amd64.deb`](https://github.com/musahyderr/quiettype/releases/latest/download/quiet-type-linux-amd64.deb) | Best on X11. See [Linux notes](#mac-and-linux-notes) |
+
+Every release is built by [GitHub Actions](.github/workflows/build.yml) from the code in this
+repository, never on a personal computer. Each file's SHA-256 fingerprint is listed in
+`SHA256SUMS.txt` beside it, and every file carries a signature that the app checks before it
+installs an update.
+
+## What you get
+
+| | |
+| --- | --- |
+| **Typing in any app** | Email, chat, documents, code editors, browsers: if it has a cursor, Quiet Type can type into it. |
+| **Two ways to talk** | Hold the key while you speak, or tap it once to keep listening hands-free. |
+| **Live words** | A small card at the bottom of the screen shows what it heard while you are still speaking. |
+| **Your own word list** | Names, jargon and spellings you want it to get right every time. |
+| **History** | Your last 7 dictations, with their sound: play back, copy, save or delete. Deleted ones are overwritten on disk. |
+| **Signed updates** | About → Check for updates. Anything not signed with the Quiet Type update key is refused. |
+| **Fast on modest laptops** | It times your processor and graphics chip once and uses whichever is quicker. |
+
+## Privacy, in detail
+
+Quiet Type goes online for exactly two things:
+
+1. **Downloading a voice you choose**, once, from the voice's own makers. The file is checked
+   against a fingerprint built into the app before it is used.
+2. **Asking GitHub once a day whether a new version exists.** You can switch this off in Settings.
+
+That's all. There is no account, no analytics and no telemetry. Your speech, the text it becomes
+and your history stay in a folder on your computer (`%LOCALAPPDATA%\Quiet Type` on Windows,
+`~/Library/Application Support/Quiet Type` on a Mac, `~/.local/share/quiet-type` on Linux), and
+every trip online is logged there too, so you can check.
 
 ## Languages and voices
 
-**32 languages:** Arabic, Bulgarian, Cantonese, Chinese (Mandarin), Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Gujarati, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Slovak, Slovenian, Spanish, Telugu, Thai, Turkish, Ukrainian, Urdu.
+**32 languages:** Arabic, Bulgarian, Cantonese, Chinese (Mandarin), Croatian, Czech, Danish, Dutch,
+English, Estonian, Finnish, French, German, Greek, Gujarati, Hindi, Hungarian, Indonesian, Italian,
+Japanese, Korean, Polish, Portuguese, Russian, Slovak, Slovenian, Spanish, Telugu, Thai, Turkish,
+Ukrainian, Urdu.
 
-Each voice was tested on real speech before it was offered, and the app shows how it scored.
-You pick a voice in the app; it downloads once from its makers' published files and is checked
-by fingerprint. The voices are not part of this repository and keep their own licences:
+Every voice was scored on real recorded speech before it was offered, and the app shows you that
+score. Voices are downloaded separately and are not part of this repository:
 
 | Voice | Made by | Languages | Licence |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | NVIDIA | English and 15 European languages | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Whisper](https://github.com/openai/whisper) | OpenAI | English, Arabic, Danish, Greek, Hungarian, Indonesian, Korean, Slovenian, Thai, Urdu | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) |
 | [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) | Alibaba (FunAudioLLM) | Chinese, Cantonese, Japanese | [FunASR Model License 1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE) |
 | [Dolphin](https://github.com/DataoceanAI/Dolphin) | DataoceanAI and Tsinghua University | Thai | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Omnilingual ASR](https://github.com/facebookresearch/omnilingual-asr) | Meta | Arabic, Gujarati, Hindi, Telugu, Turkish | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 
-Voice files are converted by the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and
-[whisper.cpp](https://github.com/ggml-org/whisper.cpp) projects. The full list, with every file's
-address and fingerprint, is in [`src/catalog.rs`](src/catalog.rs).
+The exact address and fingerprint of every voice file is in [`src/catalog.rs`](src/catalog.rs).
 
-## How it's built
+## Mac and Linux notes
 
-Quiet Type (code name *mello*) is written from scratch in Rust. Speech recognition runs through
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp);
-the window is a WebView2 page (`ui/`); history lives in a local SQLite file.
+The Mac and Linux versions are newer than the Windows one and have had less testing.
+[Reports](#bugs-ideas-and-security) are very welcome.
 
-Every part is explained in plain words in [`docs/learn/`](docs/learn), one lesson per block, and
-what went wrong along the way (and the rule that prevents it now) is in [`docs/LESSONS.md`](docs/LESSONS.md).
+**Mac.** Open the `.dmg` and drag Quiet Type onto Applications. Quiet Type isn't signed by Apple
+(that costs $99 a year and it has no company behind it), so the first time macOS says it can't
+check the app: open System Settings → Privacy & Security and click **Open Anyway**. Then allow the
+**Microphone**, and under Privacy & Security → **Accessibility** tick Quiet Type so it can hear the
+talk key and type. Tick it again after each update.
 
-### Build it yourself
+Prefer Terminal? This downloads the latest version, checks its fingerprint and installs it, without
+the warning ([read the script first](scripts/install-mac.sh)):
 
-Needs Rust, the Visual Studio C++ build tools, CMake, LLVM (for libclang) and
-[Inno Setup 6](https://jrsoftware.org/isinfo.php).
-
+```sh
+curl -fsSL https://raw.githubusercontent.com/musahyderr/quiettype/main/scripts/install-mac.sh | sh
 ```
+
+**Linux.** Open the `.deb`, or run `sudo apt install ./quiet-type-linux-amd64.deb`, then start it
+from your apps menu. Everything works in an X11 session. Under Wayland, the talk key and typing work
+only while an X11 (XWayland) app is in front; elsewhere your words are copied for you to paste
+with Ctrl+V. To use it everywhere, choose an X11 session at sign-in (for example "Ubuntu on Xorg").
+
+## Building from source
+
+Quiet Type is written in Rust. Speech recognition runs through
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp),
+the window is a web page shown by the system's web view, and history is a local SQLite file.
+
+**Windows** needs Rust, the Visual Studio C++ build tools, CMake, LLVM (for libclang) and
+[Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
+```powershell
 cargo test --release
 cargo run --release -- --open
 powershell -File scripts\build-installer.ps1
 ```
 
-On macOS or Linux (needs Rust, CMake, clang; on Linux also the WebKitGTK, GTK, Ayatana
-AppIndicator, ALSA, X11/XInput/XTest development packages listed in the
-[workflow](.github/workflows/build.yml)). `.cargo/config.toml` holds Windows compiler flags, so set
-these first:
+The last line writes `target\installer\QuietType-<version>-x64-setup.exe` and its fingerprint.
 
-```
+**Mac and Linux** need Rust, CMake and clang; Linux also needs the WebKitGTK, GTK, Ayatana
+AppIndicator, ALSA and X11/XInput/XTest development packages listed in the
+[build workflow](.github/workflows/build.yml). `.cargo/config.toml` holds Windows compiler flags,
+so set these first:
+
+```sh
 export CMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG" CMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG"
 export CMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g -DNDEBUG" CMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g -DNDEBUG"
 cargo test --release
 bash scripts/package-unix.sh
 ```
 
-On Windows, the last line writes `target\installer\QuietType-<version>-x64-setup.exe` and its SHA-256 fingerprint
-(see [`docs/learn/22-the-installer.md`](docs/learn/22-the-installer.md)). Official releases are built by
-[GitHub Actions](.github/workflows/build.yml) from this repository, not on a personal computer.
+## How the repository is laid out
 
-## Code signing policy
+| Folder | What's in it |
+| --- | --- |
+| [`src/`](src) | The app. Its internal code name is *mello*, which you'll see in file and type names. |
+| [`ui/`](ui) | The window and the live-words card: HTML, CSS and JavaScript, plus their fonts. |
+| [`installer/`](installer) | The Windows installer script (Inno Setup). |
+| [`scripts/`](scripts) | Packaging for each system, the Mac install script and the licence-notice generator. |
+| [`tools/update-key/`](tools/update-key) | Signs each release and checks the signatures. |
+| [`assets/`](assets) | The logo, the Chinese character tables and a short timing clip ([sources](assets/CREDITS.md)). |
+| [`docs/learn/`](docs/learn) | How every part works, explained in plain words, one lesson per part. |
+| [`docs/LESSONS.md`](docs/LESSONS.md) | Every mistake made while building it, and the rule that now prevents it. |
+| [`examples/`](examples) | Small developer tools for testing the microphone, voices and history. |
 
-See [`CODE-SIGNING-POLICY.md`](CODE-SIGNING-POLICY.md).
+## Bugs, ideas and security
 
-## Licence
+- **Found a bug or have an idea?** [Open an issue](https://github.com/musahyderr/quiettype/issues/new/choose).
+  Say which system you're on and which voice you use.
+- **Found a security problem?** Please don't post it publicly; see [SECURITY.md](SECURITY.md).
+- **Want to change the code?** Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
-Quiet Type is free software under the [GNU General Public License v3.0 or later](LICENSE).
-The libraries it uses keep their own licences; the installer carries all of them in
-`THIRD-PARTY-NOTICES.txt`.
+How releases are built, approved and signed is set out in the
+[code signing policy](CODE-SIGNING-POLICY.md).
+
+## Licences
+
+Quiet Type is free software: you can use, study, share and change it under the
+[GNU General Public License, version 3 or later](LICENSE). The parts it is built from keep their
+own licences:
+
+| Part | Licence | Where |
+| --- | --- | --- |
+| Quiet Type's own code | GPL-3.0-or-later | [`LICENSE`](LICENSE) |
+| Rust libraries compiled into the app | Each library's own licence (MIT, Apache 2.0 and others) | `THIRD-PARTY-NOTICES.txt` in every release, generated by [`scripts/notices.py`](scripts/notices.py) |
+| sherpa-onnx speech engine | Apache 2.0 | `THIRD-PARTY-NOTICES.txt` |
+| whisper.cpp speech engine | MIT | `THIRD-PARTY-NOTICES.txt` |
+| ONNX Runtime (Microsoft) | MIT | `THIRD-PARTY-NOTICES.txt` |
+| Manrope and Instrument Serif fonts | SIL Open Font License 1.1 | [`ui/fonts/`](ui/fonts) |
+| OpenCC character tables | Apache 2.0 | [`assets/opencc/LICENSE`](assets/opencc/LICENSE) |
+| Timing clip from FLEURS (Google) | CC BY 4.0 | [`assets/CREDITS.md`](assets/CREDITS.md) |
+| Voices (downloaded separately) | Each voice's own licence | [Languages and voices](#languages-and-voices) |
+
+The installer copies `THIRD-PARTY-NOTICES.txt` onto your computer with the app.
