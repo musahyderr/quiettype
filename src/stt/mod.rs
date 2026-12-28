@@ -56,6 +56,10 @@ pub trait Transcriber: Send {
     /// Your word list (block 13): names and terms to lean towards in the next clips.
     /// Engines that can't use hints simply ignore it.
     fn use_words(&mut self, _words: &[String]) {}
+    /// Does it hear a few seconds of speech better together with what was said before them?
+    fn hears_better_together(&self) -> bool {
+        false
+    }
 }
 
 use std::path::Path;
@@ -119,9 +123,15 @@ pub fn device_override() -> Option<Device> {
 }
 
 /// Can this model run on the graphics card here? Needs the `gpu` build and Vulkan on this PC
-/// (and not `MELLO_DEVICE=cpu`). Whisper only; Parakeet stays on the CPU.
+/// (and not `MELLO_DEVICE=cpu`). Whisper only; Parakeet stays on the CPU. Cohere's helper
+/// program brings its own Vulkan, so it may always try: `setup::load_fastest` times it, and
+/// falls back to the processor if there is no usable card.
 pub fn can_use_gpu(info: &ModelInfo) -> bool {
-    info.family == "whisper" && vulkan_ready()
+    match info.family {
+        "whisper" => vulkan_ready(),
+        "cohere" => device_override() != Some(Device::Cpu),
+        _ => false,
+    }
 }
 
 /// Is Vulkan usable here? Always false in builds without the `gpu` feature.
@@ -132,9 +142,13 @@ fn vulkan_ready() -> bool {
     return false;
 }
 
-/// Whether this version of mello has an engine for a model family.
+/// Whether this version of mello has an engine for a model family. Cohere needs a helper
+/// program that not every copy of Quiet Type comes with.
 pub fn can_run(family: &str) -> bool {
-    matches!(family, "whisper" | "parakeet" | "sense_voice" | "dolphin" | "omnilingual" | "cohere")
+    match family {
+        "cohere" => crate::llama::program().is_some(),
+        _ => matches!(family, "whisper" | "parakeet" | "sense_voice" | "dolphin" | "omnilingual"),
+    }
 }
 
 /// Loads the right engine for a catalog model from `dir` (its folder under `models\`).
@@ -186,7 +200,11 @@ pub fn load_checked_on(info: &ModelInfo, dir: &Path, language: &str, device: Dev
         "parakeet" => Ok(Box::new(parakeet::ParakeetEngine::load(info.id, dir)?)),
         "omnilingual" => Ok(Box::new(omnilingual::OmnilingualEngine::load(info.id, dir)?)),
         "dolphin" => Ok(Box::new(dolphin::DolphinEngine::load(info.id, dir)?)),
-        "cohere" => Ok(Box::new(cohere::CohereEngine::load(info.id, dir, language)?)),
+        "cohere" => {
+            let [text, speech] = info.files else { anyhow::bail!("{} should have two files", info.display_name) };
+            let device = if gpu { Device::Gpu } else { Device::Cpu };
+            Ok(Box::new(cohere::CohereEngine::load(info.id, &dir.join(text.name), &dir.join(speech.name), language, device)?))
+        }
         "sense_voice" => Ok(Box::new(sense_voice::SenseVoiceEngine::load(info.id, dir, language)?)),
         other => anyhow::bail!("Quiet Type can't run {other} models yet"),
     }

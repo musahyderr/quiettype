@@ -35,6 +35,30 @@ use wry::{WebContext, WebView, WebViewBuilder};
 use super::Status;
 
 const PAGE: &str = include_str!("../../ui/pill.html");
+/// The older pill, a drop of mercury, for people who pick it.
+const MERCURY: &str = include_str!("../../ui/pill-mercury.html");
+/// The colours the older pill comes in.
+pub const OLD_PILLS: [&str; 4] = ["prism", "candy", "lagoon", "aero"];
+
+/// The page to show: the older pill in the colours `old`, or else the silk one in `theme`.
+fn page_for(theme: &str, old: Option<&str>) -> String {
+    match old {
+        Some(colours) => MERCURY
+            .replace("PILL_THEME", colours)
+            .replace("I18N_JS", &crate::i18n::script())
+            .replace("PILL_LANG", crate::i18n::current()),
+        None => page(theme),
+    }
+}
+
+/// The page with its silk, font and words built in, starting in this colour theme.
+fn page(theme: &str) -> String {
+    PAGE.replace("PILL_THEME", theme)
+        .replace("FONT_TEXT", &super::window::text_font())
+        .replace("SILK_JS", super::window::SILK)
+        .replace("I18N_JS", &crate::i18n::script())
+        .replace("PILL_LANG", crate::i18n::current())
+}
 
 /// The pill window's size, in logical pixels: room for the biggest card (360 × 146, when a
 /// long prompt has grown it) plus its glow. Clicks pass through all of it but the card.
@@ -65,6 +89,7 @@ impl Pill {
         target: &EventLoopWindowTarget<T>,
         context: &mut WebContext,
         theme: &str,
+        old: Option<&str>,
         on_cancel: impl Fn() + 'static,
     ) -> anyhow::Result<Self> {
         let builder = WindowBuilder::new()
@@ -100,7 +125,7 @@ impl Pill {
         let card = Rc::new(Cell::new(None));
         let page_card = card.clone();
         let builder = WebViewBuilder::new_with_web_context(context)
-            .with_html(PAGE.replace("PILL_THEME", theme).replace("I18N_JS", &crate::i18n::script()).replace("PILL_LANG", crate::i18n::current()))
+            .with_html(page_for(theme, old))
             .with_transparent(true)
             .with_focused(false)
             // MELLO_PILL_STATS=1 prints the pill's frame rate and drawing cost.
@@ -108,6 +133,7 @@ impl Pill {
             // frame rate and drawing cost.
             .with_ipc_handler(move |req| match PageMessage::read(req.body()) {
                 PageMessage::Cancel => on_cancel(),
+                PageMessage::Finish => crate::control::finish_now(),
                 PageMessage::Card(rect) => page_card.set(rect),
                 PageMessage::Stats(text) => {
                     if std::env::var_os("MELLO_PILL_STATS").is_some() {
@@ -195,9 +221,12 @@ impl Pill {
         self.run(call);
     }
 
-    /// The colour theme picked in the app window: the pill's glow and glass follow it.
-    pub fn set_theme(&self, name: &str) {
-        self.run(&format!("pill.theme({})", js_string(name)));
+    /// Another pill was picked in the app window: the silk one in `theme`, or an older one.
+    pub fn set_look(&self, theme: &str, old: Option<&str>) {
+        self.card.set(None);
+        if let Err(e) = self.view.load_html(&page_for(theme, old)) {
+            println!("Couldn't change the pill: {e}");
+        }
     }
 
     /// The app language changed: the pill's own words follow it.
@@ -212,6 +241,11 @@ impl Pill {
     /// Cancelled (by Escape, or the × itself): the pill goes away.
     pub fn cancel(&self) {
         self.run("pill.cancel()");
+    }
+
+    /// Listening without the key held: a click on the pill now finishes too.
+    pub fn show_hands_free(&self) {
+        self.run("pill.hands()");
     }
 
     pub fn show_partial(&self, text: &str) {
@@ -245,15 +279,19 @@ fn js_string(text: &str) -> String {
 #[derive(Debug, PartialEq)]
 enum PageMessage {
     Cancel,
+    Finish,
     Card(Option<CardRect>),
     Stats(String),
 }
 
 impl PageMessage {
-    /// "cancel", "card:x,y,w,h", "card:none", or anything else (a stats line).
+    /// "cancel", "finish", "card:x,y,w,h", "card:none", or anything else (a stats line).
     fn read(body: &str) -> Self {
         if body == "cancel" {
             return Self::Cancel;
+        }
+        if body == "finish" {
+            return Self::Finish;
         }
         if let Some(rest) = body.strip_prefix("card:") {
             let n: Vec<f64> = rest.split(',').filter_map(|v| v.trim().parse().ok()).collect();
@@ -361,6 +399,7 @@ mod tests {
     #[test]
     fn page_messages_are_read() {
         assert_eq!(PageMessage::read("cancel"), PageMessage::Cancel);
+        assert_eq!(PageMessage::read("finish"), PageMessage::Finish);
         assert_eq!(PageMessage::read("card:40,96,300,52"), PageMessage::Card(Some([40.0, 96.0, 300.0, 52.0])));
         assert_eq!(PageMessage::read("card:none"), PageMessage::Card(None));
         assert_eq!(PageMessage::read("card:1,2"), PageMessage::Card(None), "a broken rect means no card");
@@ -378,10 +417,14 @@ mod tests {
 
     #[test]
     fn the_page_offers_every_call_rust_makes() {
-        for call in ["listen()", "level(v)", "partial(t)", "work()", "typed(", "problem(t)", "idle()", "cancel()"] {
-            assert!(PAGE.contains(call), "ui/pill.html is missing pill.{call}");
+        for blank in ["PILL_THEME", "I18N_JS", "PILL_LANG"] {
+            assert!(!page_for("prism", Some("candy")).contains(blank), "{blank} is filled in the older pill");
         }
-        for message in ["\"cancel\"", "`card:"] {
+        for call in ["listen()", "level(v)", "partial(t)", "work()", "typed(", "problem(t)", "idle()", "cancel()", "hands()"] {
+            assert!(PAGE.contains(call), "ui/pill.html is missing pill.{call}");
+            assert!(MERCURY.contains(call), "ui/pill-mercury.html is missing pill.{call}");
+        }
+        for message in ["\"cancel\"", "\"finish\"", "`card:"] {
             assert!(PAGE.contains(message), "ui/pill.html never sends {message}");
         }
     }
@@ -389,23 +432,12 @@ mod tests {
     #[test]
     fn the_pill_wears_the_same_colours_as_the_window() {
         assert!(PAGE.contains("useTheme(\"PILL_THEME\")"), "the pill must start in the saved theme");
-        // The pill's glow colours must be the ones the app window shows for each theme.
-        let numbers = |s: &str| -> Vec<u32> {
-            s.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).filter_map(|n| n.parse().ok()).collect()
-        };
-        let between = |text: &'static str, from: &str, to: &str| -> &'static str {
-            let a = text.find(from).unwrap_or_else(|| panic!("{from}")) + from.len();
-            &text[a..a + text[a..].find(to).unwrap()]
-        };
-        let app = include_str!("../../ui/app.html");
-        let scenes = include_str!("../../ui/scenes.js");
-        let glows = between(PAGE, "const THEME_GLOWS = {", "};");
-        assert_eq!(numbers(between(glows, "prism:", "\n")), numbers(between(app, "pill: [", "] }")), "prism");
-        for theme in ["candy", "lagoon", "aero"] {
-            let pill = numbers(between(glows, &format!("{theme}:"), "\n"));
-            let scene = numbers(between(between(scenes, "const SCENE_GLOWS = {", "\n};"), &format!("{theme}: ["), "\n  ]"));
-            assert_eq!(pill, scene, "{theme}");
+        // Both pages take their colours from ui/silk.js; neither keeps a list of its own.
+        assert!(PAGE.contains("SILK_JS") && include_str!("../../ui/app.html").contains("SILK_JS"));
+        let page = page("lagoon");
+        assert!(page.contains("useTheme(\"lagoon\")") && page.contains("const SILK_THEMES"));
+        for blank in ["SILK_JS", "FONT_TEXT", "I18N_JS", "PILL_LANG"] {
+            assert!(!page.contains(blank), "{blank} is filled in");
         }
-        assert_eq!(numbers(glows).len(), 4 * 6 * 3, "four themes, six colours each");
     }
 }

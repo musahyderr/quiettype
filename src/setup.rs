@@ -32,6 +32,10 @@ pub fn options_for_laptop(lang: &str, power: crate::hardware::Power) -> Vec<&'st
         let m = options.remove(i);
         options.insert(0, m);
     }
+    // No longer offered, but on this laptop: it stays in the list, so it can be used or deleted.
+    options.extend(catalog::for_language(lang).into_iter().filter(|m| {
+        catalog::retired(lang, m.id) && crate::stt::can_run(m.family) && is_downloaded(m)
+    }));
     options
 }
 
@@ -138,7 +142,7 @@ pub fn load_fastest_timed(
     }
     let key = device_key(info.id);
     if let Some(device) = repo::get_setting(conn, &key)?.and_then(|v| v.as_str().and_then(Device::parse)) {
-        return Ok((load_engine_on(info, dir, language, device)?, device));
+        return or_processor(device, |d| load_engine_on(info, dir, language, d));
     }
 
     println!("Checking once whether the graphics card is faster than the processor for this model...");
@@ -170,19 +174,36 @@ pub fn load_fastest_timed(
     Ok((engine, device))
 }
 
-/// Loads a model; if that fails (a file missing or damaged on disk), repairs it once and
-/// tries again. Without this, a damaged file would stop mello on every start.
+/// Checks a model's files, fetches them again if one is missing or damaged, then loads it.
+/// Good files that won't load (too little memory, say) are never fetched again: that would
+/// cost you the whole download and fail the same way.
 pub fn load_with_repair<T>(
-    mut load: impl FnMut() -> anyhow::Result<T>,
-    mut repair: impl FnMut() -> anyhow::Result<()>,
+    mut check: impl FnMut() -> anyhow::Result<()>,
+    load: impl FnOnce() -> anyhow::Result<T>,
+    repair: impl FnOnce() -> anyhow::Result<()>,
 ) -> anyhow::Result<T> {
-    match load() {
-        Ok(engine) => Ok(engine),
-        Err(first) => {
-            println!("The model's files are missing or damaged ({first:#}). Fetching them again...");
-            repair().map_err(|e| e.context(format!("Couldn't repair the model ({first:#})")))?;
-            load()
+    if let Err(first) = check() {
+        println!("The model's files are missing or damaged ({first:#}). Fetching them again...");
+        repair().map_err(|e| e.context(format!("Couldn't repair the model ({first:#})")))?;
+        check()?;
+    }
+    load()
+}
+
+/// Loads on the device saved for this laptop. A graphics card that worked last time can be gone
+/// (unplugged, a new driver, its memory full): then the processor does it, this time.
+fn or_processor<T>(
+    device: crate::stt::Device,
+    mut load: impl FnMut(crate::stt::Device) -> anyhow::Result<T>,
+) -> anyhow::Result<(T, crate::stt::Device)> {
+    use crate::stt::Device;
+    match load(device) {
+        Ok(engine) => Ok((engine, device)),
+        Err(e) if device == Device::Gpu => {
+            println!("  The graphics card couldn't run it this time ({e:#}); using the processor.");
+            Ok((load(Device::Cpu)?, Device::Cpu))
         }
+        Err(e) => Err(e),
     }
 }
 
@@ -301,39 +322,52 @@ mod tests {
     }
 
     #[test]
-    fn english_offers_three_with_parakeet_recommended_first() {
+    fn english_offers_cohere_first_but_only_with_its_engine() {
         let offered = offered("en");
-        assert_eq!(offered.len(), 3);
-        assert_eq!(offered[0].id, "parakeet-tdt-0.6b-v2-en");
-        assert!(offered[0].recommended_in("en"));
+        let cohere = offered.iter().filter(|m| m.family == "cohere").count();
+        assert_eq!(cohere, if crate::llama::program().is_some() { 1 } else { 0 });
+        assert_eq!(offered.len() - cohere, 2);
+        assert_eq!(offered[0].id, if cohere > 0 { "cohere-transcribe-2.0-nano-q8" } else { "parakeet-tdt-0.6b-v2-en" });
     }
 
-    // Review finding: a damaged model used to lock you out until you found --choose-model.
+    /// A damaged voice used to stop every start: now it is fetched once and loads.
     #[test]
-    fn damaged_model_is_repaired_once_then_loads() {
-        let mut loads = 0;
-        let mut repairs = 0;
+    fn a_damaged_model_is_fetched_once_then_loads() {
+        let (mut checks, mut repairs) = (0, 0);
         let got = load_with_repair(
-            || { loads += 1; if loads == 1 { anyhow::bail!("doesn't match its fingerprint") } else { Ok("engine") } },
+            || { checks += 1; if checks == 1 { anyhow::bail!("damaged") } else { Ok(()) } },
+            || Ok("engine"),
             || { repairs += 1; Ok(()) },
         )
         .unwrap();
-        assert_eq!((got, loads, repairs), ("engine", 2, 1));
+        assert_eq!((got, checks, repairs), ("engine", 2, 1));
     }
 
     #[test]
-    fn healthy_model_is_not_downloaded_again() {
+    fn good_files_that_will_not_load_are_not_downloaded_again() {
         let mut repairs = 0;
-        let got = load_with_repair(|| Ok(7), || { repairs += 1; Ok(()) }).unwrap();
-        assert_eq!((got, repairs), (7, 0));
+        let got = load_with_repair::<()>(|| Ok(()), || anyhow::bail!("bad allocation"), || { repairs += 1; Ok(()) });
+        assert!(got.unwrap_err().to_string().contains("bad allocation"));
+        assert_eq!(load_with_repair(|| Ok(()), || Ok(7), || { repairs += 1; Ok(()) }).unwrap(), 7);
+        assert_eq!(repairs, 0);
     }
 
     #[test]
     fn failed_repair_says_what_happened() {
-        let err = load_with_repair::<()>(|| anyhow::bail!("file missing"), || anyhow::bail!("no internet"))
-            .unwrap_err();
+        let err = load_with_repair::<()>(|| anyhow::bail!("file missing"), || Ok(()), || anyhow::bail!("no internet")).unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("file missing") && msg.contains("no internet"), "{msg}");
+    }
+
+    #[test]
+    fn a_graphics_card_that_is_gone_hands_over_to_the_processor() {
+        use crate::stt::Device;
+        let gone = |d| if d == Device::Gpu { anyhow::bail!("no card") } else { Ok(5) };
+        assert!(matches!(or_processor(Device::Gpu, gone), Ok((5, Device::Cpu))));
+        assert!(matches!(or_processor(Device::Gpu, |_| Ok(6)), Ok((6, Device::Gpu))));
+        let mut tries = 0;
+        assert!(or_processor::<()>(Device::Cpu, |_| { tries += 1; anyhow::bail!("no") }).is_err());
+        assert_eq!(tries, 1);
     }
 
     /// Review focus: switching to German must not keep using the English-only model.
@@ -350,17 +384,17 @@ mod tests {
     #[test]
     fn the_laptop_pick_is_listed_first() {
         use crate::hardware::Power;
-        let low = options_for_laptop("ur", Power::Low);
-        assert_eq!(low[0].id, "whisper-large-v3-turbo-q5");
+        let low = options_for_laptop("ar", Power::Low);
+        assert_eq!(low[0].id, "omnilingual-300m");
         assert_eq!(low.len(), 2, "the other model is still offered");
-        assert_eq!(options_for_laptop("ur", Power::High)[0].id, "whisper-large-v3-turbo-q8");
+        assert_eq!(options_for_laptop("ar", Power::High)[0].id, "whisper-large-v3-turbo-q8");
     }
 
     /// Review finding: a saved language that is no longer offered crashed mello at start-up.
     #[test]
     fn saved_language_is_kept_only_while_offered() {
         assert_eq!(saved_language_if_offered(Some("de")).as_deref(), Some("de"));
-        assert_eq!(saved_language_if_offered(Some("sv")), None, "Swedish failed the check: ask again");
+        assert_eq!(saved_language_if_offered(Some("lv")), None, "Latvian failed the check: ask again");
         assert_eq!(saved_language_if_offered(Some("xx")), None);
         assert_eq!(saved_language_if_offered(None), None);
     }

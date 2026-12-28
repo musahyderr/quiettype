@@ -1,6 +1,6 @@
 //! Block 2: the microphone. Records while the talk key is held.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 
 use anyhow::Context;
@@ -35,8 +35,38 @@ pub struct Recorder {
     recording: Arc<AtomicBool>,
     /// Set by cpal's error callback when Windows says the device is gone (e.g. unplugged).
     failed: Arc<AtomicBool>,
+    /// When sound last arrived (see `Pulse`).
+    pulse: Arc<Pulse>,
     sample_rate: u32,
     channels: u16,
+}
+
+/// Notices a microphone that went quiet without a word, as after the laptop slept. An open one
+/// sends sound about every 10 ms, recording or not, so a long gap means trouble. Measured with
+/// the clock on the wall: the other kind stands still during sleep on some systems.
+/// 0 until the first sound: some microphones send nothing while they are silent, and those must
+/// not be opened again and again.
+struct Pulse(AtomicU64);
+
+/// Longer than any hiccup of a busy laptop, shorter than any sleep.
+const TOO_LONG_MS: u64 = 3000;
+
+impl Pulse {
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    }
+
+    /// Sound arrived at `now`. False if it hadn't for too long: the stream lived through a sleep
+    /// and can't be trusted (it may send only silence).
+    fn beat(&self, now: u64) -> bool {
+        let last = self.0.swap(now, Ordering::Relaxed);
+        last == 0 || now.saturating_sub(last) < TOO_LONG_MS
+    }
+
+    fn stopped(&self, now: u64) -> bool {
+        let last = self.0.load(Ordering::Relaxed);
+        last != 0 && now.saturating_sub(last) >= TOO_LONG_MS
+    }
 }
 
 /// Every microphone Windows knows about, with its name, plus the name of the default one.
@@ -98,13 +128,14 @@ impl Recorder {
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let recording = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
+        let pulse = Arc::new(Pulse(AtomicU64::new(0)));
 
         // Microphones hand over numbers in different formats; we convert all of them to f32.
         let stream = match supported.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &buffer, &recording, &failed),
-            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &recording, &failed),
-            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &recording, &failed),
-            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &recording, &failed),
+            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &recording, &failed, &pulse),
             other => anyhow::bail!("This microphone uses a sound format Quiet Type can't read yet: {other:?}"),
         }?;
         stream.play().context("Couldn't start the microphone")?;
@@ -114,14 +145,16 @@ impl Recorder {
             buffer,
             recording,
             failed,
+            pulse,
             sample_rate: config.sample_rate,
             channels: config.channels,
         })
     }
 
-    /// True once Windows has said this microphone is gone; it must be reopened.
+    /// True once Windows has said this microphone is gone, or it stopped sending sound (the
+    /// laptop slept); it must be reopened.
     pub fn failed(&self) -> bool {
-        self.failed.load(Ordering::SeqCst)
+        self.failed.load(Ordering::SeqCst) || self.pulse.stopped(Pulse::now_ms())
     }
 
     /// Starts saving sound (throws away anything from before). Room for a minute of sound
@@ -286,6 +319,7 @@ fn build<T>(
     buffer: &Arc<Mutex<Vec<f32>>>,
     recording: &Arc<AtomicBool>,
     failed: &Arc<AtomicBool>,
+    pulse: &Arc<Pulse>,
 ) -> anyhow::Result<cpal::Stream>
 where
     T: SizedSample,
@@ -293,6 +327,7 @@ where
 {
     let buffer = Arc::clone(buffer);
     let recording = Arc::clone(recording);
+    let (pulse, slept) = (Arc::clone(pulse), Arc::clone(failed));
     // The microphone's thread must never wait: if Windows' audio thread is held up, sound is
     // lost ("buffer overrun"). So if mello is busy reading the buffer (a preview copying it),
     // this batch waits here and joins the next one, about 10 ms later.
@@ -300,6 +335,9 @@ where
     let stream = device.build_input_stream(
         *config,
         move |data: &[T], _info: &cpal::InputCallbackInfo| {
+            if !pulse.beat(Pulse::now_ms()) {
+                slept.store(true, Ordering::SeqCst);
+            }
             if !recording.load(Ordering::Relaxed) {
                 waiting.clear();
                 return;
@@ -324,6 +362,21 @@ where
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    #[test]
+    fn a_microphone_that_slept_is_noticed() {
+        use super::{AtomicU64, Pulse, TOO_LONG_MS};
+        let pulse = Pulse(AtomicU64::new(0));
+        assert!(!pulse.stopped(1_000_000), "never sent anything: nothing to miss");
+        assert!(pulse.beat(1_000_000));
+        assert!(pulse.beat(1_000_010), "sound every 10 ms");
+        assert!(pulse.beat(1_000_900), "a hiccup is fine");
+        assert!(!pulse.stopped(1_001_000));
+        assert!(pulse.stopped(1_000_900 + TOO_LONG_MS), "nothing came any more");
+        assert!(!pulse.beat(1_000_900 + 60_000), "it came back after a minute's sleep: open it afresh");
+        assert!(pulse.beat(1_000_900 + 60_010));
+        assert!(pulse.beat(5), "the clock was set back: not a sleep");
+    }
 
     #[test]
     fn microphone_verdicts() {

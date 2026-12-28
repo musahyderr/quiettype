@@ -25,7 +25,22 @@ every result, including the failures. The code's copy of the passes is `catalog:
 
 ## Results (December 2026)
 
-### Offered: 32 languages
+### Offered: 35 languages
+
+Whisper used to write a sentence twice now and then, because its window was cut close to the
+clip. Since 25 December 2026 it listens again with the full window when that happens. Retested
+with that fix (Greek 14.6%, Urdu 23.4%; the rest as in the table below):
+
+| Model | Passed |
+|---|---|
+| Whisper turbo | Vietnamese 8.2%, Indonesian 10.2%, Swedish 14.3%, Romanian 15.0%, Korean 19.6%, Arabic 20.7% (not offered: Arabic has two voices already) |
+| Whisper small (190 MB) | Spanish 4.2%, German 7.7%, Italian 8.5%, Portuguese 12.9%, Ukrainian 14.3%, Indonesian 16.0%, Russian 16.4%, French 18.8%, Polish 19.7%, Finnish 21.6%, Dutch 24.9% |
+
+Whisper small failed Arabic 29.6%, Swedish 31.0%, Urdu 34.1%, Korean 35.6%, Czech 35.6%, Bulgarian
+35.9%, Croatian 36.5%, Romanian 36.6%, Slovak 40.0%, Greek 40.0%, Danish 41.4%, Slovenian 52.9%,
+Estonian 56.5% and Hungarian 67.1%. Whisper turbo still fails Hindi (31.4%).
+
+### Earlier results
 
 | Language | Model | Error | Time per clip |
 |---|---|---|---|
@@ -70,23 +85,24 @@ every result, including the failures. The code's copy of the passes is `catalog:
 \* Measured while something else was using the laptop. Hindi's time on an idle laptop was
 about a third of its time on a busy one.
 
-### Not offered: 11 languages
+Two voices passed but are no longer offered, because another does as well or better: Cohere
+Transcribe 2 (3.6%, like Nano, at 2.3 GB) and Whisper small for English. Whoever has one keeps
+it. Where a language has a choice, the app marks the smallest download.
+
+### Not offered: 8 languages
 
 | Language | Best result | Why it's hidden |
 |---|---|---|
 | Latvian | 35.5% (Whisper turbo), 58.5% (Parakeet v3) | over 25% |
 | Lithuanian | 32.3% (Parakeet v3), 55.3% (Whisper turbo) | over 25% |
 | Maltese | 39.9% (Parakeet v3), 74.9% (Whisper turbo) | over 25% |
-| Swedish | 31.1% (Parakeet v3), 44.3% (Whisper turbo) | over 25% |
 | Tamil | 48.1% (Omnilingual large), 56.3% (Omnilingual), 69.6% (Dolphin) | over 25% |
 | Marathi | 36.6% (Omnilingual large), 51.8% (Omnilingual), 66.2% (Dolphin) | over 25% |
 | Bengali | 31.9% (Omnilingual large), 87.7% (Whisper turbo) | over 25% |
-| Vietnamese | 25.1% (Dolphin) | just over 25% |
 | Persian | 27.1% (Omnilingual) | over 25% |
-| Romanian | 27.7% (Parakeet v3) | over 25% |
 | Punjabi | 29.4% (Omnilingual large), 41.0% (Omnilingual) | over 25% |
 
-Vietnamese came closest (25.1%). These stay hidden because the bar is the same for every
+These stay hidden because the bar is the same for every
 language. A test on more clips, or on a speaker's own recordings, could bring them in.
 
 Hindi's Whisper turbo voices (28.6% and 28.8%) are hidden too; Hindi keeps the larger
@@ -108,7 +124,6 @@ Omnilingual (23.1%).
 The old Quiet Type used Whisper small for Hindi and Urdu. On this test, it gets about two
 words in three wrong in Hindi.
 
-Whisper small was never checked for the European languages, so it isn't offered for them.
 A model is offered only for the languages it has passed.
 
 ## SenseVoice and Cantonese

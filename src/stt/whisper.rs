@@ -14,7 +14,20 @@ const NO_SPEECH_LIMIT: f32 = 0.6;
 /// frames a second, plus 64 spare) measured 2.5x faster on Hindi and Urdu with the same accuracy.
 fn window_for(samples: usize) -> i32 {
     let frames = (samples as f32 / 16_000.0 * 50.0).ceil() as i32 + 64;
-    frames.min(1500)
+    frames.min(FULL_WINDOW)
+}
+
+/// Whisper's whole 30-second window.
+const FULL_WINDOW: i32 = 1500;
+
+/// Does a long phrase (20 letters, about four words) come twice? With a window cut to the clip,
+/// Whisper sometimes writes the whole sentence again. Letters, not words, so it also works for
+/// languages without spaces.
+fn says_it_twice(text: &str) -> bool {
+    const PHRASE: usize = 20;
+    let letters: Vec<char> = text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    let mut first_at = std::collections::HashMap::new();
+    letters.windows(PHRASE).enumerate().any(|(i, phrase)| i - *first_at.entry(phrase).or_insert(i) >= PHRASE)
 }
 
 /// The most text pieces ("tokens") Whisper may write for a clip of `samples` (16 kHz).
@@ -54,13 +67,14 @@ impl WhisperEngine {
     }
 }
 
-impl Transcriber for WhisperEngine {
-    fn transcribe(&mut self, audio_16k: &[f32]) -> anyhow::Result<String> {
+impl WhisperEngine {
+    /// One pass over the clip, encoding `window` frames.
+    fn listen(&self, audio_16k: &[f32], window: i32) -> anyhow::Result<String> {
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some(&self.language)); // we know the language: don't make Whisper guess
         params.set_n_threads(self.threads);
         params.set_no_context(true); // each clip stands alone
-        params.set_audio_ctx(window_for(audio_16k.len()));
+        params.set_audio_ctx(window);
         params.set_max_tokens(tokens_for(audio_16k.len()));
         params.set_print_special(false);
         params.set_print_progress(false);
@@ -84,6 +98,16 @@ impl Transcriber for WhisperEngine {
             text.push(segment.to_str_lossy()?.trim().to_string());
         }
         Ok(text.join(" "))
+    }
+}
+
+impl Transcriber for WhisperEngine {
+    fn transcribe(&mut self, audio_16k: &[f32]) -> anyhow::Result<String> {
+        let window = window_for(audio_16k.len());
+        let text = self.listen(audio_16k, window)?;
+        // Said twice, or written twice? The full window is slower but doesn't start over, so it
+        // is asked only then, and what you really said twice stays.
+        if window < FULL_WINDOW && says_it_twice(&text) { self.listen(audio_16k, FULL_WINDOW) } else { Ok(text) }
     }
 
     fn model_id(&self) -> &str {
@@ -120,6 +144,14 @@ mod tests {
         assert_eq!(tokens_for(8_000), 22); // half a second: a few words at most
         assert_eq!(tokens_for(16_000 * 10), 136); // ten seconds: room for fast speech
         assert!(tokens_for(16_000 * 30) < 448, "under Whisper's own limit for a full window");
+    }
+
+    #[test]
+    fn a_sentence_written_twice_is_noticed() {
+        assert!(says_it_twice("Di kepulauan dan danau, Anda tidak perlu kapal. Di kepulauan dan danau, Anda tidak"));
+        assert!(!says_it_twice("Tell Sam the meeting is on Monday, and tell Sam to bring the budget."));
+        assert!(!says_it_twice("no no no, wait, wait"));
+        assert!(!says_it_twice(""));
     }
 
     #[test]

@@ -15,10 +15,11 @@ use windows::core::PCWSTR;
 pub const SETTING: &str = "sounds";
 
 /// How much of the start of each recording to skip while sounds are on, so the microphone
-/// never hears the start sound (the sound is 0.09 s long).
-pub const START_SOUND_SECS: f32 = 0.10;
+/// never hears the start sound. It is 0.09 s long but leaves the speakers late: in real
+/// recordings it sat at 0.12 to 0.24 s, louder than the voice, so quiet words weren't turned up.
+pub const START_SOUND_SECS: f32 = 0.26;
 
-static ON: AtomicBool = AtomicBool::new(true);
+static ON: AtomicBool = AtomicBool::new(false);
 
 pub fn set_on(on: bool) {
     ON.store(on, Ordering::Relaxed);

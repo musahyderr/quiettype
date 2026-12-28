@@ -19,27 +19,41 @@ pub const KEEP: usize = 7;
 /// The rate recordings are kept at: enough for speech, a third of a microphone's usual size.
 const RATE: u32 = 16_000;
 
-/// The sound of the dictation being finished now, with its session number.
-static PENDING: Mutex<Option<(u64, Vec<f32>)>> = Mutex::new(None);
+/// A finished dictation that isn't typed yet. There can be two: tidying takes a moment, and
+/// you may have spoken again meanwhile.
+struct Held {
+    session: u64,
+    audio: Vec<f32>,
+    /// The window you were in when you let go (0 if the system won't say).
+    window: isize,
+}
+static PENDING: Mutex<Vec<Held>> = Mutex::new(Vec::new());
+
+fn pending() -> std::sync::MutexGuard<'static, Vec<Held>> {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Holds a finished recording (as 16 kHz mono) until its text is typed.
 pub fn hold_audio(session: u64, rec: &Recording) {
     let mono = crate::audio::prep::to_mono(&rec.samples, rec.channels);
     let audio = crate::audio::prep::resample(&mono, rec.sample_rate, RATE).unwrap_or(mono);
-    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((session, audio));
+    pending().push(Held { session, audio, window: crate::foreground::front_window() });
 }
 
-/// The held sound of `session`, if it is the one held. Whatever was held is let go.
-pub fn take_audio(session: u64) -> Option<Vec<f32>> {
-    match PENDING.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        Some((s, audio)) if s == session => Some(audio),
-        _ => None,
-    }
+/// The held sound of `session` and the window it was meant for. Older ones are let go: they
+/// are finished in order, so nobody is waiting for them any more.
+pub fn take_audio(session: u64) -> Option<(Vec<f32>, isize)> {
+    let mut held = pending();
+    held.retain(|h| h.session >= session);
+    let at = held.iter().position(|h| h.session == session)?;
+    let h = held.remove(at);
+    Some((h.audio, h.window))
 }
 
-/// Lets go of a held sound (the dictation was cancelled or gave no words).
-pub fn drop_audio() {
-    PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
+/// The oldest held sound and its session, let go: dictations end in the order they were spoken.
+pub fn drop_audio() -> Option<(u64, Vec<f32>)> {
+    let mut held = pending();
+    (!held.is_empty()).then(|| held.remove(0)).map(|h| (h.session, h.audio))
 }
 
 /// The folder the recordings are kept in.
@@ -83,13 +97,18 @@ pub fn prune(conn: &Connection) -> anyhow::Result<usize> {
     Ok(gone)
 }
 
-/// Deletes one dictation, its text and its sound, for good.
+/// Deletes one dictation, its text and its sound, for good. The sound goes first: if another
+/// program is using it, the row stays in History so you can try again.
 pub fn delete(conn: &Connection, id: i64) -> anyhow::Result<()> {
-    repo::delete_transcript(conn, id)?;
-    match std::fs::remove_file(wav_path(id)) {
+    delete_with(conn, id, &wav_path(id))
+}
+
+fn delete_with(conn: &Connection, id: i64, wav: &std::path::Path) -> anyhow::Result<()> {
+    match std::fs::remove_file(wav) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
         _ => {}
     }
+    repo::delete_transcript(conn, id)?;
     wipe_leftovers(conn)
 }
 
@@ -101,7 +120,14 @@ pub fn wipe_leftovers(conn: &Connection) -> anyhow::Result<()> {
     if free > 0 {
         conn.execute_batch("VACUUM")?;
     }
-    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    // The first column says "busy": someone was still reading, so the log wasn't emptied.
+    for _ in 0..5 {
+        if conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0))? == 0 {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    println!("  (the database is busy: the last traces of deleted text go at the next start)");
     Ok(())
 }
 
@@ -139,9 +165,12 @@ fn downloads_folder() -> Option<PathBuf> {
     crate::linux::downloads_folder()
 }
 
-/// Copies the sound of dictation `id` to your Downloads folder and returns where it went.
-pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<PathBuf> {
-    let folder = downloads_folder().filter(|p| p.is_dir()).unwrap_or_else(crate::paths::data_dir);
+/// Copies the sound of dictation `id` to your Downloads folder and returns where it went, and
+/// whether that is Downloads (without one, it goes to Quiet Type's own folder).
+pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<(PathBuf, bool)> {
+    let downloads = downloads_folder().filter(|p| p.is_dir());
+    let there = downloads.is_some();
+    let folder = downloads.unwrap_or_else(crate::paths::data_dir);
     // "2026-12-15T16:50:02Z" becomes "Quiet Type 2026-12-15 16-50-02.wav".
     let stamp: String = created_at.trim_end_matches('Z').replace('T', " ").replace(':', "-");
     let mut to = folder.join(format!("Quiet Type {stamp}.wav"));
@@ -151,7 +180,7 @@ pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<PathBuf> {
         n += 1;
     }
     std::fs::copy(wav_path(id), &to)?;
-    Ok(to)
+    Ok((to, there))
 }
 
 #[cfg(test)]
@@ -166,7 +195,7 @@ mod tests {
         let mut ids = Vec::new();
         for text in [secret, "an ordinary note"] {
             ids.push(repo::insert_transcript(&conn, &NewTranscript {
-                duration_ms: 1_000, language: "en".into(), model_id: None, text: text.into(), latency_ms: 500, app_name: None,
+                duration_ms: 1_000, language: "en".into(), model_id: None, text: text.into(), latency_ms: 500, app_name: None, said: None,
             }).unwrap());
         }
         assert!(repo::delete_transcript(&conn, ids[0]).unwrap());
@@ -194,15 +223,48 @@ mod tests {
     #[test]
     fn only_the_held_session_is_given_back() {
         let rec = Recording { samples: vec![0.1; 4800], sample_rate: 48_000, channels: 1 };
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         hold_audio(7, &rec);
         assert!(take_audio(6).is_none(), "another dictation's sound is never saved");
-        assert!(take_audio(7).is_none(), "and asking for the wrong one let it go");
+        assert!(take_audio(8).is_none() && take_audio(7).is_none(), "an older one is let go");
         hold_audio(8, &rec);
-        let audio = take_audio(8).unwrap();
+        let audio = take_audio(8).unwrap().0;
         assert!((audio.len() as i64 - 1600).abs() < 20, "0.1 s at 16 kHz: {}", audio.len());
         hold_audio(9, &rec);
         drop_audio();
         assert!(take_audio(9).is_none());
+    }
+
+    /// These share the one place where sounds are held.
+    static ALONE: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_recording_in_use_keeps_its_row_until_it_can_go() {
+        use crate::db::repo::{self, NewTranscript};
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("a.db")).unwrap();
+        let id = repo::insert_transcript(&conn, &NewTranscript {
+            duration_ms: 1_000, language: "en".into(), model_id: None, text: "hi".into(), latency_ms: 5, app_name: None, said: None,
+        }).unwrap();
+        let wav = dir.path().join("1.wav");
+        // A folder can't be removed as a file: stands in for one another program holds.
+        std::fs::create_dir(&wav).unwrap();
+        assert!(delete_with(&conn, id, &wav).is_err());
+        assert!(repo::transcript(&conn, id).unwrap().is_some(), "still in History, to try again");
+        std::fs::remove_dir(&wav).unwrap();
+        std::fs::write(&wav, b"sound").unwrap();
+        delete_with(&conn, id, &wav).unwrap();
+        assert!(!wav.exists() && repo::transcript(&conn, id).unwrap().is_none());
+    }
+
+    #[test]
+    fn audit_speaking_again_keeps_both_recordings() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        let rec = |v| Recording { samples: vec![v; 1600], sample_rate: 16_000, channels: 1 };
+        hold_audio(101, &rec(0.1)); // still being tidied...
+        hold_audio(102, &rec(0.2)); // ...when you finish the next one
+        assert!(take_audio(101).is_some_and(|(a, _)| a[0] == 0.1), "the first one's sound");
+        assert!(take_audio(102).is_some_and(|(a, _)| a[0] == 0.2), "the second one's sound");
     }
 
     #[test]

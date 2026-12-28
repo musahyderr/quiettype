@@ -45,7 +45,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-fn hex(digest: &[u8]) -> String {
+pub(crate) fn hex(digest: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -116,8 +116,10 @@ fn download_file_until(
     }
     std::fs::create_dir_all(dir)?;
     let part = dir.join(format!("{name}.part"));
+    let size = || std::fs::metadata(&part).map_or(0, |m| m.len());
     let mut tries = 0;
     loop {
+        let had = size();
         match fetch_to(url, &part, size_bytes, sha256, progress, stop) {
             Ok(()) => {
                 std::fs::rename(&part, &dest).with_context(|| format!("saving {}", dest.display()))?;
@@ -132,11 +134,19 @@ fn download_file_until(
                 return Err(e);
             }
             Err(Fetch::Interrupted(e)) => {
-                tries += 1;
-                if tries >= 3 {
+                // Weak Wi-Fi drops a big download many times: as long as more of it arrives, go on.
+                tries = if size() > had { 1 } else { tries + 1 };
+                let refused = matches!(e.downcast_ref::<ureq::Error>(), Some(ureq::Error::StatusCode(400..=407 | 409..=428)));
+                if tries >= TRIES || refused {
                     return Err(e); // the part stays, to carry on from next time
                 }
-                std::thread::sleep(std::time::Duration::from_millis(400 * tries));
+                // 1, 2, 4, then 8 seconds, still listening for the ×.
+                for _ in 0..(10 << (tries - 1).min(3)) {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    std::thread::sleep(PAUSE);
+                }
             }
         }
     }
@@ -144,6 +154,10 @@ fn download_file_until(
 
 /// Why a download didn't finish: the connection (worth carrying on), the data (start again),
 /// or you stopped it.
+/// Tries in a row that brought nothing before giving up: about 40 seconds without internet.
+const TRIES: u32 = 8;
+const PAUSE: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 1 } else { 100 });
+
 enum Fetch {
     Interrupted(anyhow::Error),
     Bad(anyhow::Error),
@@ -210,9 +224,21 @@ fn fetch_to(url: &str, part: &Path, size_bytes: u64, sha256: &str, progress: &mu
     Ok(())
 }
 
-/// Downloads every file of a model into `models_dir/<model id>/`, writes one line to the
-/// privacy log, and records the model as installed.
+/// Downloads every file of a voice (see `fetch_files`) and records it as installed.
 pub fn download(
+    info: &ModelInfo,
+    models_dir: &Path,
+    conn: &Connection,
+    progress: &mut dyn FnMut(u64, u64),
+) -> anyhow::Result<PathBuf> {
+    let dir = fetch_files(info, models_dir, conn, progress)?;
+    record_model(conn, info)?;
+    Ok(dir)
+}
+
+/// Downloads every file of a model into `models_dir/<model id>/` and writes one line to the
+/// privacy log.
+pub fn fetch_files(
     info: &ModelInfo,
     models_dir: &Path,
     conn: &Connection,
@@ -237,7 +263,6 @@ pub fn download(
         }
         before += f.size_bytes;
     }
-    record_model(conn, info)?;
     Ok(dir)
 }
 
@@ -351,6 +376,27 @@ mod tests {
         assert!(result.is_err());
         assert!(!dir.path().join("m.bin").exists(), "no half file under the real name");
         assert_eq!(std::fs::read(dir.path().join("m.bin.part")).unwrap().len(), 100, "the 100 bytes are kept");
+    }
+
+    #[test]
+    fn a_connection_that_keeps_dropping_still_finishes() {
+        // Ten connections in a row, each hanging up after 100 more bytes.
+        let body: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/m.bin", listener.local_addr().unwrap());
+        let served = body.clone();
+        std::thread::spawn(move || {
+            for i in 0..10 {
+                let (mut s, _) = listener.accept().unwrap();
+                let _ = s.read(&mut [0u8; 2048]);
+                let status = if i == 0 { "200 OK" } else { "206 Partial Content" };
+                let _ = s.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n", 1000 - i * 100).as_bytes());
+                let _ = s.write_all(&served[i * 100..(i + 1) * 100]);
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = download_file(&url, dir.path(), "m.bin", 1000, &sha256_hex(&body), &mut |_, _| {}).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), body);
     }
 
     #[test]

@@ -24,6 +24,27 @@ static TALK_KEY: AtomicU32 = AtomicU32::new(DEFAULT_KEY);
 /// itself (as Handy-style apps do), so meanwhile the hook stands aside: no dictation starts
 /// and no key is kept from the window.
 static PICKING: AtomicBool = AtomicBool::new(false);
+/// Set when the talk key turned out to be up although its release never reached us.
+static RELEASED_UNSEEN: AtomicBool = AtomicBool::new(false);
+
+/// Is the talk key up right now? The lock screen, a permission prompt or an app run as
+/// administrator can swallow the release; without this Quiet Type would listen on and on.
+/// Only a key your apps get as well can be asked about; for others (and elsewhere) "no".
+pub fn is_up() -> bool {
+    #[cfg(windows)]
+    {
+        let key = talk_key();
+        // SAFETY: a plain query; the top bit says whether the key is down.
+        passes_through(key) && unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(key as i32) } >= 0
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// Forget that the key is held, so the next press counts as a new one.
+pub fn release_unseen() {
+    RELEASED_UNSEEN.store(true, Ordering::Relaxed);
+}
 /// When standing aside ends by itself (ms on `now_ms`'s clock), so a forgotten "Change" can
 /// never leave the talk key off.
 static PICK_UNTIL: AtomicU64 = AtomicU64::new(0);
@@ -316,6 +337,9 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
         HOOK_STATE.with(|cell| {
             if let Some((state, tx)) = cell.borrow_mut().as_mut() {
                 state.set_key(talk);
+                if RELEASED_UNSEEN.swap(false, Ordering::Relaxed) {
+                    *state = KeyState::new(talk);
+                }
                 if let Some(event) = state.on(kb.vkCode, wparam.0 as u32, injected) {
                     let _ = tx.send(event);
                 }

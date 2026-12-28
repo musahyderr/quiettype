@@ -40,8 +40,14 @@ pub enum AppEvent {
     Status(Status),
     /// How loud you are right now, 0.0 to 1.0 (for the pill).
     Level(f32),
+    /// The microphones plugged in now (for the window).
+    Mics(serde_json::Value),
+    /// It listens without the key held: a second press (or a click on the pill) finishes.
+    HandsFree,
     /// Text that was just typed.
     Typed(String),
+    /// The model behind "Tidy Up" is ready, or couldn't start (the window shows it).
+    TidyState,
     /// What you've said so far, while you're still speaking.
     Partial(String),
     /// You clicked the pill's × or pressed Escape: drop the recording or the result that's

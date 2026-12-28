@@ -1,0 +1,88 @@
+# The prompting dictionary: words people say to AI assistants, and how speech recognition
+# tends to write them. What was heard (several ways, "|" between) => what it may be.
+# Only the lines that match a dictation are shown to the model, as a hint it may ignore.
+# Leave out anything that is also everyday speech ("cloud" alone, "react", "cursor").
+
+# Assistants and models
+cloud code | clod code | claud code | clawed code | cloth code => Claude Code
+cloud md | cloud dot md | claude dot md | clod md | claude md => CLAUDE.md
+agents dot md | agents md => AGENTS.md
+ask cloud | tell cloud | cloud ai | clod | claud | cloud opus | cloud sonnet => Claude
+opus | o pus => Opus
+son it | sonit | sonnet | sun it => Sonnet
+twin model | quin model | quinn model | queen model | qwen model => Qwen model
+quen | kwen | q wen | qwen => Qwen
+hi coo | hi koo | hiku | high coo | haiku => Haiku
+chat gpt | chat gbt | chat g p t | chad gpt => ChatGPT
+gpt | g p t | gee pee tee => GPT
+open ai => OpenAI
+gemini | gem and i | jiminy => Gemini
+co pilot | copilot => Copilot
+codex | code x => Codex
+midjourney | mid journey => Midjourney
+l l m | ll m | el el em | llm => LLM
+hugging face | macking case | hugging case | hugging phase => Hugging Face
+o llama | oh llama | ollama => Ollama
+
+# Prompting
+few shots | few shot | few short | a few shots => few-shot (examples inside a prompt)
+zero shot | zero short => zero-shot
+system prompt | system promt | sister prompt => system prompt
+chain of thought => chain of thought
+em see pee | m c p | mcp | em cp | mc p => MCP
+sub agent | sub agents | subagents => subagent
+context window | contacts window => context window
+rag pipeline | rag system | r a g => RAG
+guard rails | guardrails => guardrails
+fine tune | fine tuning | find tune => fine-tune
+hallucinate | hallucinating | halloo sin eight => hallucinate (make things up)
+tool use | tool calling => tool use
+work tree | work trees | worktree => worktree
+e vals | evals | e val => evals
+vibe coding | vibe code => vibe coding
+
+# Building software
+get hub | git hub | github | get up repo => GitHub
+get lab | git lab => GitLab
+get ignore | git ignore | dot get ignore => .gitignore
+pull request | pool request | pr request => pull request
+read me file | the read me | read me dot md | a read me => README
+a pie | a p i | ay pee eye | api => API
+api key | a pie key => API key
+jason file | jason format | as jason | in jason | valid jason | json | jay son => JSON
+yammel | yaml | yamel => YAML
+mark down | markdown => Markdown
+type script | typescript => TypeScript
+java script | javascript => JavaScript
+next jay ess | next js | next j s | next dot js => Next.js
+node jay ess | node js | node dot js => Node.js
+tail wind | tailwind => Tailwind
+use state => useState
+use effect hook | use effect => useEffect
+versal | ver sell | vercel | for sell => Vercel
+super base | supabase | supa base => Supabase
+fire base | firebase => Firebase
+cloud flare | cloudflare | cloudfare => Cloudflare
+post gress | postgres | post grass => Postgres
+sequel query | sequel database | s q l | sql => SQL
+doctor file | docker file | docker container | doctor container => Docker
+cooper netties | kubernetes => Kubernetes
+c i c d | ci cd | see i see d => CI/CD
+end to end test | e to e | e two e => end-to-end test
+local host | localhost => localhost
+dot env | dot e n v | env file => .env
+n p m | npm | en pee em => npm
+see ess ess | c s s | css => CSS
+h t m l | html => HTML
+u i | you eye | ui => UI
+u x | you ex | ux => UX
+o auth | oh auth | oauth => OAuth
+web hook | web hooks | webhook => webhook
+reg ex | red jex | regex => regex
+v s code | vs code | visual studio code => VS Code
+fig ma | figma => Figma
+stripe => Stripe
+pie torch | pi torch | pytorch => PyTorch
+pie thon | python => Python
+lama cpp | llama cpp | llama c p p => llama.cpp
+tori | tauri | tory app => Tauri
