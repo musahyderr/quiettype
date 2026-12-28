@@ -275,14 +275,15 @@ fn is_fatal(kind: cpal::ErrorKind) -> bool {
     matches!(kind, cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::HostUnavailable)
 }
 
-/// Should the microphone be reopened after this recording?
-/// - Windows said the device is gone, or
+/// Did nothing usable arrive, so the microphone must be reopened and there is nothing to type?
+/// One that failed halfway doesn't count: what it did hear is still typed, and it is reopened
+/// for the next time (`Recorder::failed`).
 /// - you held the key a while but not a single sample arrived (an unplugged mic), or
 /// - every sample is exactly zero (muted, or a stream that died silently).
-pub fn needs_reopen(rec: &Recording, held: std::time::Duration, stream_failed: bool) -> bool {
+pub fn needs_reopen(rec: &Recording, held: std::time::Duration) -> bool {
     let nothing_arrived = rec.samples.is_empty() && held >= std::time::Duration::from_millis(200);
     let all_zero = !rec.samples.is_empty() && rec.samples.iter().all(|&s| s == 0.0);
-    stream_failed || nothing_arrived || all_zero
+    nothing_arrived || all_zero
 }
 
 /// How many times Windows has said sound was lost ("underrun or overrun") since mello started.
@@ -415,11 +416,10 @@ mod tests {
     fn when_the_mic_needs_reopening() {
         let one_s = Duration::from_secs(1);
         // Review finding: an unplugged mic sends nothing at all, so the clip is empty.
-        assert!(needs_reopen(&rec(vec![]), one_s, false), "held 1 s, got nothing");
-        assert!(!needs_reopen(&rec(vec![]), Duration::from_millis(50), false), "a quick tap may be empty");
-        assert!(needs_reopen(&rec(vec![0.0; 16_000]), one_s, false), "pure zeros: muted or dead");
-        assert!(needs_reopen(&rec(vec![0.1; 16_000]), one_s, true), "Windows said the device is gone");
-        assert!(!needs_reopen(&rec(vec![0.1; 16_000]), one_s, false), "normal recording");
+        assert!(needs_reopen(&rec(vec![]), one_s), "held 1 s, got nothing");
+        assert!(!needs_reopen(&rec(vec![]), Duration::from_millis(50)), "a quick tap may be empty");
+        assert!(needs_reopen(&rec(vec![0.0; 16_000]), one_s), "pure zeros: muted or dead");
+        assert!(!needs_reopen(&rec(vec![0.1; 16_000]), one_s), "what was heard is typed, even if the microphone then went");
     }
     use super::*;
 

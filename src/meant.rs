@@ -24,8 +24,7 @@ use crate::llama::Server;
 use crate::words::{self, WordList};
 
 /// Our own small model, taught for this one job from Qwen3.5 0.8B. A fifth of the size of
-/// `MODEL`, three times as fast, and nearly as good. The only one the app uses. It has no
-/// address to download from yet: until then `spare` says where a copy is.
+/// `MODEL`, three times as fast, and nearly as good. The only one the app uses.
 pub static SMALL: ModelInfo = ModelInfo {
     id: "our-small-model",
     family: "tidy",
@@ -34,12 +33,12 @@ pub static SMALL: ModelInfo = ModelInfo {
     blurb: "Turns what you say into what you meant.",
     licence: "Apache 2.0",
     credit: "Taught by Quiet Type from Qwen3.5 0.8B by the Qwen team at Alibaba Cloud, partly with Disfl-QA by Google (CC BY 4.0).",
-    source_url: "https://huggingface.co/Qwen/Qwen3.5-0.8B",
+    source_url: "https://huggingface.co/musahyderr/tidy-up",
     weight: Weight::Light,
     recommended_for: &[],
     files: &[ModelFile {
         name: "tidy-up-5.gguf",
-        url: "",
+        url: "https://huggingface.co/musahyderr/tidy-up/resolve/7fb82b905e24c57eff7249d10fd0efb52d6ea6df/tidy-up-5.gguf",
         size_bytes: 509_803_808,
         sha256: "a2cf2deceaa01681cdea8f51f238432e54631e99f9f587cf9044dded49007054",
     }],

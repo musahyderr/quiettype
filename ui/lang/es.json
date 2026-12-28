@@ -85,6 +85,7 @@
   "Greek": "Griego",
   "Gujarati": "Guyaratí",
   "Heard nothing at all: the microphone stopped sending sound. Reopening it...": "No se oyó nada: el micrófono dejó de enviar sonido. Volviendo a abrirlo...",
+  "The microphone stopped while you spoke, so the end may be missing.": "El micrófono se detuvo mientras hablabas, así que puede faltar el final.",
   "Heard nothing: check that your microphone isn't muted.": "No se oyó nada: comprueba que tu micrófono no esté silenciado.",
   "Heard nothing: your microphone is muted in Windows. Unmute it and try again.": "No se oyó nada: tu micrófono está silenciado en Windows. Actívalo e inténtalo de nuevo.",
   "Hindi": "Hindi",

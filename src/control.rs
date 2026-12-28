@@ -468,7 +468,7 @@ impl Control {
                     let Some(rec) = recorder.as_mut() else { continue };
                     let recording = rec.stop();
                     sound::play(Cue::Stop);
-                    if needs_reopen(&recording, pressed_at.elapsed(), rec.failed()) {
+                    if needs_reopen(&recording, pressed_at.elapsed()) {
                         // Nothing usable arrived: muted, unplugged, or a dead stream. Say which, and reopen.
                         drop(recorder.take()); // close the old stream before opening a new one
                         explain_silence(&self.notify);
@@ -479,6 +479,9 @@ impl Control {
                     (self.notify)(AppEvent::Status(Status::Working));
                     self.finishing.store(true, Ordering::Relaxed);
                     let spoken_secs = recording.seconds();
+                    if rec.failed() && spoken_secs + 1.0 < started_at.elapsed().as_secs_f32() {
+                        tell(&self.notify, "The microphone stopped while you spoke, so the end may be missing.");
+                    }
                     let loudest = crate::audio::capture::peak(&recording.samples);
                     let verdict = MicVerdict::of(loudest);
                     (self.notify)(AppEvent::Heard { peak: loudest, verdict });

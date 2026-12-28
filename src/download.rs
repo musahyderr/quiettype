@@ -510,4 +510,16 @@ mod net_tests {
         let path = download_file(f.url, dir.path(), f.name, f.size_bytes, f.sha256, &mut |_, _| {}).unwrap();
         verify(&path, f.sha256).unwrap();
     }
+
+    #[test]
+    #[ignore = "downloads 510 MB; set MELLO_NET_TESTS=1"]
+    fn real_download_of_tidy_up() {
+        if std::env::var("MELLO_NET_TESTS").as_deref() != Ok("1") {
+            return; // offline guard
+        }
+        let f = &crate::meant::SMALL.files[0];
+        let dir = tempfile::tempdir().unwrap();
+        let path = download_file(f.url, dir.path(), f.name, f.size_bytes, f.sha256, &mut |_, _| {}).unwrap();
+        verify(&path, f.sha256).unwrap();
+    }
 }
