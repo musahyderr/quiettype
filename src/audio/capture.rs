@@ -82,6 +82,20 @@ pub fn input_devices() -> anyhow::Result<(Vec<(String, cpal::Device)>, Option<St
     Ok((list, default))
 }
 
+/// A Mac hands over sound a whole buffer at a time, so a big one would lose the end of what you
+/// say; its own small one is right there, and it keeps enough in reserve by itself.
+const BUFFER_MS: u32 = if cfg!(target_os = "macos") { 0 } else { 100 };
+
+/// `ms` of sound as a buffer size, kept within what the microphone allows (Macs refuse more than
+/// 4096, which is 85 ms). 0: the microphone's own.
+fn buffer_for(rate: u32, ms: u32, allowed: &cpal::SupportedBufferSize) -> cpal::BufferSize {
+    match (rate * ms / 1000, allowed) {
+        (0, _) => cpal::BufferSize::Default,
+        (n, cpal::SupportedBufferSize::Range { min, max }) if min <= max => cpal::BufferSize::Fixed(n.clamp(*min, *max)),
+        (n, _) => cpal::BufferSize::Fixed(n),
+    }
+}
+
 /// Turns "maybe a device" into "a device, or a clear message".
 fn pick_input(device: Option<cpal::Device>) -> anyhow::Result<cpal::Device> {
     device.ok_or_else(|| {
@@ -121,23 +135,30 @@ impl Recorder {
         // throws sound away ("buffer underrun or overrun", lost words). 100 ms gives room to
         // spare; sound is still collected every 10 ms, so nothing waits longer.
         // `MELLO_MIC_BUFFER_MS=0` goes back to the default (for comparing).
-        let ms: u32 = std::env::var("MELLO_MIC_BUFFER_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
-        if ms > 0 {
-            config.buffer_size = cpal::BufferSize::Fixed(config.sample_rate * ms / 1000);
-        }
+        let ms: u32 = std::env::var("MELLO_MIC_BUFFER_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(BUFFER_MS);
+        config.buffer_size = buffer_for(config.sample_rate, ms, supported.buffer_size());
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let recording = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
         let pulse = Arc::new(Pulse(AtomicU64::new(0)));
 
         // Microphones hand over numbers in different formats; we convert all of them to f32.
-        let stream = match supported.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &buffer, &recording, &failed, &pulse),
-            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &recording, &failed, &pulse),
-            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &recording, &failed, &pulse),
-            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &recording, &failed, &pulse),
+        let open = |config: &cpal::StreamConfig| match supported.sample_format() {
+            cpal::SampleFormat::F32 => build::<f32>(&device, config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::I16 => build::<i16>(&device, config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::U16 => build::<u16>(&device, config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::I32 => build::<i32>(&device, config, &buffer, &recording, &failed, &pulse),
             other => anyhow::bail!("This microphone uses a sound format Quiet Type can't read yet: {other:?}"),
-        }?;
+        };
+        let stream = match open(&config) {
+            // Refused with a buffer of our choosing? Any sound is better than none: its own then.
+            Err(e) if config.buffer_size != cpal::BufferSize::Default => {
+                println!("  the microphone refused our buffer ({e:#}); using its own");
+                config.buffer_size = cpal::BufferSize::Default;
+                open(&config)?
+            }
+            other => other?,
+        };
         stream.play().context("Couldn't start the microphone")?;
 
         Ok(Recorder {
@@ -377,6 +398,16 @@ mod tests {
         assert!(!pulse.beat(1_000_900 + 60_000), "it came back after a minute's sleep: open it afresh");
         assert!(pulse.beat(1_000_900 + 60_010));
         assert!(pulse.beat(5), "the clock was set back: not a sleep");
+    }
+
+    #[test]
+    fn the_buffer_stays_within_what_the_microphone_allows() {
+        use cpal::{BufferSize::*, SupportedBufferSize as Allowed};
+        let mac = Allowed::Range { min: 15, max: 4096 };
+        assert_eq!(super::buffer_for(48_000, 100, &mac), Fixed(4096), "4800 was refused: no microphone at all");
+        assert_eq!(super::buffer_for(48_000, 100, &Allowed::Unknown), Fixed(4800));
+        assert_eq!(super::buffer_for(48_000, 100, &Allowed::Range { min: 480, max: 96_000 }), Fixed(4800));
+        assert_eq!(super::buffer_for(48_000, 0, &mac), Default);
     }
 
     #[test]
