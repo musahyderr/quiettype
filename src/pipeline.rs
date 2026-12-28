@@ -392,6 +392,7 @@ fn transcribe_quietly(engine: &mut dyn Transcriber, job: &Job) -> String {
         Ok(None) => Ok(String::new()), // too quiet to be speech
         Err(e) => Err(e),
     };
+    crate::control::take_note(); // a preview may miss a part; only the end counts
     noted(job.session, heard).unwrap_or_default()
 }
 

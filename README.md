@@ -142,9 +142,17 @@ so set these first:
 ```sh
 export CMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG" CMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG"
 export CMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g -DNDEBUG" CMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g -DNDEBUG"
-cargo test --release
+# The engine for the Cohere voices and Tidy Up, checked before use (Linux; for a Mac see below)
+engine=llama-b13649-bin-ubuntu-vulkan-x64.tar.gz
+curl -fLO "https://github.com/ggml-org/llama.cpp/releases/download/b13649/$engine"
+echo "5a67cb2a91366ca88588556c617c9e20e8c60df2fcd021057c97c5df0f54e4c4  $engine" | shasum -a 256 -c - && bash scripts/engine-unix.sh "$engine"
+cargo fetch --locked
+cargo test --release --locked
 bash scripts/package-unix.sh
 ```
+
+On a Mac the engine is `llama-b13649-bin-macos-arm64.tar.gz`,
+with the fingerprint `fe30049dd00c8a732a3e0896d658db499bc75bfb32a274fac4675ed90f1ac466`.
 
 ## How the repository is laid out
 

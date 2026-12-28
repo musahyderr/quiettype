@@ -13,6 +13,6 @@
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Quiet Type listens only while you hold your talk key, and turns your words into text on this Mac. Nothing is sent anywhere.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Quiet Type turns what you say into text on this Mac, from when you press your talk key until you finish. The microphone stays ready in between, but nothing is kept then. Your voice is never sent anywhere.</string>
 </dict>
 </plist>

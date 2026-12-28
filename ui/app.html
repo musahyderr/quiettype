@@ -2048,7 +2048,7 @@ window.app = {
     if (msg.update_auto != null) $("updauto").checked = msg.update_auto;
     if ("update" in msg) showUpdate(msg.update);
     if (msg.mics) showMics(msg.mics);
-    if (msg.quiet_tip != null) $("mictip").hidden = !msg.quiet_tip;
+    if (msg.quiet_tip != null) { $("mictip").hidden = !msg.quiet_tip; $("mictipup").hidden = OS !== "windows"; }
     if (msg.mic_blocked != null) { $("micblocked").hidden = !msg.mic_blocked; }
     if (msg.keys_blocked != null) { $("keysblocked").hidden = !msg.keys_blocked; }
     if (msg.wayland != null) $("wayland").hidden = !msg.wayland;

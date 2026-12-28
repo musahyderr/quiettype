@@ -7,7 +7,8 @@ set -euo pipefail
 from=$(mktemp -d)
 trap 'rm -rf "$from"' EXIT
 tar -xzf "$1" -C "$from" --strip-components=1
-to=target/release/engine
+final=target/release/engine
+to="$final.new" # beside it, so a failed copy never leaves half an engine
 rm -rf "$to"; mkdir -p "$to"
 cp "$from/llama-server" "$to/"
 if [ -f "$from/libllama.1.dylib" ]; then
@@ -17,3 +18,4 @@ else
 fi
 chmod 755 "$to/llama-server"
 "$to/llama-server" --version
+rm -rf "$final"; mv "$to" "$final"

@@ -49,6 +49,13 @@ pub fn ask_for_access() {
     }
 }
 
+/// Is this key down right now, as the keyboard itself says?
+pub fn is_down(vk: u32) -> Option<bool> {
+    let code = (0..=0x7F).find(|&code| keymap::mac_vk(code) == Some(vk))?;
+    // SAFETY: a plain query about one key.
+    Some(unsafe { CGEventSourceKeyState(SOURCE_HID, code) })
+}
+
 /// macOS calls this for every key press, release and modifier change.
 extern "C" fn on_key(_proxy: Ref, kind: u32, event: Ref, _user: Ref) -> Ref {
     if kind == TAP_DISABLED_BY_TIMEOUT || kind == TAP_DISABLED_BY_USER {

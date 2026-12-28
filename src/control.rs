@@ -235,6 +235,8 @@ impl Control {
     pub fn run(self) {
         let mut recorder = open_microphone(&self.notify);
         let mut mic_tries = 0; // left, to open one that stopped
+        let mut told_other_mic = false;
+        let (mut looks, mut returns) = (0u32, 0u32); // for the chosen microphone to come back
         let mut pressed_at = Instant::now();
         // When the recording started, and Windows' lost-sound count then: after each dictation
         // mello says if part of what you said never arrived.
@@ -355,6 +357,16 @@ impl Control {
                             mic_tries -= 1; // just after waking it can take a few seconds to be there
                             recorder = open_quietly().inspect_err(|e| println!("  not yet: {e:#}")).ok();
                         }
+                        // The microphone you chose was unplugged and is back: use it again, between
+                        // dictations only. One that is listed but won't open gets three tries.
+                        looks += 1;
+                        if !using_another_mic() {
+                            (told_other_mic, returns) = (false, 0);
+                        } else if recorder.is_some() && looks % 4 == 0 && returns < 3 && chosen_is_back() {
+                            returns += 1;
+                            drop(recorder.take()); // close the old one first
+                            recorder = open_quietly().ok();
+                        }
                         continue;
                     }
                     Err(RecvTimeoutError::Disconnected) => return,
@@ -392,6 +404,7 @@ impl Control {
                     hands_free = false;
                     chord = false;
                     skip_next_up = false;
+                    take_note();
                     found_up = 0;
                     pressed_at = Instant::now();
                     if self.cancelled.swap(false, Ordering::Relaxed) {
@@ -479,8 +492,11 @@ impl Control {
                     (self.notify)(AppEvent::Status(Status::Working));
                     self.finishing.store(true, Ordering::Relaxed);
                     let spoken_secs = recording.seconds();
-                    if rec.failed() && spoken_secs + 1.0 < started_at.elapsed().as_secs_f32() {
-                        tell(&self.notify, "The microphone stopped while you spoke, so the end may be missing.");
+                    if spoken_secs + LOST_SECS < started_at.elapsed().as_secs_f32() {
+                        leave_note(PART_MISSED);
+                    } else if using_another_mic() && !told_other_mic {
+                        told_other_mic = true;
+                        leave_note("Your chosen microphone isn't connected, so the default one was used.");
                     }
                     let loudest = crate::audio::capture::peak(&recording.samples);
                     let verdict = MicVerdict::of(loudest);
@@ -761,6 +777,29 @@ fn opened_name() -> Option<String> {
 
 /// How often the microphone is looked at while you don't dictate. Costs next to nothing.
 const LOOK_AT_MIC: Duration = Duration::from_secs(3);
+
+/// This much less sound than time means words were lost (the first moments always take a little).
+const LOST_SECS: f32 = 0.7;
+pub const PART_MISSED: &str = "Part of what you said may be missing. Check the text before you use it.";
+
+/// Something to say about a dictation once its text is there: said earlier, the pill would cover it.
+static NOTE: Mutex<Option<&'static str>> = Mutex::new(None);
+pub fn leave_note(note: &'static str) {
+    *NOTE.lock().unwrap_or_else(|e| e.into_inner()) = Some(note);
+}
+pub fn take_note() -> Option<&'static str> {
+    NOTE.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// You chose a microphone, but the default one is open.
+fn using_another_mic() -> bool {
+    mic_choice().is_some() && opened_name().is_none()
+}
+
+fn chosen_is_back() -> bool {
+    let Some(chosen) = mic_choice() else { return false };
+    crate::audio::capture::input_devices().is_ok_and(|(list, _)| list.iter().any(|(name, _)| *name == chosen))
+}
 
 /// Opens your microphone, or the default one if yours isn't there.
 fn open_quietly() -> anyhow::Result<Recorder> {

@@ -3,10 +3,12 @@
 # Run from the repository root after the build tools are set up (see README, "Build it yourself").
 # The result goes to target/package with a SHA256SUMS.txt beside it.
 set -euo pipefail
+umask 022 # everyone who uses the computer must be able to read what is packed
 root=$(pwd)
 version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 # Keep build-machine folders (user name, home) out of the program, as the Windows build does.
-export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=crates --remap-path-prefix=$root=quiet-type"
+# (The encoded form keeps folders with a space in their name in one piece.)
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=crates"$'\x1f'"--remap-path-prefix=$root=quiet-type"
 cargo build --release --bin mello --locked --target-dir target/dist
 bin=target/dist/release
 out=target/package

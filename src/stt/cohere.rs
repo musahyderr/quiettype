@@ -54,7 +54,8 @@ impl CohereEngine {
         Ok(engine)
     }
 
-    fn ask(&mut self, clip: &[f32]) -> anyhow::Result<String> {
+    /// The words in one clip, and whether the answer was cut off before its end.
+    fn ask(&mut self, clip: &[f32]) -> anyhow::Result<(String, bool)> {
         let body = request(&wav(clip), &self.language);
         let answer = match self.server.post(ASK, "application/json", &body) {
             // The helper died (a graphics driver restart, say): start it again, once.
@@ -64,23 +65,20 @@ impl CohereEngine {
             }
             other => other?,
         };
-        Ok(answer["choices"][0]["message"]["content"].as_str().context("Cohere Transcribe returned no text")?.trim().to_string())
+        let choice = &answer["choices"][0];
+        let text = choice["message"]["content"].as_str().context("Cohere Transcribe returned no text")?.trim().to_string();
+        Ok((text, choice["finish_reason"] == "length"))
     }
 }
 
 impl Transcriber for CohereEngine {
     fn transcribe(&mut self, audio_16k: &[f32]) -> anyhow::Result<String> {
-        let mut texts = Vec::new();
-        for part in split(audio_16k) {
-            for silence in SILENCE {
-                let text = self.ask(&with_silence(part, silence))?;
-                if !text.is_empty() {
-                    texts.push(text);
-                    break;
-                }
-            }
+        let (text, all) = hear_all(audio_16k, &mut |clip| self.ask(clip))?;
+        if !all {
+            println!("  part of the recording gave no words");
+            crate::control::leave_note(crate::control::PART_MISSED);
         }
-        Ok(texts.join(" "))
+        Ok(text)
     }
 
     fn model_id(&self) -> &str {
@@ -91,6 +89,48 @@ impl Transcriber for CohereEngine {
     fn hears_better_together(&self) -> bool {
         true
     }
+}
+
+type Ask<'a> = dyn FnMut(&[f32]) -> anyhow::Result<(String, bool)> + 'a;
+
+/// Every clip's words, and whether nothing seems to be missing. In a long recording, a clip as
+/// loud as the rest that gives no words is heard again in halves.
+fn hear_all(audio: &[f32], ask: &mut Ask) -> anyhow::Result<(String, bool)> {
+    let parts = split(audio);
+    let (long, usual) = (parts.len() > 1, crate::audio::capture::loudness(audio));
+    let speech = |clip: &[f32]| long && clip.len() > 2 * RATE && crate::audio::capture::loudness(clip) > usual / 2.0;
+    let (mut texts, mut all) = (Vec::new(), true);
+    for part in parts {
+        let (text, whole) = hear(part, ask)?;
+        if !text.is_empty() || !speech(part) {
+            all &= whole;
+            texts.push(text);
+            continue;
+        }
+        let (a, b) = part.split_at(part.len() / 2);
+        for half in [a, b] {
+            let (text, whole) = hear(half, ask)?;
+            all &= whole && !(text.is_empty() && speech(half));
+            texts.push(text);
+        }
+    }
+    texts.retain(|t| !t.is_empty());
+    Ok((texts.join(" "), all))
+}
+
+/// One clip, tried again with more silence if nothing came or the answer was cut off.
+fn hear(clip: &[f32], ask: &mut Ask) -> anyhow::Result<(String, bool)> {
+    let mut best = (String::new(), true);
+    for silence in SILENCE {
+        let (text, cut_off) = ask(&with_silence(clip, silence))?;
+        if !text.is_empty() {
+            best = (text, !cut_off);
+            if !cut_off {
+                break;
+            }
+        }
+    }
+    Ok(best)
 }
 
 fn arguments(text_file: &Path, speech_file: &Path, device: Device) -> Vec<OsString> {
@@ -190,6 +230,27 @@ fn base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_silent_answer_in_the_middle_is_noticed() {
+        let speech = vec![0.1; 70 * RATE];
+        // The second clip gives nothing whole, but its halves do.
+        let mut n = 0;
+        let mut answers = ["one", "", "", "two", "three", "four", "five"].into_iter();
+        let (text, all) = hear_all(&speech, &mut |_| { n += 1; Ok((answers.next().unwrap_or("more").into(), false)) }).unwrap();
+        assert!(text.starts_with("one two three four") && all, "{text}");
+        // Nothing at all from the middle: the rest is kept, and it says so.
+        let mut n = 0;
+        let (text, all) = hear_all(&speech, &mut |_| { n += 1; Ok((if (2..=7).contains(&n) { "" } else { "word" }.into(), false)) }).unwrap();
+        assert!(text.starts_with("word") && !all);
+        // A quiet stretch is a pause, and a short recording with no words is just that.
+        let mut paused = speech.clone();
+        paused[..27 * RATE].fill(0.0);
+        assert!(hear_all(&paused, &mut |c| Ok((if c.iter().all(|&s| s == 0.0) { "" } else { "word" }.into(), false))).unwrap().1);
+        assert!(hear_all(&speech[..5 * RATE], &mut |_| Ok((String::new(), false))).unwrap().1);
+        // An answer that was cut off twice is kept, with a warning.
+        assert_eq!(hear_all(&speech[..5 * RATE], &mut |_| Ok(("half a".into(), true))).unwrap(), ("half a".into(), false));
+    }
 
     #[test]
     fn short_recordings_are_left_whole() {

@@ -264,6 +264,8 @@ fn run() -> anyhow::Result<()> {
                     && let Some(why) = failed
                 {
                     worker_notify(AppEvent::Problem(why.into()));
+                } else if let Some(note) = mello::control::take_note() {
+                    worker_notify(AppEvent::Problem(mello::i18n::t(note)));
                 }
                 let row = repo::NewTranscript {
                     duration_ms,

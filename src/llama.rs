@@ -60,6 +60,8 @@ fn at_least_13_3(version: &str) -> bool {
     (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (13, 3)
 }
 
+const LIST_LIMIT: Duration = Duration::from_secs(40);
+
 /// The graphics cards the helper can use: name and memory in MB. Empty if it finds none.
 pub fn cards() -> Vec<(String, u64)> {
     let Some(program) = program() else { return Vec::new() };
@@ -67,7 +69,18 @@ pub fn cards() -> Vec<(String, u64)> {
     command.arg("--list-devices").stdin(Stdio::null());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // no window
-    let Ok(out) = command.output() else { return Vec::new() };
+    let Ok(mut child) = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() else { return Vec::new() };
+    // A graphics driver that hangs must not leave the helper behind.
+    let started = Instant::now();
+    while matches!(child.try_wait(), Ok(None)) {
+        if started.elapsed() > LIST_LIMIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Vec::new();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let Ok(out) = child.wait_with_output() else { return Vec::new() };
     cards_in(&format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
 }
 
@@ -77,7 +90,9 @@ fn cards_in(list: &str) -> Vec<(String, u64)> {
         .filter_map(|l| {
             let (about, memory) = l.trim().rsplit_once(" (")?;
             let (_, name) = about.split_once(": ")?;
-            Some((name.to_string(), memory.split_once(" MiB,")?.0.parse().ok()?))
+            // Not a card: the processor pretending to be one.
+            let pretend = ["llvmpipe", "lavapipe", "swiftshader", "basic render"].iter().any(|p| name.to_lowercase().contains(p));
+            (!pretend).then_some((name.to_string(), memory.split_once(" MiB,")?.0.parse().ok()?))
         })
         .collect()
 }
@@ -132,9 +147,10 @@ fn plugged_in() -> bool {
 #[cfg(target_os = "linux")]
 fn mains_in(supplies: &Path) -> bool {
     let read = |dir: &Path, name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default().trim().to_string();
-    let all: Vec<PathBuf> = std::fs::read_dir(supplies).into_iter().flatten().flatten().map(|e| e.path()).collect();
-    // A wireless mouse's battery says "Device"; it isn't the computer's.
-    let battery = all.iter().any(|d| read(d, "type") == "Battery" && read(d, "scope") != "Device");
+    let Ok(list) = std::fs::read_dir(supplies) else { return false }; // can't tell
+    // A wireless mouse's battery (or its charger) says "Device"; it isn't the computer's.
+    let all: Vec<PathBuf> = list.flatten().map(|e| e.path()).filter(|d| read(d, "scope") != "Device").collect();
+    let battery = all.iter().any(|d| read(d, "type") == "Battery");
     !battery || all.iter().any(|d| read(d, "type") != "Battery" && read(d, "online") == "1")
 }
 
@@ -298,7 +314,7 @@ impl Server {
         for line in std::io::BufReader::new(answer.body_mut().as_reader()).lines() {
             let line = line.context("The engine stopped halfway")?;
             let Some(data) = line.strip_prefix("data: ") else { continue };
-            let bit: serde_json::Value = serde_json::from_str(data).unwrap_or_default();
+            let bit: serde_json::Value = serde_json::from_str(data).context("The engine sent something unreadable")?;
             anyhow::ensure!(bit["error"].is_null(), "the engine stopped: {}", bit["error"]["message"].as_str().unwrap_or("no reason given"));
             let choice = &bit["choices"][0];
             if !more(choice["delta"]["content"].as_str().unwrap_or_default()) {
@@ -558,12 +574,15 @@ mod tests {
             std::fs::create_dir_all(dir.join(name)).unwrap();
             what.iter().for_each(|(f, text)| std::fs::write(dir.join(name).join(f), text).unwrap());
         };
+        assert!(!mains_in(&dir), "can't look: never drain a battery by mistake");
+        std::fs::create_dir_all(&dir).unwrap();
         assert!(mains_in(&dir), "no battery: a desktop PC");
         add("mouse", &[("type", "Battery\n"), ("scope", "Device\n")]);
         assert!(mains_in(&dir), "a mouse's battery doesn't count");
         add("BAT0", &[("type", "Battery\n")]);
         add("AC", &[("type", "Mains\n"), ("online", "0\n")]);
-        assert!(!mains_in(&dir), "on battery");
+        add("pen", &[("type", "USB\n"), ("scope", "Device\n"), ("online", "1\n")]);
+        assert!(!mains_in(&dir), "on battery, whatever a pen's charger says");
         add("AC", &[("online", "1\n")]);
         assert!(mains_in(&dir), "the charger is in");
         std::fs::remove_dir_all(&dir).unwrap();
