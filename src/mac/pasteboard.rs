@@ -20,8 +20,8 @@ impl Snapshot {
     /// The most it keeps. A huge copy is skipped past this.
     const MAX_BYTES: usize = 64 * 1024 * 1024;
 
-    pub fn take() -> Self {
-        autoreleasepool(|_| {
+    pub fn take() -> anyhow::Result<Self> {
+        Ok(autoreleasepool(|_| {
             let mut items = Vec::new();
             let mut total = 0usize;
             // SAFETY: the general pasteboard may be read from any thread; every object read
@@ -44,7 +44,7 @@ impl Snapshot {
                 }
             }
             Self { items }
-        })
+        }))
     }
 
     /// Puts it all back. An empty snapshot leaves the pasteboard empty, as it was.

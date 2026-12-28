@@ -5,7 +5,7 @@
 
 #define AppName "Quiet Type"
 #ifndef AppVersion
-  #define AppVersion "1.1.4"
+  #define AppVersion "1.2.0"
 #endif
 #define AppExe "Quiet Type.exe"
 #define Release "..\target\dist\release"
@@ -74,6 +74,8 @@ Source: "{#Release}\onnxruntime.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Release}\onnxruntime_providers_shared.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Release}\sherpa-onnx-c-api.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Release}\sherpa-onnx-cxx-api.dll"; DestDir: "{app}"; Flags: ignoreversion
+; The engine for the Cohere voices and Tidy Up (llama.cpp, see scripts/build-installer.ps1).
+Source: "..\target\installer\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion
 ; Microsoft's C++ runtime, beside the program, for PCs that don't have it yet.
 Source: "{#Crt}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\installer\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -115,15 +117,17 @@ end;
 // Your voices, dictations and settings: removed only if you say so. They are in
 // "Quiet Type", or still in "mello" if this version never started after updating from 1.1.3.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var Data, Old: String;
+var Data, Old, Both: String;
 begin
   if CurUninstallStep = usPostUninstall then begin
     Data := ExpandConstant('{localappdata}\{#AppName}');
     Old := ExpandConstant('{localappdata}\mello');
     if not DirExists(Data) then Data := Old;
+    Both := Data;
+    if (Data <> Old) and DirExists(Old) then Both := Data + #13#10 + Old; // name all that would go
     if DirExists(Data) then
       // Silent uninstalls (/SUPPRESSMSGBOXES) take the safe answer: keep them.
-      if SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteData'), ['{#AppName}']) + #13#10 + Data,
+      if SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteData'), ['{#AppName}']) + #13#10 + Both,
                 mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then begin
         DelTree(Data, True, True, True);
         if DirExists(Old) then DelTree(Old, True, True, True);

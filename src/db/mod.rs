@@ -73,6 +73,8 @@ fn migrations() -> Migrations<'static> {
             ALTER TABLE models DROP COLUMN language;
             ALTER TABLE models DROP COLUMN recommended;",
         ),
+        // 3. A dictation tidied into what you meant keeps your exact words too.
+        M::up("ALTER TABLE transcripts ADD COLUMN said TEXT;"),
     ])
 }
 

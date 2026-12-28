@@ -2,7 +2,8 @@
 //! file comes from (pinned to one version) and its sha256 fingerprint.
 //!
 //! Sources are the original makers only: official whisper.cpp files, and NVIDIA's Parakeet,
-//! Alibaba's SenseVoice, DataoceanAI's Dolphin and Meta's Omnilingual ASR as exported by the sherpa-onnx project. Never Handy's copies.
+//! Alibaba's SenseVoice, DataoceanAI's Dolphin and Meta's Omnilingual ASR as exported by the sherpa-onnx project,
+//! and Cohere Transcribe as converted by the llama.cpp project. Never Handy's copies.
 
 /// One file of a model.
 #[derive(Debug)]
@@ -40,7 +41,8 @@ impl Weight {
 pub struct ModelInfo {
     /// Our name for it; also the folder it's saved in under `models\`.
     pub id: &'static str,
-    /// Which engine runs it: "whisper", "parakeet", "sense_voice", "dolphin" or "omnilingual".
+    /// Which engine runs it: "whisper", "parakeet", "sense_voice", "dolphin",
+    /// "omnilingual" or "cohere".
     pub family: &'static str,
     /// Every language it can transcribe (ISO codes, e.g. "en", "hi"). One download serves them all.
     pub languages: &'static [&'static str],
@@ -100,14 +102,13 @@ const SENSE_VOICE_FIRST: &[&str] = &["zh", "yue", "ja"];
 
 /// Languages Dolphin is recommended for. Thai: 15.9% in 0.7 s a clip, against Whisper
 /// turbo's 12.1% in 12.7 s; a little less accurate, but quick enough to dictate with.
-/// Vietnamese: the only model that passed.
-const DOLPHIN_FIRST: &[&str] = &["th", "vi"];
+const DOLPHIN_FIRST: &[&str] = &["th"];
 
 /// Languages Omnilingual ASR is recommended for: the only model that passed them.
 const OMNILINGUAL_FIRST: &[&str] = &["tr", "fa"];
 
 /// Whisper turbo is recommended for the rest of the Whisper-only languages.
-const TURBO_FIRST: &[&str] = &["ur", "ar", "ko", "id", "bn"];
+const TURBO_FIRST: &[&str] = &["ur", "ar", "ko", "bn"];
 
 /// Every language multilingual Whisper is offered for (the two lists above).
 const WHISPER_LANGS: &[&str] = &[
@@ -185,14 +186,17 @@ macro_rules! omnilingual_1b {
 /// Languages Omnilingual ASR is checked for (it knows 1,600; these are the ones tested).
 const OMNILINGUAL_LANGS: &[&str] = &["hi", "ur", "bn", "ta", "te", "mr", "gu", "pa", "ko", "fa", "tr", "ar"];
 
-// Cohere Transcribe 2.0 nano (Apache 2.0, 955 MB; ar, de, el, en, es, fr, it, ja, ko, nl, pl,
-// pt, vi, zh) has an engine (stt::cohere) but no catalog entry yet: sherpa-onnx added support
-// for this export on 2026-12-12, after 2.0.4, so 2.0.4 fails every clip ("invalid dimensions
-// for input: in_n_layer_self_k_cache"). Add it back and test Korean and Arabic once a newer
-// release is pinned. Files from huggingface.co/csukuangfj/sherpa-onnx-cohere-transcribe-2.0-nano-int8
-// at revision e8087fbfca7657daa7b26e19b91f4c4ce4f366ac: cohere-encoder.int8.onnx 754,558,826 bytes
-// 7625f9d0…; cohere-decoder.int8.onnx 199,935,724 bytes 2cf352c3…; tokens.txt 207,432 bytes
-// 21ab6cd6….
+/// Cohere Transcribe 2's files, made for llama.cpp by its own team, pinned to one commit each.
+macro_rules! cohere {
+    ($file:literal) => {
+        concat!("https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF/resolve/b26fe47af11efd31155c56ae45299a56840fcfb8/", $file)
+    };
+}
+macro_rules! cohere_nano {
+    ($file:literal) => {
+        concat!("https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8/", $file)
+    };
+}
 
 /// Every model, in the order they're offered.
 pub static CATALOG: &[ModelInfo] = &[
@@ -201,12 +205,12 @@ pub static CATALOG: &[ModelInfo] = &[
         family: "parakeet",
         languages: &["en"],
         display_name: "Parakeet (English)",
-        blurb: "Fastest and most accurate for English. Keeps numbers and repeated words.",
+        blurb: "Fast and accurate for English. Keeps numbers and repeated words.",
         licence: "CC BY 4.0",
         credit: "Parakeet TDT 0.6B v2 by NVIDIA; ONNX export by the sherpa-onnx project (k2-fsa).",
         source_url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2",
         weight: Weight::Medium,
-        recommended_for: &["en"],
+        recommended_for: &[],
         files: &[
             ModelFile {
                 name: "encoder.int8.onnx",
@@ -231,6 +235,62 @@ pub static CATALOG: &[ModelInfo] = &[
                 url: parakeet_v2!("tokens.txt"),
                 size_bytes: 9_384,
                 sha256: "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d",
+            },
+        ],
+    },
+    ModelInfo {
+        id: "cohere-transcribe-2.0-q8",
+        family: "cohere",
+        languages: &["en"],
+        display_name: "Cohere Transcribe 2",
+        blurb: "Cohere's larger English voice. Best on a PC with a graphics card.",
+        licence: "Apache 2.0",
+        credit: "Cohere Transcribe 2 by Cohere Labs; GGUF files by the llama.cpp project (ggml-org).",
+        source_url: "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+        weight: Weight::Heavy,
+        recommended_for: &[],
+        // The text part, then the speech part: `stt::load_checked_on` relies on this order.
+        files: &[
+            ModelFile {
+                name: "cohere-transcribe-2.0-Q8_0.gguf",
+                url: cohere!("cohere-transcribe-2.0-Q8_0.gguf"),
+                size_bytes: 160_930_880,
+                sha256: "5f116bff673ecc27741874ee67d1a21e81afac19ea6bdf0444a49d91dbf1077b",
+            },
+            ModelFile {
+                name: "mmproj-cohere-transcribe-2.0-Q8_0.gguf",
+                url: cohere!("mmproj-cohere-transcribe-2.0-Q8_0.gguf"),
+                size_bytes: 2_105_130_240,
+                sha256: "0e454afa0be67a1bd0b9bd9ee04ddd3edaec613a0ba709d0ef9b067000b94a7a",
+            },
+        ],
+    },
+    ModelInfo {
+        id: "cohere-transcribe-2.0-nano-q8",
+        family: "cohere",
+        languages: &["en"],
+        display_name: "Cohere Transcribe 2 Nano",
+        blurb: "Our best for everyday English: quick, good with messy speech, and a small download.",
+        licence: "Apache 2.0",
+        credit: "Cohere Transcribe 2 Nano by Cohere Labs; GGUF files by the llama.cpp project (ggml-org).",
+        source_url: "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano",
+        weight: Weight::Medium,
+        // Best on real, messy dictations, and the quickest on a graphics card. A copy of Quiet
+        // Type without its engine recommends Parakeet instead (see `offered_for`).
+        recommended_for: &["en"],
+        // The text part, then the speech part: `stt::load_checked_on` relies on this order.
+        files: &[
+            ModelFile {
+                name: "cohere-transcribe-2.0-nano-Q8_0.gguf",
+                url: cohere_nano!("cohere-transcribe-2.0-nano-Q8_0.gguf"),
+                size_bytes: 89_564_544,
+                sha256: "f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7",
+            },
+            ModelFile {
+                name: "mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf",
+                url: cohere_nano!("mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"),
+                size_bytes: 383_457_888,
+                sha256: "8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c",
             },
         ],
     },
@@ -422,7 +482,7 @@ pub static CATALOG: &[ModelInfo] = &[
         credit: WHISPER_CREDIT,
         source_url: "https://huggingface.co/ggerganov/whisper.cpp",
         weight: Weight::Medium,
-        recommended_for: &[],
+        recommended_for: &["id", "vi"],
         files: &[ModelFile {
             name: "ggml-large-v3-turbo-q5_0.bin",
             url: whisper_cpp!("ggml-large-v3-turbo-q5_0.bin"),
@@ -485,6 +545,8 @@ pub fn for_language(lang: &str) -> Vec<&'static ModelInfo> {
 /// Full results, including the failures: `docs/languages.md`.
 pub const PASSED_CHECK: &[(&str, &str, f32)] = &[
     ("en", "parakeet-tdt-0.6b-v2-en", 2.8),       // 2.8% word errors
+    ("en", "cohere-transcribe-2.0-q8", 3.6),      // 3.6%, 0.4 s a clip on a graphics card
+    ("en", "cohere-transcribe-2.0-nano-q8", 3.6), // 3.6%, 0.2 s a clip on a graphics card
     ("en", "whisper-small-en", 4.8),              // 4.8%
     ("en", "whisper-base-en", 6.9),               // 6.9%
     ("bg", "parakeet-tdt-0.6b-v3", 12.5),         // 12.5%
@@ -516,17 +578,55 @@ pub const PASSED_CHECK: &[(&str, &str, f32)] = &[
     ("te", "omnilingual-1b", 24.3),               // 24.3%
     ("gu", "omnilingual-1b", 22.7),               // 22.7%
     ("ar", "omnilingual-300m", 24.6),             // 24.6%, 2.5 s (Whisper turbo: 19.7%, far slower)
-    ("ur", "whisper-large-v3-turbo-q5", 23.7),    // 23.7%
+    ("ur", "whisper-large-v3-turbo-q5", 23.4),    // 23.4%
     ("da", "whisper-large-v3-turbo-q5", 24.5),    // 24.5%
-    ("el", "whisper-large-v3-turbo-q5", 14.9),    // 14.9%
+    ("el", "whisper-large-v3-turbo-q5", 14.6),    // 14.6%
     ("hu", "whisper-large-v3-turbo-q5", 23.2),    // 23.2%
     ("sl", "whisper-large-v3-turbo-q5", 22.9),    // 22.9%
+    // Retested once Whisper no longer wrote a sentence twice (`stt::whisper::says_it_twice`).
+    ("id", "whisper-large-v3-turbo-q5", 10.2),
+    ("ko", "whisper-large-v3-turbo-q5", 19.6),
+    ("sv", "whisper-large-v3-turbo-q5", 14.3),
+    ("ro", "whisper-large-v3-turbo-q5", 15.0),
+    ("vi", "whisper-large-v3-turbo-q5", 8.2),
+    // The small download (190 MB), for a full disk or an older laptop.
+    ("id", "whisper-small-q5", 16.0),
+    ("es", "whisper-small-q5", 4.2),
+    ("fr", "whisper-small-q5", 18.8),
+    ("de", "whisper-small-q5", 7.7),
+    ("it", "whisper-small-q5", 8.5),
+    ("pt", "whisper-small-q5", 12.9),
+    ("ru", "whisper-small-q5", 16.4),
+    ("uk", "whisper-small-q5", 14.3),
+    ("pl", "whisper-small-q5", 19.7),
+    ("nl", "whisper-small-q5", 24.9),
+    ("fi", "whisper-small-q5", 21.6),
 ];
 
-/// The models offered for `lang`: those that passed the check, recommended first.
+/// (language, model) pairs that passed, but that another voice for the language beats: they
+/// are no longer offered. Whoever has one downloaded keeps it (see `setup::options_for_laptop`).
+pub const RETIRED: &[(&str, &str)] = &[
+    ("en", "cohere-transcribe-2.0-q8"),  // same score as Nano, at 2.3 GB instead of 0.5
+    ("id", "whisper-large-v3-turbo-q8"), // the smaller one made fewer mistakes
+    ("en", "whisper-small-en"),          // more mistakes than Parakeet, and six times slower
+];
+
+/// No longer offered for `lang` to someone who doesn't have it?
+pub fn retired(lang: &str, id: &str) -> bool {
+    RETIRED.contains(&(lang, id))
+}
+
+/// The models offered for `lang`: those that passed the check and that this copy of Quiet Type
+/// can run, recommended first.
 /// Empty means the language isn't offered.
 pub fn offered_for(lang: &str) -> Vec<&'static ModelInfo> {
-    for_language(lang).into_iter().filter(|m| tested_error(lang, m.id).is_some()).collect()
+    for_language(lang).into_iter().filter(|m| tested_error(lang, m.id).is_some() && !retired(lang, m.id) && crate::stt::can_run(m.family)).collect()
+}
+
+/// The smallest download offered for `lang`, when there is a choice: for a full disk.
+pub fn smallest_for(lang: &str) -> Option<&'static str> {
+    let voices = offered_for(lang);
+    (voices.len() > 1).then(|| voices.iter().min_by_key(|m| m.total_bytes()).map(|m| m.id)).flatten()
 }
 
 /// The share of words (or characters) this voice got wrong for `lang` in the check, in %.
@@ -603,7 +703,7 @@ mod tests {
         }
         assert_eq!(recommended_for("ko", Power::High).unwrap().id, "whisper-large-v3-turbo-q8", "Korean failed SenseVoice");
         assert_eq!(recommended_for("th", Power::Low).unwrap().id, "dolphin-small");
-        assert!(recommended_for("vi", Power::Low).is_none(), "Vietnamese is under the 25% bar");
+        assert_eq!(recommended_for("vi", Power::Low).unwrap().id, "whisper-large-v3-turbo-q5", "Dolphin just missed the bar");
         assert!(offered_for("hi").iter().all(|m| m.id != "dolphin-small"), "Dolphin failed Hindi");
         assert_eq!(recommended_for("tr", Power::High).unwrap().id, "omnilingual-300m");
         // Arabic: Whisper turbo where the laptop can run it, Omnilingual (light) where it can't.
@@ -612,8 +712,17 @@ mod tests {
     }
 
     #[test]
-    fn english_unchanged() {
-        assert_eq!(ids("en"), ["parakeet-tdt-0.6b-v2-en", "whisper-small-en", "whisper-base-en"]);
+    fn english_puts_cohere_nano_first_then_parakeet() {
+        assert_eq!(
+            ids("en"),
+            ["cohere-transcribe-2.0-nano-q8", "parakeet-tdt-0.6b-v2-en", "cohere-transcribe-2.0-q8", "whisper-small-en", "whisper-base-en"]
+        );
+        use crate::hardware::Power;
+        // Without the engine for Cohere, Parakeet is the pick, never nothing.
+        let best = if crate::llama::program().is_some() { "cohere-transcribe-2.0-nano-q8" } else { "parakeet-tdt-0.6b-v2-en" };
+        for power in [Power::Medium, Power::High] {
+            assert_eq!(recommended_for("en", power).unwrap().id, best);
+        }
     }
 
     #[test]
@@ -631,9 +740,27 @@ mod tests {
                 assert!(tested_error(code, m.id).is_some(), "{code} {}", m.id);
             }
         }
-        // Whisper small failed Hindi and Urdu and was never checked elsewhere: offered nowhere.
+        // Whisper small failed these.
         assert!(!offered_ids("hi").contains(&"whisper-small-q5"));
-        assert!(!offered_ids("de").contains(&"whisper-small-q5"), "untested is hidden too");
+        assert!(!offered_ids("cs").contains(&"whisper-small-q5"), "35.6%, over the 25% bar");
+    }
+
+    #[test]
+    fn the_smallest_voice_is_named_where_there_is_a_choice() {
+        assert_eq!(smallest_for("en"), Some("whisper-base-en"));
+        assert_eq!(smallest_for("ur"), Some("whisper-large-v3-turbo-q5"));
+        assert_eq!(smallest_for("ar"), Some("omnilingual-300m"));
+        assert_eq!(smallest_for("tr"), None, "only one voice");
+    }
+
+    #[test]
+    fn a_retired_voice_is_beaten_by_one_still_offered() {
+        for (lang, id) in RETIRED {
+            assert!(!offered_ids(lang).contains(id), "{lang} {id}");
+            let err = tested_error(lang, id).expect("it passed the check");
+            let better = offered_for(lang).iter().any(|m| tested_error(lang, m.id).unwrap() <= err);
+            assert!(better, "{lang}: nothing offered is as good as {id}");
+        }
     }
 
     #[test]
@@ -656,13 +783,13 @@ mod tests {
     fn danish_falls_back_to_whisper() {
         // Parakeet v3 failed Danish (32%); Whisper turbo passed (24.5%).
         assert_eq!(offered_ids("da"), ["whisper-large-v3-turbo-q5"]);
-        assert!(offered_for("sv").is_empty(), "both failed Swedish");
+        assert_eq!(offered_ids("sv"), ["whisper-large-v3-turbo-q5"], "Parakeet failed Swedish");
     }
 
     #[test]
     fn german_offers_parakeet_v3_first() {
         assert_eq!(ids("de"), ["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo-q5", "whisper-small-q5"]);
-        assert_eq!(offered_ids("de"), ["parakeet-tdt-0.6b-v3"]);
+        assert_eq!(offered_ids("de"), ["parakeet-tdt-0.6b-v3", "whisper-small-q5"]);
     }
 
     #[test]
@@ -671,8 +798,8 @@ mod tests {
         // No light model passed for Urdu: the lightest one that did is offered instead.
         assert_eq!(recommended_for("ur", Power::Low).unwrap().id, "whisper-large-v3-turbo-q5");
         assert_eq!(recommended_for("hi", Power::Low).unwrap().id, "omnilingual-1b");
-        assert!(recommended_for("sv", Power::High).is_none(), "a hidden language has no pick");
-        assert_eq!(recommended_for("de", Power::Low).unwrap().id, "parakeet-tdt-0.6b-v3", "the only one checked");
+        assert!(recommended_for("lv", Power::High).is_none(), "a hidden language has no pick");
+        assert_eq!(recommended_for("de", Power::Low).unwrap().id, "whisper-small-q5");
         assert_eq!(recommended_for("en", Power::Low).unwrap().weight, Weight::Light);
     }
 
@@ -685,7 +812,7 @@ mod tests {
         for lang in ["en", "de"] {
             assert_eq!(recommended_for(lang, Power::Medium).unwrap().id, offered_for(lang)[0].id, "{lang}");
         }
-        // turbo q8 is Heavy: a medium laptop gets q5 for the Whisper-only languages.
+        // turbo q8 is Heavy: a medium laptop gets q5 for Urdu.
         assert_eq!(recommended_for("ur", Power::Medium).unwrap().id, "whisper-large-v3-turbo-q5");
         assert_eq!(recommended_for("hi", Power::Medium).unwrap().id, "omnilingual-1b");
     }

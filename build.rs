@@ -37,6 +37,13 @@ fn main() {
             .manifest_optional()
             .expect("the icon resource compiles");
     }
+    // A Mac and Linux look for the speech library only where the program says: beside itself.
+    // Without this the installed app can't start at all.
+    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path"),
+        Ok("linux") => println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN"),
+        _ => {}
+    }
     // The profile folder (target\debug or target\release), where sherpa-onnx copies its DLLs.
     // Test programs run from deeper folders, so they need to be told where it is.
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());

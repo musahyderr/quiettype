@@ -22,6 +22,7 @@ jobs:
       RUST_VERSION: "1.100.1"
       INNO_VERSION: "6.7.4"
       INNO_SHA256: "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c"
+      ENGINE_SHA256: "f9df44cb91b6fb903ef6741c69f376ae4b383eca11d2515a6f1bc06a4a5a0a79"
       SHERPA_ARCHIVE: "sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-lib.tar.bz2"
       SHERPA_SHA256: "895a0160132486804490370626028fc97eac9c2fa3fcf6284b838ebbe4d15050"
     steps:
@@ -48,6 +49,12 @@ jobs:
           Get-Checked "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/$env:SHERPA_ARCHIVE" "$tools\sherpa\$env:SHERPA_ARCHIVE" $env:SHERPA_SHA256
           Get-Checked "https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-$env:INNO_VERSION.exe" "$tools\innosetup.exe" $env:INNO_SHA256
           Start-Process "$tools\innosetup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER' -Wait
+          # The engine for the Cohere voices and Tidy Up, where scripts/build-installer.ps1 looks for it.
+          Get-Checked "https://github.com/ggml-org/llama.cpp/releases/download/b13649/llama-b13649-bin-win-vulkan-x64.zip" "$tools\engine.zip" $env:ENGINE_SHA256
+          Expand-Archive "$tools\engine.zip" "$tools\engine"
+          $from = (Get-ChildItem "$tools\engine" -Recurse -Filter llama-server.exe | Select-Object -First 1).DirectoryName
+          New-Item -ItemType Directory -Force target\release\engine | Out-Null
+          Copy-Item "$from\ggml*.dll", "$from\llama.dll", "$from\llama-common.dll", "$from\llama-server*", "$from\mtmd.dll", "$from\libomp*.dll" target\release\engine
           # Where this machine's build tools are, for cargo (the same role as a developer's ~/.cargo/config.toml).
           $llvm = 'C:\Program Files\LLVM\bin'
           if (-not (Test-Path "$llvm\libclang.dll")) { throw 'libclang not found' }
@@ -97,11 +104,15 @@ jobs:
             direct: "*.dmg"
             sherpa: sherpa-onnx-v2.0.4-osx-arm64-shared-lib.tar.bz2
             sherpa_sha256: "9a4eed2cc5315d1de1edd5bba8c826605f1c2e319410c50c900f1b5df172751c"
+            engine: llama-b13649-bin-macos-arm64.tar.gz
+            engine_sha256: "fe30049dd00c8a732a3e0896d658db499bc75bfb32a274fac4675ed90f1ac466"
           - os: ubuntu-24.04
             artifact: quiet-type-linux
             direct: "*.deb"
             sherpa: sherpa-onnx-v2.0.4-linux-x64-shared-lib.tar.bz2
             sherpa_sha256: "aa6c181dc00285bb56ad0c9d7dcce77e536d44e265f96cb87da29cc8761ab242"
+            engine: llama-b13649-bin-ubuntu-vulkan-x64.tar.gz
+            engine_sha256: "5a67cb2a91366ca88588556c617c9e20e8c60df2fcd021057c97c5df0f54e4c4"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
@@ -140,6 +151,17 @@ jobs:
           curl -fsSL -o "$dir/$SHERPA" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/$SHERPA"
           echo "$SHERPA_SHA256  $dir/$SHERPA" | shasum -a 256 -c -
           echo "SHERPA_ONNX_ARCHIVE_DIR=$dir" >> "$GITHUB_ENV"
+
+      # The engine for the Cohere voices and Tidy Up, where scripts/package-unix.sh looks for it.
+      - name: Download and check the engine
+        env:
+          ENGINE: ${{ matrix.engine }}
+          ENGINE_SHA256: ${{ matrix.engine_sha256 }}
+        run: |
+          file="$RUNNER_TEMP/$ENGINE"
+          curl -fsSL -o "$file" "https://github.com/ggml-org/llama.cpp/releases/download/b13649/$ENGINE"
+          echo "$ENGINE_SHA256  $file" | shasum -a 256 -c -
+          bash scripts/engine-unix.sh "$file"
 
       - name: Fetch libraries (pinned by Cargo.lock)
         run: cargo fetch --locked

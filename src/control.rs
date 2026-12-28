@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -38,6 +38,25 @@ pub enum Release {
     KeepListening,
     /// A short shortcut such as Right Ctrl+C: drop the recording quietly.
     Shortcut,
+    /// A tap where the key must be held: say so.
+    Tapped,
+}
+
+/// You clicked the pill while it listens without the key held: finish, like the second tap.
+static FINISH_ASKED: AtomicBool = AtomicBool::new(false);
+pub fn finish_now() {
+    FINISH_ASKED.store(true, Ordering::Relaxed);
+}
+
+/// Whether you're speaking right now. The dictation before may still be finishing: its "Done"
+/// (or "I didn't catch any words") must not close the pill you're speaking into.
+static SPEAKING: AtomicBool = AtomicBool::new(false);
+pub fn is_speaking() -> bool {
+    SPEAKING.load(Ordering::Relaxed)
+}
+fn speaking(on: bool) -> bool {
+    SPEAKING.store(on, Ordering::Relaxed);
+    on
 }
 
 /// How you use the talk key, picked in Settings > Talk.
@@ -80,6 +99,22 @@ pub fn set_talk_mode(mode: TalkMode) {
     TALK_MODE.store(mode as u8, Ordering::Relaxed);
 }
 
+/// A tap that nobody meant would otherwise listen for ever: when the voice model has heard no
+/// word in this long, the pill goes away by itself.
+const FORGET_AFTER: Duration = Duration::from_secs(15);
+
+/// Your list for one dictation. Your fixes and spellings always count: tidying sees to them
+/// itself, and without it they are made here.
+fn words_for(file: &std::path::Path, tidying: bool) -> crate::words::WordList {
+    if tidying && !WORD_LIST_ON { Default::default() } else { crate::words::load(file) }
+}
+
+/// Counts looks that found the held key up; four in a row (0.2 s) mean its release was missed.
+fn missed_release(found_up: &mut u32) -> bool {
+    *found_up = if crate::hotkey::is_up() { *found_up + 1 } else { 0 };
+    *found_up >= 4
+}
+
 /// What letting go of the talk key does.
 pub fn on_release(held: Duration, chord: bool, mode: TalkMode) -> Release {
     match (mode, held < TAP, chord) {
@@ -87,14 +122,18 @@ pub fn on_release(held: Duration, chord: bool, mode: TalkMode) -> Release {
         (TalkMode::Toggle, _, true) | (_, true, true) => Release::Shortcut,
         (TalkMode::Toggle, _, false) => Release::KeepListening,
         (TalkMode::Either, true, false) => Release::KeepListening,
-        // Hold mode: a tap finishes at once (mello then says to hold it while speaking).
-        (TalkMode::Hold, true, false) => Release::Finish,
+        (TalkMode::Hold, true, false) => Release::Tapped,
         (_, false, _) => Release::Finish,
     }
 }
 
-/// How often the pill's preview is refreshed while you speak.
-const PREVIEW_EVERY: Duration = Duration::from_millis(600);
+/// How often the pill's preview is refreshed while you speak: each one wakes the graphics card,
+/// and at 0.6 s it never rested. A little less often when the processor
+/// was told to do all the work (`MELLO_DEVICE=cpu`): each one costs it a third of a second.
+fn preview_every() -> Duration {
+    static EVERY: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *EVERY.get_or_init(|| Duration::from_millis(if crate::stt::device_override() == Some(crate::stt::Device::Cpu) { 1200 } else { 1000 }))
+}
 /// Once this much speech is waiting, look for a pause to cut a finished piece off at
 /// (see `audio::pieces`). Pieces are transcribed while you speak, so letting go leaves only
 /// the last few seconds to do: a 45-second dictation took 5.4 s to finish without them.
@@ -138,6 +177,14 @@ pub fn set_mic_choice(name: Option<String>) {
 
 /// Saved once the quiet-microphone tip has been given, so it is never given twice.
 pub const QUIET_TIP_SETTING: &str = "quiet_tip_given";
+/// The newest dictation you cancelled. Tidying takes seconds: if you cancel and speak again at
+/// once, the cancelled one must still never be typed.
+static DROPPED: AtomicU64 = AtomicU64::new(0);
+
+pub fn was_dropped(session: u64) -> bool {
+    session != 0 && session <= DROPPED.load(Ordering::Relaxed)
+}
+
 static QUIET_TIP_GIVEN: AtomicBool = AtomicBool::new(false);
 
 pub fn set_quiet_tip_given(given: bool) {
@@ -187,6 +234,9 @@ impl Control {
     /// Runs until the hotkey listener stops. One turn per key event.
     pub fn run(self) {
         let mut recorder = open_microphone(&self.notify);
+        let mut mic_tries = 0; // left, to open one that stopped
+        let mut told_other_mic = false;
+        let (mut looks, mut returns) = (0u32, 0u32); // for the chosen microphone to come back
         let mut pressed_at = Instant::now();
         // When the recording started, and Windows' lost-sound count then: after each dictation
         // mello says if part of what you said never arrived.
@@ -201,6 +251,8 @@ impl Control {
         // The release after a finishing tap does nothing.
         let mut skip_next_up = false;
         let mut last_preview = Instant::now();
+        // Looks in a row that found the held key up (its release never came).
+        let mut found_up = 0;
         // The dictation's number, and how much of it has gone off in finished pieces.
         let mut session = 0u64;
         let mut done_upto = 0usize;
@@ -211,15 +263,37 @@ impl Control {
             let event = if recording_now {
                 match self.keys.recv_timeout(Duration::from_millis(50)) {
                     Ok(event) => event,
+                    Err(RecvTimeoutError::Timeout)
+                        if hands_free && !self.cancelled.load(Ordering::Relaxed) && FINISH_ASKED.swap(false, Ordering::Relaxed) =>
+                    {
+                        KeyEvent::Down
+                    }
+                    Err(RecvTimeoutError::Timeout)
+                        if !hands_free && !self.cancelled.load(Ordering::Relaxed) && missed_release(&mut found_up) =>
+                    {
+                        println!("  the key is up, though its release never came");
+                        crate::hotkey::release_unseen();
+                        KeyEvent::Up
+                    }
                     Err(RecvTimeoutError::Timeout) => {
                         if self.cancelled.load(Ordering::Relaxed) {
                             // The × while speaking: stop and throw the recording away.
                             if let Some(rec) = recorder.as_mut() {
                                 drop(rec.stop());
                             }
-                            recording_now = false;
+                            recording_now = speaking(false);
                             hands_free = false;
                             println!("  cancelled");
+                            (self.notify)(AppEvent::Status(Status::Idle));
+                            continue;
+                        }
+                        if hands_free && started_at.elapsed() >= FORGET_AFTER && crate::pipeline::no_words_so_far(session) {
+                            if let Some(rec) = recorder.as_mut() {
+                                drop(rec.stop());
+                            }
+                            recording_now = speaking(false);
+                            hands_free = false;
+                            println!("  nobody spoke after the tap: stopped listening");
                             (self.notify)(AppEvent::Status(Status::Idle));
                             continue;
                         }
@@ -227,13 +301,13 @@ impl Control {
                             (self.notify)(AppEvent::Level(rec.level()));
                             // About once a second: cut off a finished piece if you've paused,
                             // then ask for a preview of what's not in a piece yet.
-                            if last_preview.elapsed() >= PREVIEW_EVERY {
+                            if last_preview.elapsed() >= preview_every() {
                                 last_preview = Instant::now();
                                 let per_sec = rec.sample_rate() as usize * rec.channels() as usize;
                                 let len = rec.len();
                                 let after = (PIECE_AFTER_SECS * per_sec as f32) as usize;
                                 // A piece (typed): only at a real pause.
-                                if len - done_upto >= after {
+                                if len.saturating_sub(done_upto) >= after {
                                     let waiting = rec.copy_range(done_upto, len);
                                     let mono = to_mono(&waiting.samples, waiting.channels);
                                     if let Some(cut) = pieces::find_cut(&mono, waiting.sample_rate) {
@@ -243,12 +317,14 @@ impl Control {
                                         glimpsed_upto = end;
                                     }
                                 }
-                                if !live_words() {
+                                // Without live words the model still listens after a tap, until it
+                                // hears a word: else a tap nobody meant would listen for ever.
+                                if !live_words() && !(hands_free && crate::pipeline::nothing_heard_yet(session)) {
                                     continue;
                                 }
                                 // A glimpse (pill only): between words, so the preview stays short.
                                 glimpsed_upto = glimpsed_upto.max(done_upto);
-                                if len - glimpsed_upto >= after {
+                                if len.saturating_sub(glimpsed_upto) >= after {
                                     let waiting = rec.copy_range(glimpsed_upto, len);
                                     let mono = to_mono(&waiting.samples, waiting.channels);
                                     if let Some(cut) = pieces::find_cut_within(&mono, waiting.sample_rate, PREVIEW_MAX_SECS) {
@@ -267,14 +343,46 @@ impl Control {
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
             } else {
-                match self.keys.recv() {
+                match self.keys.recv_timeout(LOOK_AT_MIC) {
                     Ok(event) => event,
-                    Err(_) => return,
+                    // Nothing to do: is the microphone still there? After a sleep it is opened
+                    // afresh now, before you speak, not after your words were lost.
+                    Err(RecvTimeoutError::Timeout) => {
+                        if recorder.as_ref().is_some_and(Recorder::failed) {
+                            println!("The microphone stopped (sleep, or unplugged). Opening it again...");
+                            recorder = None; // close the old stream first
+                            mic_tries = 10;
+                        }
+                        if recorder.is_none() && mic_tries > 0 {
+                            mic_tries -= 1; // just after waking it can take a few seconds to be there
+                            recorder = open_quietly().inspect_err(|e| println!("  not yet: {e:#}")).ok();
+                        }
+                        // The microphone you chose was unplugged and is back: use it again, between
+                        // dictations only. One that is listed but won't open gets three tries.
+                        looks += 1;
+                        if !using_another_mic() {
+                            (told_other_mic, returns) = (false, 0);
+                        } else if recorder.is_some() && looks % 4 == 0 && returns < 3 && chosen_is_back() {
+                            returns += 1;
+                            drop(recorder.take()); // close the old one first
+                            recorder = open_quietly().ok();
+                        }
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => return,
                 }
             };
             // Whether this event finishes the dictation (shared by a release and a finishing tap).
             let mut finish = false;
             match event {
+                KeyEvent::Chord if recording_now && !hands_free && pressed_at.elapsed() < TAP => {
+                    // Right Ctrl+C and friends: the pill goes at once, not when you let go.
+                    if let Some(rec) = recorder.as_mut() {
+                        drop(rec.stop());
+                    }
+                    recording_now = speaking(false);
+                    (self.notify)(AppEvent::Status(Status::Idle));
+                }
                 KeyEvent::Chord => chord = true,
                 KeyEvent::Escape => {
                     // Escape cancels like the pill's ×, but only while there is something to
@@ -296,8 +404,12 @@ impl Control {
                     hands_free = false;
                     chord = false;
                     skip_next_up = false;
+                    take_note();
+                    found_up = 0;
                     pressed_at = Instant::now();
-                    self.cancelled.store(false, Ordering::Relaxed);
+                    if self.cancelled.swap(false, Ordering::Relaxed) {
+                        DROPPED.store(session, Ordering::Relaxed);
+                    }
                     if MIC_CHANGED.swap(false, Ordering::Relaxed) {
                         recorder = None; // you picked another microphone
                     }
@@ -312,8 +424,9 @@ impl Control {
                         rec.start();
                         started_at = Instant::now();
                         glitches_at_start = crate::audio::capture::glitches();
-                        recording_now = true;
+                        recording_now = speaking(true);
                         session += 1;
+                        crate::llama::wake(); // the voice may be resting
                         sound::play(Cue::Start);
                         // Skip the start sound, so the microphone never hears it.
                         done_upto = if sound::is_on() {
@@ -326,6 +439,7 @@ impl Control {
                         last_preview = Instant::now();
                         (self.notify)(AppEvent::Status(Status::Listening));
                         println!("Listening...");
+                        crate::meant::wake(&self.words_file, foreground_app());
                     }
                 }
                 KeyEvent::Up => {
@@ -338,14 +452,24 @@ impl Control {
                         Release::Finish => finish = true,
                         Release::KeepListening => {
                             hands_free = true;
+                            FINISH_ASKED.store(false, Ordering::Relaxed);
+                            (self.notify)(AppEvent::HandsFree);
                             println!("  hands-free: tap {} again to finish, Esc to cancel", crate::hotkey::key_name(crate::hotkey::talk_key()));
+                        }
+                        Release::Tapped => {
+                            if let Some(rec) = recorder.as_mut() {
+                                drop(rec.stop());
+                            }
+                            recording_now = speaking(false);
+                            tell(&self.notify, "Keep holding the key while you speak, then let go.");
+                            (self.notify)(AppEvent::Status(Status::Idle));
                         }
                         Release::Shortcut => {
                             // Right Ctrl+C and friends: not a dictation. Drop it quietly.
                             if let Some(rec) = recorder.as_mut() {
                                 drop(rec.stop());
                             }
-                            recording_now = false;
+                            recording_now = speaking(false);
                             (self.notify)(AppEvent::Status(Status::Idle));
                         }
                     }
@@ -353,11 +477,11 @@ impl Control {
             }
             if finish {
                 {
-                    recording_now = false;
+                    recording_now = speaking(false);
                     let Some(rec) = recorder.as_mut() else { continue };
                     let recording = rec.stop();
                     sound::play(Cue::Stop);
-                    if needs_reopen(&recording, pressed_at.elapsed(), rec.failed()) {
+                    if needs_reopen(&recording, pressed_at.elapsed()) {
                         // Nothing usable arrived: muted, unplugged, or a dead stream. Say which, and reopen.
                         drop(recorder.take()); // close the old stream before opening a new one
                         explain_silence(&self.notify);
@@ -368,6 +492,12 @@ impl Control {
                     (self.notify)(AppEvent::Status(Status::Working));
                     self.finishing.store(true, Ordering::Relaxed);
                     let spoken_secs = recording.seconds();
+                    if spoken_secs + LOST_SECS < started_at.elapsed().as_secs_f32() {
+                        leave_note(PART_MISSED);
+                    } else if using_another_mic() && !told_other_mic {
+                        told_other_mic = true;
+                        leave_note("Your chosen microphone isn't connected, so the default one was used.");
+                    }
                     let loudest = crate::audio::capture::peak(&recording.samples);
                     let verdict = MicVerdict::of(loudest);
                     (self.notify)(AppEvent::Heard { peak: loudest, verdict });
@@ -381,6 +511,7 @@ impl Control {
                     crate::history::hold_audio(session, &recording);
                     let ch = recording.channels.max(1) as usize;
                     let start = (done_upto / ch * ch).min(recording.samples.len());
+                    let meant = crate::meant::ask(&self.words_file);
                     let job = Job {
                         // Only what isn't in a finished piece yet.
                         recording: crate::audio::capture::Recording {
@@ -390,11 +521,12 @@ impl Control {
                         released_at: Instant::now(),
                         app_name: foreground_app(),
                         // The word list is parked (it slowed Parakeet and wasn't reliable yet;
-                        // see docs/learn/13-word-list.md), so no words are passed on for now.
-                        words: if WORD_LIST_ON { crate::words::load(&self.words_file) } else { Default::default() },
+                        // see docs/learn/13-word-list.md), so the voice never sees the list.
+                        words: words_for(&self.words_file, meant.is_some()),
                         kind: JobKind::Final,
                         session,
                         spoken_secs,
+                        meant,
                     };
                     if self.jobs.send(job).is_err() {
                         return; // the worker has stopped: mello is closing
@@ -487,7 +619,7 @@ mod tap_tests {
 
     #[test]
     fn hold_only_finishes_on_every_release() {
-        assert_eq!(on_release(Duration::from_millis(150), false, TalkMode::Hold), Release::Finish);
+        assert_eq!(on_release(Duration::from_millis(150), false, TalkMode::Hold), Release::Tapped);
         assert_eq!(on_release(Duration::from_secs(4), false, TalkMode::Hold), Release::Finish);
         assert_eq!(on_release(Duration::from_millis(150), true, TalkMode::Hold), Release::Shortcut);
     }
@@ -497,6 +629,114 @@ mod tap_tests {
         assert_eq!(on_release(Duration::from_millis(150), false, TalkMode::Toggle), Release::KeepListening);
         assert_eq!(on_release(Duration::from_secs(4), false, TalkMode::Toggle), Release::KeepListening, "even a long press");
         assert_eq!(on_release(Duration::from_secs(4), true, TalkMode::Toggle), Release::Shortcut, "Ctrl+C is a shortcut");
+    }
+
+    /// Holds, taps, cancels and forgets, with the real microphone and a voice that hears no
+    /// words. Nothing is typed or kept. Run it alone: --ignored --nocapture --test-threads=1
+    #[test]
+    #[ignore = "uses the microphone for about 25 seconds"]
+    fn every_way_of_pressing_with_the_real_microphone() {
+        use crate::pipeline::{Outcome, run_worker};
+        struct NoWords;
+        impl crate::stt::Transcriber for NoWords {
+            fn transcribe(&mut self, _: &[f32]) -> anyhow::Result<String> {
+                Ok(String::new())
+            }
+            fn model_id(&self) -> &str {
+                "none"
+            }
+        }
+        let (keys, key_rx) = std::sync::mpsc::channel();
+        let (jobs, job_rx) = std::sync::mpsc::channel();
+        let (_swap, swaps) = std::sync::mpsc::channel();
+        let (seen_tx, seen) = std::sync::mpsc::channel();
+        let finals = Arc::new(AtomicU64::new(0));
+        let count = finals.clone();
+        let _worker = run_worker(job_rx, swaps, Box::new(NoWords), move |o| {
+            if !matches!(o, Outcome::Preview(_)) {
+                count.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let on_cancel = cancelled.clone();
+        let notify: Notify = Arc::new(move |e| {
+            let name = match &e {
+                AppEvent::Status(s) => format!("{s:?}"),
+                AppEvent::HandsFree => "HandsFree".into(),
+                AppEvent::Cancel => {
+                    on_cancel.store(true, Ordering::Relaxed); // as the app's window does
+                    "Cancel".into()
+                }
+                AppEvent::Problem(p) => format!("Problem: {p}"),
+                _ => return,
+            };
+            let _ = seen_tx.send((name, Instant::now()));
+        });
+        let control = Control {
+            keys: key_rx, jobs, words_file: PathBuf::from("none"), paused: Default::default(),
+            cancelled, finishing: Default::default(), notify,
+        };
+        std::thread::spawn(move || control.run());
+        std::thread::sleep(Duration::from_millis(1500)); // the microphone opens
+        let wait = |want: &str, within: u64| {
+            let from = Instant::now();
+            loop {
+                let left = Duration::from_millis(within).saturating_sub(from.elapsed());
+                let (name, at) = seen.recv_timeout(left).unwrap_or_else(|_| panic!("no {want} within {within} ms"));
+                if name == want {
+                    println!("  {want} after {} ms", at.duration_since(from).as_millis());
+                    return;
+                }
+                println!("  ({name})");
+            }
+        };
+        let press = |e| keys.send(e).unwrap();
+        let sleep = |ms| std::thread::sleep(Duration::from_millis(ms));
+        crate::hotkey::set_talk_key(0x77); // F8: nobody holds it, and it isn't looked at
+        set_talk_mode(TalkMode::Either);
+
+        println!("hold and let go");
+        press(KeyEvent::Down); wait("Listening", 300); sleep(1200); press(KeyEvent::Up); wait("Working", 300);
+        println!("tap, tap");
+        press(KeyEvent::Down); wait("Listening", 300); sleep(100); press(KeyEvent::Up); wait("HandsFree", 300);
+        sleep(1200); press(KeyEvent::Down); wait("Working", 300); press(KeyEvent::Up);
+        println!("a shortcut");
+        press(KeyEvent::Down); wait("Listening", 300); sleep(60); press(KeyEvent::Chord); wait("Idle", 100); press(KeyEvent::Up);
+        println!("tap, then Escape");
+        press(KeyEvent::Down); wait("Listening", 300); press(KeyEvent::Up); wait("HandsFree", 300);
+        sleep(300); press(KeyEvent::Escape); wait("Idle", 300);
+        sleep(500);
+        assert_eq!(finals.load(Ordering::SeqCst), 2, "only the hold and the finished tap are written out");
+        println!("a tap by accident");
+        press(KeyEvent::Down); wait("Listening", 300); press(KeyEvent::Up); wait("HandsFree", 300);
+        wait("Idle", 18_000);
+        println!("a release that never comes");
+        crate::hotkey::set_talk_key(crate::hotkey::DEFAULT_KEY);
+        press(KeyEvent::Down); wait("Listening", 300);
+        // Up within the tap time, so it waits hands-free: one more press must end it.
+        wait("HandsFree", 1000); press(KeyEvent::Escape); wait("Idle", 300);
+        assert_eq!(finals.load(Ordering::SeqCst), 2, "nothing else was written out");
+        assert!(!is_speaking());
+    }
+
+    #[test]
+    fn your_fixes_count_with_tidying_off_too() {
+        let file = std::env::temp_dir().join(format!("quiet-type-fixes-{}.txt", std::process::id()));
+        std::fs::write(&file, "Quiet Type\nJon -> John\n").unwrap();
+        let list = words_for(&file, false);
+        assert_eq!(crate::words::apply("Help Jon now.", &list), "Help John now.");
+        assert_eq!(crate::words::apply("I use quiet type.", &list), "I use Quiet Type.");
+        assert!(words_for(&file, true).fixes.is_empty(), "tidying makes them itself");
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_dictation_stays_cancelled_once_you_speak_again() {
+        DROPPED.store(4, Ordering::Relaxed);
+        assert!(was_dropped(4) && was_dropped(3));
+        assert!(!was_dropped(5), "the new one is typed");
+        DROPPED.store(0, Ordering::Relaxed);
+        assert!(!was_dropped(1));
     }
 
     #[test]
@@ -513,29 +753,74 @@ impl Control {
         let _ = self.jobs.send(Job {
             recording,
             released_at: Instant::now(),
-            app_name: None,
+            app_name: if kind == JobKind::Piece { foreground_app() } else { None },
             words: Default::default(),
             kind,
             session,
             spoken_secs: 0.0,
+            // Finished pieces are tidied while you talk.
+            meant: if kind == JobKind::Piece { crate::meant::ask(&self.words_file) } else { None },
         });
     }
 }
 
 /// Opens the default microphone, warning if Windows has it muted.
-fn open_microphone(notify: &Notify) -> Option<Recorder> {
-    let choice = mic_choice();
-    let opened = match &choice {
-        Some(name) => Recorder::open_named(name).or_else(|e| {
+/// The microphone really open (None: Windows' default): not always the one you chose, which may
+/// be unplugged. Whether it is muted is asked about this one.
+static OPENED: Mutex<Option<String>> = Mutex::new(None);
+fn set_opened(name: Option<String>) {
+    *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = name;
+}
+fn opened_name() -> Option<String> {
+    OPENED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// How often the microphone is looked at while you don't dictate. Costs next to nothing.
+const LOOK_AT_MIC: Duration = Duration::from_secs(3);
+
+/// This much less sound than time means words were lost (the first moments always take a little).
+const LOST_SECS: f32 = 0.7;
+pub const PART_MISSED: &str = "Part of what you said may be missing. Check the text before you use it.";
+
+/// Something to say about a dictation once its text is there: said earlier, the pill would cover it.
+static NOTE: Mutex<Option<&'static str>> = Mutex::new(None);
+pub fn leave_note(note: &'static str) {
+    *NOTE.lock().unwrap_or_else(|e| e.into_inner()) = Some(note);
+}
+pub fn take_note() -> Option<&'static str> {
+    NOTE.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// You chose a microphone, but the default one is open.
+fn using_another_mic() -> bool {
+    mic_choice().is_some() && opened_name().is_none()
+}
+
+fn chosen_is_back() -> bool {
+    let Some(chosen) = mic_choice() else { return false };
+    crate::audio::capture::input_devices().is_ok_and(|(list, _)| list.iter().any(|(name, _)| *name == chosen))
+}
+
+/// Opens your microphone, or the default one if yours isn't there.
+fn open_quietly() -> anyhow::Result<Recorder> {
+    match &mic_choice() {
+        Some(name) => Recorder::open_named(name).inspect(|_| set_opened(Some(name.clone()))).or_else(|e| {
+            set_opened(None);
             // Unplugged headset: use Windows' default until it is back.
             println!("  {e:#}; using Windows' default microphone");
             Recorder::open_default()
         }),
-        None => Recorder::open_default(),
-    };
-    match opened {
+        None => {
+            set_opened(None);
+            Recorder::open_default()
+        }
+    }
+}
+
+fn open_microphone(notify: &Notify) -> Option<Recorder> {
+    match open_quietly() {
         Ok(rec) => {
-            if matches!(mic_muted(choice.as_deref()), Ok(true)) {
+            if matches!(mic_muted(opened_name().as_deref()), Ok(true)) {
                 tell(notify, "Your microphone is muted in Windows. Unmute it, or Quiet Type will hear nothing.");
             }
             Some(rec)
@@ -548,7 +833,7 @@ fn open_microphone(notify: &Notify) -> Option<Recorder> {
 }
 
 fn explain_silence(notify: &Notify) {
-    match mic_muted(mic_choice().as_deref()) {
+    match mic_muted(opened_name().as_deref()) {
         Ok(true) => tell(notify, "Heard nothing: your microphone is muted in Windows. Unmute it and try again."),
         _ => tell(notify, "Heard nothing at all: the microphone stopped sending sound. Reopening it..."),
     }

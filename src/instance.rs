@@ -8,6 +8,22 @@ use windows::Win32::System::Threading::CreateMutexW;
 #[cfg(windows)]
 use windows::core::HSTRING;
 
+/// What the running copy is known by. A copy with its own data folder (`MELLO_DATA_DIR`: a
+/// preview, say) counts separately, so it can be tried beside the installed one.
+pub fn name() -> String {
+    name_for(std::env::var_os("MELLO_DATA_DIR").as_deref())
+}
+
+fn name_for(data_dir: Option<&std::ffi::OsStr>) -> String {
+    match data_dir {
+        None => "mello-single-instance".into(),
+        Some(dir) => {
+            let hash = crate::download::hex(&<sha2::Sha256 as sha2::Digest>::digest(dir.to_string_lossy().to_lowercase().as_bytes()));
+            format!("mello-single-instance-{}", &hash[..16])
+        }
+    }
+}
+
 /// While this is alive, this copy of mello is "the" copy. Dropping it frees the claim.
 #[cfg(windows)]
 pub struct InstanceGuard(HANDLE);
@@ -139,6 +155,15 @@ pub fn ask_to_open(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_with_its_own_folder_is_a_separate_copy() {
+        assert_eq!(name_for(None), "mello-single-instance", "the installed app keeps its name");
+        let a = name_for(Some(r"C:\one".as_ref()));
+        assert_ne!(a, name_for(None));
+        assert_ne!(a, name_for(Some(r"C:\two".as_ref())));
+        assert_eq!(a, name_for(Some(r"c:\ONE".as_ref())));
+    }
 
     #[test]
     fn second_claim_is_refused_until_first_is_dropped() {

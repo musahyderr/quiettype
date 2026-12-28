@@ -85,21 +85,22 @@ for i in sorted(seen, key=lambda i: (pkgs[i]["name"], pkgs[i]["version"])):
         missing.append(f"{p['name']} {p['version']} ({p.get('license')})")
         parts += ["", standard_text(p.get("license") or "", p["name"]), ""]
     for f in files:
-        parts += ["", f"--- {f.name} ---", f.read_text(encoding="utf-8", errors="replace").strip(), ""]
+        parts += ["", f"--- {f.name if f.parent == folder else f.parent.name + ' ' + f.name} ---", f.read_text(encoding="utf-8", errors="replace").strip(), ""]
 
 parts.append("=" * 78)
 parts.append("Not Rust libraries")
 parts.append("=" * 78)
 for title, path in [
-    ("Manrope typeface (SIL Open Font License 1.1)", "ui/fonts/OFL-manrope.txt"),
-    ("Instrument Serif typeface (SIL Open Font License 1.1)", "ui/fonts/OFL-instrument-serif.txt"),
+    ("Hedvig Letters Serif typeface (SIL Open Font License 1.1)", "ui/fonts/OFL-hedvig-letters-serif.txt"),
+    ("Schibsted Grotesk typeface (SIL Open Font License 1.1)", "ui/fonts/OFL-schibsted-grotesk.txt"),
     ("OpenCC character tables (Apache License 2.0)", "assets/opencc/LICENSE"),
 ]:
     parts += ["", f"--- {title} ---", Path(path).read_text(encoding="utf-8").strip(), ""]
-parts += ["", "--- ONNX Runtime (onnxruntime.dll), Microsoft Corporation, MIT License ---",
-          "https://github.com/microsoft/onnxruntime/blob/main/LICENSE",
-          "Copyright (c) Microsoft Corporation. Licensed under the MIT License (text as in the MIT",
-          "entries above).", "",
+# The engine folder, sherpa-onnx and ONNX Runtime, with the parts built into them.
+parts += ["", Path("assets/engine-licences.txt").read_text(encoding="utf-8").strip(), ""]
+parts += ["", Path("assets/sherpa-licences.txt").read_text(encoding="utf-8").strip(), ""]
+parts += ["", "--- Parts inside ONNX Runtime ---", Path("assets/onnxruntime-notices.txt").read_text(encoding="utf-8", errors="replace").strip(), ""]
+parts += ["",
           "--- One English sentence from FLEURS (Google), CC BY 4.0 ---",
           "https://huggingface.co/datasets/google/fleurs  https://creativecommons.org/licenses/by/4.0/",
           "Used to time this computer once per voice. Volume raised; stored as raw 16 kHz audio.", "",

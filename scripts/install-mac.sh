@@ -26,9 +26,25 @@ curl -fsSL -o "$tmp/SHA256SUMS.txt" "$base/SHA256SUMS.txt"
   || { echo "The download doesn't match its fingerprint; nothing was installed." >&2; exit 1; }
 
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$tmp/disk" "$tmp/$file"
-pkill -x mello 2>/dev/null || true
-rm -rf "$app"
-ditto "$tmp/disk/Quiet Type.app" "$app"
+# The new copy is put beside the old one and checked first. Only then do they change places, and
+# if that fails the old one goes back: a full disk never leaves you without the app.
+new="/Applications/.Quiet Type.new.app"
+old="/Applications/.Quiet Type.old.app"
+rm -rf "$new"
+if ! ditto "$tmp/disk/Quiet Type.app" "$new" || ! codesign --verify --deep --strict "$new"; then
+  rm -rf "$new"
+  echo "Couldn't copy Quiet Type into Applications (is the disk full?). Nothing was changed." >&2
+  exit 1
+fi
+pkill -f "^$app/Contents/MacOS/mello" 2>/dev/null || true
+if [ -e "$app" ]; then rm -rf "$old"; mv "$app" "$old"; fi
+if ! mv "$new" "$app"; then
+  if [ -e "$old" ]; then mv "$old" "$app"; fi
+  rm -rf "$new"
+  echo "Couldn't put the new version in place; the one you had is back." >&2
+  exit 1
+fi
+rm -rf "$old"
 echo "Installed. Opening Quiet Type: allow the microphone, then tick it under"
 echo "System Settings > Privacy & Security > Accessibility."
 open "$app"

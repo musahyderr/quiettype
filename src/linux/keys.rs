@@ -75,6 +75,26 @@ fn listen(mut state: KeyState, tx: Sender<KeyEvent>) -> anyhow::Result<()> {
     }
 }
 
+/// Is this key down right now? None without X11. Asked 20 times a second while you hold the key,
+/// so the connection stays open.
+pub fn is_down(vk: u32) -> Option<bool> {
+    thread_local! {
+        static X: Option<Connection> = Connection::open().ok();
+    }
+    X.with(|x| {
+        let x = x.as_ref()?;
+        let mut keys = [0; 32]; // one bit for each of the 256 key codes
+        // SAFETY: X calls on this thread's own open display; X fills in the 32 bytes.
+        unsafe {
+            (x.xlib.XQueryKeymap)(x.display, keys.as_mut_ptr());
+            Some((8..=255u8).any(|code| {
+                (keys[code as usize / 8] as u8) & (1 << (code % 8)) != 0
+                    && keymap::x11_vk((x.xlib.XkbKeycodeToKeysym)(x.display, code, 0, 0)) == Some(vk)
+            }))
+        }
+    })
+}
+
 /// The ids of X's "XTEST" devices: keys pressed by programs, such as Quiet Type's paste.
 ///
 /// # Safety

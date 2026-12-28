@@ -47,21 +47,31 @@ pub fn parse(text: &str) -> WordList {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
+        let line = line.strip_prefix('\\').unwrap_or(line);
         if let Some((heard, wanted)) = line.split_once("->") {
             let (heard, wanted) = (tidy(heard), tidy(wanted));
-            if !heard.is_empty() && !wanted.is_empty() && heard.len() <= MAX_LEN && wanted.len() <= MAX_LEN {
+            if !heard.is_empty() && !wanted.is_empty() && fits(&heard) && fits(&wanted) {
                 add_word(&mut list.words, &wanted);
                 list.fixes.push((heard, wanted));
             }
         } else {
             let word = tidy(line);
-            if !word.is_empty() && word.len() <= MAX_LEN {
+            if !word.is_empty() && fits(&word) {
                 add_word(&mut list.words, &word);
             }
         }
     }
-    list.words.truncate(MAX_WORDS);
     list
+}
+
+/// Counted in letters, not bytes: a Hindi letter takes three.
+fn fits(text: &str) -> bool {
+    text.chars().count() <= MAX_LEN
+}
+
+/// A line that starts with # is a note, so a word such as "#Team" is written "\\#Team".
+fn escaped(text: &str) -> String {
+    if text.starts_with(['#', '\\']) { format!("\\{text}") } else { text.to_string() }
 }
 
 /// Squeezes runs of spaces into one.
@@ -143,16 +153,16 @@ pub fn for_editing(text: &str) -> (Vec<String>, Vec<(String, String)>) {
 /// Writes the list back as a file: the usual notes at the top, then one word per line, then
 /// one fix per line. Empty and too-long entries are left out, as `parse` would.
 pub fn to_text(words: &[String], fixes: &[(String, String)]) -> String {
-    let ok = |t: &str| !t.is_empty() && t.chars().count() <= MAX_LEN && !t.contains("->");
+    let ok = |t: &str| !t.is_empty() && fits(t) && !t.contains("->");
     let mut out = String::from(STARTER);
     out.push('\n');
     for w in words.iter().map(|w| tidy(w)).filter(|w| ok(w)) {
-        out.push_str(&w);
+        out.push_str(&escaped(&w));
         out.push('\n');
     }
     for (heard, wanted) in fixes.iter().map(|(h, w)| (tidy(h), tidy(w))) {
         if ok(&heard) && ok(&wanted) {
-            out.push_str(&format!("{heard} -> {wanted}\n"));
+            out.push_str(&format!("{} -> {wanted}\n", escaped(&heard)));
         }
     }
     out
@@ -214,6 +224,17 @@ mod tests {
     }
 
     #[test]
+    fn audit_everything_saved_comes_back() {
+        let words: Vec<String> = ["#Team", &"क".repeat(20), &"क".repeat(21), "a  b", &"x".repeat(60)].map(String::from).to_vec();
+        let fixes = vec![("#tag".to_string(), "Tag".to_string())];
+        let (back, back_fixes) = for_editing(&to_text(&words, &fixes));
+        let lost: Vec<_> = words.iter().map(|w| tidy(w)).filter(|w| !back.contains(w)).collect();
+        assert!(lost.is_empty() && back_fixes == fixes, "lost: {lost:?}, fixes: {back_fixes:?}");
+        let many: Vec<String> = (0..260).map(|i| format!("word{i}")).collect();
+        assert_eq!(for_editing(&to_text(&many, &[])).0.len(), 260, "a long list loses its end");
+    }
+
+    #[test]
     fn the_window_round_trips_the_list() {
         let words = vec!["Priya Raman".to_string(), " NEET ".to_string(), String::new(), "a -> b".to_string()];
         let fixes = vec![("Aisha".to_string(), "Ayesha".to_string()), ("half".to_string(), String::new())];
@@ -239,7 +260,7 @@ mod tests {
     #[test]
     fn list_is_capped() {
         let text: String = (0..MAX_WORDS + 50).map(|i| format!("word{i}\n")).collect();
-        assert_eq!(parse(&text).words.len(), MAX_WORDS);
+        assert_eq!(parse(&text).words.len(), MAX_WORDS + 50, "all are kept; the voice is given the first {MAX_WORDS}");
     }
 
     #[test]

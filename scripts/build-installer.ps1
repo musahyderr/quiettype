@@ -49,6 +49,14 @@ Remove-Item -Recurse -Force "$out\crt" -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$out\crt" | Out-Null
 Copy-Item "$($crt.FullName)\msvcp140*.dll", "$($crt.FullName)\vcruntime140*.dll" "$out\crt"
 
+# The engine: the files of llama.cpp's own Windows (Vulkan) release b13649, put in
+# target\release\engine once by hand or by the build workflow.
+$engine = 'target\release\engine'
+if (-not (Test-Path "$engine\llama-server.exe")) { throw "The engine is missing: $engine\llama-server.exe" }
+Remove-Item -Recurse -Force "$out\engine" -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$out\engine" | Out-Null
+Copy-Item "$engine\*.dll", "$engine\llama-server.exe" "$out\engine"
+
 # 4. The installer.
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
   Where-Object { Test-Path $_ } | Select-Object -First 1

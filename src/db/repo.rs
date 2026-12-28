@@ -33,6 +33,8 @@ pub struct NewTranscript {
     pub text: String,
     pub latency_ms: u64,
     pub app_name: Option<String>,
+    /// Your exact words, when `text` is what you meant.
+    pub said: Option<String>,
 }
 
 /// A saved dictation.
@@ -46,14 +48,16 @@ pub struct Transcript {
     pub text: String,
     pub latency_ms: u64,
     pub app_name: Option<String>,
+    /// Your exact words, when `text` is what you meant.
+    pub said: Option<String>,
 }
 
 /// Saves one dictation and returns its id.
 pub fn insert_transcript(conn: &Connection, t: &NewTranscript) -> anyhow::Result<i64> {
     conn.execute(
-        "INSERT INTO transcripts (duration_ms, language, model_id, text, latency_ms, app_name)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![t.duration_ms as i64, t.language, t.model_id, t.text, t.latency_ms as i64, t.app_name],
+        "INSERT INTO transcripts (duration_ms, language, model_id, text, latency_ms, app_name, said)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![t.duration_ms as i64, t.language, t.model_id, t.text, t.latency_ms as i64, t.app_name, t.said],
     )?;
     Ok(conn.last_insert_rowid())
 }
@@ -61,7 +65,7 @@ pub fn insert_transcript(conn: &Connection, t: &NewTranscript) -> anyhow::Result
 /// The newest dictations first.
 pub fn recent_transcripts(conn: &Connection, limit: u32) -> anyhow::Result<Vec<Transcript>> {
     let mut stmt = conn.prepare(
-        "SELECT id, created_at, duration_ms, language, model_id, text, latency_ms, app_name
+        "SELECT id, created_at, duration_ms, language, model_id, text, latency_ms, app_name, said
          FROM transcripts ORDER BY id DESC LIMIT ?1",
     )?;
     let rows = stmt.query_map([limit], |r| {
@@ -74,6 +78,7 @@ pub fn recent_transcripts(conn: &Connection, limit: u32) -> anyhow::Result<Vec<T
             text: r.get(5)?,
             latency_ms: r.get::<_, i64>(6)? as u64,
             app_name: r.get(7)?,
+            said: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -249,6 +254,7 @@ mod tests {
                 text: "hello world".into(),
                 latency_ms: 1_800,
                 app_name: Some("notepad.exe".into()),
+                said: Some("um hello".into()),
             },
         )
         .unwrap();
@@ -264,7 +270,7 @@ mod tests {
     fn only_the_newest_dictations_are_kept() {
         let (_d, conn) = db();
         for i in 0..10 {
-            let t = NewTranscript { duration_ms: 1, language: "en".into(), model_id: None, text: format!("n{i}"), latency_ms: 1, app_name: None };
+            let t = NewTranscript { duration_ms: 1, language: "en".into(), model_id: None, text: format!("n{i}"), latency_ms: 1, app_name: None, said: None };
             insert_transcript(&conn, &t).unwrap();
         }
         assert_eq!(delete_all_but_newest(&conn, 7).unwrap(), 3);
@@ -292,7 +298,7 @@ mod tests {
         upsert_model(&conn, &m, &f).unwrap();
         insert_transcript(&conn, &NewTranscript {
             duration_ms: 1, language: "en".into(), model_id: Some(m.id.clone()),
-            text: "kept".into(), latency_ms: 1, app_name: None,
+            text: "kept".into(), latency_ms: 1, app_name: None, said: None,
         }).unwrap();
         conn.execute("DELETE FROM models WHERE id = ?1", [&m.id]).unwrap();
         let files: i64 = conn.query_row("SELECT count(*) FROM model_files", [], |r| r.get(0)).unwrap();

@@ -14,7 +14,7 @@ body:
     attributes:
       label: Quiet Type version
       description: In the app, under About.
-      placeholder: "1.1.4"
+      placeholder: "1.2.0"
     validations:
       required: true
   - type: input

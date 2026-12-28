@@ -1,6 +1,6 @@
 //! Block 2: the microphone. Records while the talk key is held.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 
 use anyhow::Context;
@@ -35,8 +35,38 @@ pub struct Recorder {
     recording: Arc<AtomicBool>,
     /// Set by cpal's error callback when Windows says the device is gone (e.g. unplugged).
     failed: Arc<AtomicBool>,
+    /// When sound last arrived (see `Pulse`).
+    pulse: Arc<Pulse>,
     sample_rate: u32,
     channels: u16,
+}
+
+/// Notices a microphone that went quiet without a word, as after the laptop slept. An open one
+/// sends sound about every 10 ms, recording or not, so a long gap means trouble. Measured with
+/// the clock on the wall: the other kind stands still during sleep on some systems.
+/// 0 until the first sound: some microphones send nothing while they are silent, and those must
+/// not be opened again and again.
+struct Pulse(AtomicU64);
+
+/// Longer than any hiccup of a busy laptop, shorter than any sleep.
+const TOO_LONG_MS: u64 = 3000;
+
+impl Pulse {
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    }
+
+    /// Sound arrived at `now`. False if it hadn't for too long: the stream lived through a sleep
+    /// and can't be trusted (it may send only silence).
+    fn beat(&self, now: u64) -> bool {
+        let last = self.0.swap(now, Ordering::Relaxed);
+        last == 0 || now.saturating_sub(last) < TOO_LONG_MS
+    }
+
+    fn stopped(&self, now: u64) -> bool {
+        let last = self.0.load(Ordering::Relaxed);
+        last != 0 && now.saturating_sub(last) >= TOO_LONG_MS
+    }
 }
 
 /// Every microphone Windows knows about, with its name, plus the name of the default one.
@@ -50,6 +80,20 @@ pub fn input_devices() -> anyhow::Result<(Vec<(String, cpal::Device)>, Option<St
         .map(|d| (name(&d), d))
         .collect();
     Ok((list, default))
+}
+
+/// A Mac hands over sound a whole buffer at a time, so a big one would lose the end of what you
+/// say; its own small one is right there, and it keeps enough in reserve by itself.
+const BUFFER_MS: u32 = if cfg!(target_os = "macos") { 0 } else { 100 };
+
+/// `ms` of sound as a buffer size, kept within what the microphone allows (Macs refuse more than
+/// 4096, which is 85 ms). 0: the microphone's own.
+fn buffer_for(rate: u32, ms: u32, allowed: &cpal::SupportedBufferSize) -> cpal::BufferSize {
+    match (rate * ms / 1000, allowed) {
+        (0, _) => cpal::BufferSize::Default,
+        (n, cpal::SupportedBufferSize::Range { min, max }) if min <= max => cpal::BufferSize::Fixed(n.clamp(*min, *max)),
+        (n, _) => cpal::BufferSize::Fixed(n),
+    }
 }
 
 /// Turns "maybe a device" into "a device, or a clear message".
@@ -91,22 +135,30 @@ impl Recorder {
         // throws sound away ("buffer underrun or overrun", lost words). 100 ms gives room to
         // spare; sound is still collected every 10 ms, so nothing waits longer.
         // `MELLO_MIC_BUFFER_MS=0` goes back to the default (for comparing).
-        let ms: u32 = std::env::var("MELLO_MIC_BUFFER_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
-        if ms > 0 {
-            config.buffer_size = cpal::BufferSize::Fixed(config.sample_rate * ms / 1000);
-        }
+        let ms: u32 = std::env::var("MELLO_MIC_BUFFER_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(BUFFER_MS);
+        config.buffer_size = buffer_for(config.sample_rate, ms, supported.buffer_size());
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let recording = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
+        let pulse = Arc::new(Pulse(AtomicU64::new(0)));
 
         // Microphones hand over numbers in different formats; we convert all of them to f32.
-        let stream = match supported.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &buffer, &recording, &failed),
-            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &recording, &failed),
-            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &recording, &failed),
-            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &recording, &failed),
+        let open = |config: &cpal::StreamConfig| match supported.sample_format() {
+            cpal::SampleFormat::F32 => build::<f32>(&device, config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::I16 => build::<i16>(&device, config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::U16 => build::<u16>(&device, config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::I32 => build::<i32>(&device, config, &buffer, &recording, &failed, &pulse),
             other => anyhow::bail!("This microphone uses a sound format Quiet Type can't read yet: {other:?}"),
-        }?;
+        };
+        let stream = match open(&config) {
+            // Refused with a buffer of our choosing? Any sound is better than none: its own then.
+            Err(e) if config.buffer_size != cpal::BufferSize::Default => {
+                println!("  the microphone refused our buffer ({e:#}); using its own");
+                config.buffer_size = cpal::BufferSize::Default;
+                open(&config)?
+            }
+            other => other?,
+        };
         stream.play().context("Couldn't start the microphone")?;
 
         Ok(Recorder {
@@ -114,14 +166,16 @@ impl Recorder {
             buffer,
             recording,
             failed,
+            pulse,
             sample_rate: config.sample_rate,
             channels: config.channels,
         })
     }
 
-    /// True once Windows has said this microphone is gone; it must be reopened.
+    /// True once Windows has said this microphone is gone, or it stopped sending sound (the
+    /// laptop slept); it must be reopened.
     pub fn failed(&self) -> bool {
-        self.failed.load(Ordering::SeqCst)
+        self.failed.load(Ordering::SeqCst) || self.pulse.stopped(Pulse::now_ms())
     }
 
     /// Starts saving sound (throws away anything from before). Room for a minute of sound
@@ -242,14 +296,15 @@ fn is_fatal(kind: cpal::ErrorKind) -> bool {
     matches!(kind, cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::HostUnavailable)
 }
 
-/// Should the microphone be reopened after this recording?
-/// - Windows said the device is gone, or
+/// Did nothing usable arrive, so the microphone must be reopened and there is nothing to type?
+/// One that failed halfway doesn't count: what it did hear is still typed, and it is reopened
+/// for the next time (`Recorder::failed`).
 /// - you held the key a while but not a single sample arrived (an unplugged mic), or
 /// - every sample is exactly zero (muted, or a stream that died silently).
-pub fn needs_reopen(rec: &Recording, held: std::time::Duration, stream_failed: bool) -> bool {
+pub fn needs_reopen(rec: &Recording, held: std::time::Duration) -> bool {
     let nothing_arrived = rec.samples.is_empty() && held >= std::time::Duration::from_millis(200);
     let all_zero = !rec.samples.is_empty() && rec.samples.iter().all(|&s| s == 0.0);
-    stream_failed || nothing_arrived || all_zero
+    nothing_arrived || all_zero
 }
 
 /// How many times Windows has said sound was lost ("underrun or overrun") since mello started.
@@ -286,6 +341,7 @@ fn build<T>(
     buffer: &Arc<Mutex<Vec<f32>>>,
     recording: &Arc<AtomicBool>,
     failed: &Arc<AtomicBool>,
+    pulse: &Arc<Pulse>,
 ) -> anyhow::Result<cpal::Stream>
 where
     T: SizedSample,
@@ -293,6 +349,7 @@ where
 {
     let buffer = Arc::clone(buffer);
     let recording = Arc::clone(recording);
+    let (pulse, slept) = (Arc::clone(pulse), Arc::clone(failed));
     // The microphone's thread must never wait: if Windows' audio thread is held up, sound is
     // lost ("buffer overrun"). So if mello is busy reading the buffer (a preview copying it),
     // this batch waits here and joins the next one, about 10 ms later.
@@ -300,6 +357,9 @@ where
     let stream = device.build_input_stream(
         *config,
         move |data: &[T], _info: &cpal::InputCallbackInfo| {
+            if !pulse.beat(Pulse::now_ms()) {
+                slept.store(true, Ordering::SeqCst);
+            }
             if !recording.load(Ordering::Relaxed) {
                 waiting.clear();
                 return;
@@ -324,6 +384,31 @@ where
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    #[test]
+    fn a_microphone_that_slept_is_noticed() {
+        use super::{AtomicU64, Pulse, TOO_LONG_MS};
+        let pulse = Pulse(AtomicU64::new(0));
+        assert!(!pulse.stopped(1_000_000), "never sent anything: nothing to miss");
+        assert!(pulse.beat(1_000_000));
+        assert!(pulse.beat(1_000_010), "sound every 10 ms");
+        assert!(pulse.beat(1_000_900), "a hiccup is fine");
+        assert!(!pulse.stopped(1_001_000));
+        assert!(pulse.stopped(1_000_900 + TOO_LONG_MS), "nothing came any more");
+        assert!(!pulse.beat(1_000_900 + 60_000), "it came back after a minute's sleep: open it afresh");
+        assert!(pulse.beat(1_000_900 + 60_010));
+        assert!(pulse.beat(5), "the clock was set back: not a sleep");
+    }
+
+    #[test]
+    fn the_buffer_stays_within_what_the_microphone_allows() {
+        use cpal::{BufferSize::*, SupportedBufferSize as Allowed};
+        let mac = Allowed::Range { min: 15, max: 4096 };
+        assert_eq!(super::buffer_for(48_000, 100, &mac), Fixed(4096), "4800 was refused: no microphone at all");
+        assert_eq!(super::buffer_for(48_000, 100, &Allowed::Unknown), Fixed(4800));
+        assert_eq!(super::buffer_for(48_000, 100, &Allowed::Range { min: 480, max: 96_000 }), Fixed(4800));
+        assert_eq!(super::buffer_for(48_000, 0, &mac), Default);
+    }
 
     #[test]
     fn microphone_verdicts() {
@@ -362,11 +447,10 @@ mod tests {
     fn when_the_mic_needs_reopening() {
         let one_s = Duration::from_secs(1);
         // Review finding: an unplugged mic sends nothing at all, so the clip is empty.
-        assert!(needs_reopen(&rec(vec![]), one_s, false), "held 1 s, got nothing");
-        assert!(!needs_reopen(&rec(vec![]), Duration::from_millis(50), false), "a quick tap may be empty");
-        assert!(needs_reopen(&rec(vec![0.0; 16_000]), one_s, false), "pure zeros: muted or dead");
-        assert!(needs_reopen(&rec(vec![0.1; 16_000]), one_s, true), "Windows said the device is gone");
-        assert!(!needs_reopen(&rec(vec![0.1; 16_000]), one_s, false), "normal recording");
+        assert!(needs_reopen(&rec(vec![]), one_s), "held 1 s, got nothing");
+        assert!(!needs_reopen(&rec(vec![]), Duration::from_millis(50)), "a quick tap may be empty");
+        assert!(needs_reopen(&rec(vec![0.0; 16_000]), one_s), "pure zeros: muted or dead");
+        assert!(!needs_reopen(&rec(vec![0.1; 16_000]), one_s), "what was heard is typed, even if the microphone then went");
     }
     use super::*;
 

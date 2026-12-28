@@ -55,12 +55,23 @@ pub fn drop_fillers(text: &str) -> String {
 /// Removes hesitation sounds: "Yes, uh, I'm here. Um so" → "Yes, I'm here. So".
 /// A sentence's end mark stays with the word before; a capital moves to the word after.
 pub fn drop_fillers_in(text: &str, lang: &str) -> String {
+    // "5 mm" and "the ER" are said on purpose: a unit after a number, or letters spelled out.
+    const COUNTS: [&str; 24] = [
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "fifteen", "twenty",
+        "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "half",
+    ];
+    let meant_it = |core: &str, before: Option<&String>| {
+        let spelled = core.chars().count() >= 2 && core.chars().all(char::is_uppercase);
+        let unit = core.eq_ignore_ascii_case("mm")
+            && before.is_some_and(|b| b.ends_with(|c: char| c.is_ascii_digit()) || COUNTS.contains(&b.to_lowercase().rsplit('-').next().unwrap_or_default()));
+        spelled || unit
+    };
     let mut kept: Vec<String> = Vec::new();
     let mut capital_next = false;
     for word in text.split_whitespace() {
         let core = word.trim_end_matches([',', '.', '!', '?', ';', ':']);
         let marks = &word[core.len()..];
-        if is_filler(core, lang) {
+        if is_filler(core, lang) && !meant_it(core, kept.last()) {
             let starts_sentence = kept.last().is_none_or(|w| w.ends_with(['.', '!', '?']));
             if starts_sentence && core.starts_with(char::is_uppercase) {
                 capital_next = true;
@@ -96,7 +107,7 @@ pub fn drop_fillers_in(text: &str, lang: &str) -> String {
 /// Tidies the model's text: removes non-speech tags and squashes spaces.
 /// Never changes the words or punctuation you actually said.
 ///
-/// - `[ANYTHING]` in square brackets is removed (people don't dictate square brackets).
+/// - `[Music]` in square brackets, in any language, is removed; `a[2]` and `[x+1]` are kept.
 /// - `(something)` in round brackets is removed only if it's a known sound word, like `(music)`.
 pub fn clean_text(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
@@ -108,7 +119,10 @@ pub fn clean_text(raw: &str) -> String {
         match rest[i + 1..].find(close) {
             Some(len) => {
                 let inside = &rest[i + 1..i + 1 + len];
-                let is_tag = open == '[' || SOUND_WORDS.contains(&inside.trim().to_lowercase().as_str());
+                // A sound's name stands by itself and has only words in it.
+                let apart = !rest[..i].ends_with(|c: char| c.is_alphanumeric());
+                let named = inside.chars().filter(|c| c.is_alphabetic()).count() > 2 && inside.chars().all(|c| c.is_alphabetic() || c.is_whitespace() || "_-'’,.♪".contains(c) || !c.is_ascii());
+                let is_tag = (open == '[' && apart && (named || inside.trim().is_empty())) || SOUND_WORDS.contains(&inside.trim().to_lowercase().as_str());
                 if !is_tag {
                     out.push(open);
                     out.push_str(inside);
@@ -175,7 +189,8 @@ pub fn copy_for_you(text: &str) -> anyhow::Result<()> {
 }
 
 /// How long the app in front gets to read the clipboard before yours is put back.
-const PASTE_WAIT: Duration = Duration::from_millis(if cfg!(windows) { 150 } else { 250 });
+/// A busy app that reads it later would paste your old copy instead of your words.
+const PASTE_WAIT: Duration = Duration::from_millis(300);
 
 /// Puts `text` at the cursor of whatever app is in front, by pasting it.
 /// Your clipboard is put back the way it was afterwards.
@@ -184,19 +199,34 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
         return Ok(());
     }
     // Everything you had copied (text, a picture, files, formatted text), to put back after.
-    let saved = ClipboardSnapshot::take();
+    // Unreadable (another app holds it)? Then it isn't touched: your words are in History.
+    let saved = ClipboardSnapshot::take()?;
     let mut clipboard = open_clipboard_for_typing()?;
 
     // A trailing space, so the next dictation doesn't glue onto this one.
-    set_private_text(&mut clipboard, &format!("{text} ")).context("Couldn't put the text on the clipboard")?;
+    let ours = format!("{text} ");
+    set_private_text(&mut clipboard, &ours).context("Couldn't put the text on the clipboard")?;
     sleep(Duration::from_millis(30)); // let the system settle the clipboard
 
     press_paste()?;
 
     sleep(PASTE_WAIT); // let the app read the clipboard before we restore it
+    give_back(clipboard, &saved, &ours)
+}
+
+/// Puts back what was copied before `ours` was pasted.
+fn give_back(mut clipboard: arboard::Clipboard, saved: &ClipboardSnapshot, ours: &str) -> anyhow::Result<()> {
+    // You (or an app) copied something meanwhile: that is yours now, so it stays.
+    let changed = match clipboard.get_text() {
+        Ok(now) => now != ours,
+        Err(arboard::Error::ContentNotAvailable) => true,
+        Err(_) => false,
+    };
     drop(clipboard);
-    saved.restore().context("Couldn't put your clipboard back")?;
-    Ok(())
+    if changed {
+        return Ok(());
+    }
+    saved.restore().context("Couldn't put your clipboard back")
 }
 
 /// The clipboard. On Linux the clipboard's contents live in the program that put them there,
@@ -247,11 +277,11 @@ struct ClipboardSnapshot {
 
 #[cfg(target_os = "linux")]
 impl ClipboardSnapshot {
-    fn take() -> Self {
-        let Ok(mut clipboard) = arboard::Clipboard::new() else { return Self { text: None, image: None } };
+    fn take() -> anyhow::Result<Self> {
+        let mut clipboard = arboard::Clipboard::new().context("Couldn't open the clipboard")?;
         let image = clipboard.get_image().ok().map(|i| i.to_owned_img());
         let text = clipboard.get_text().ok();
-        Self { text, image }
+        Ok(Self { text, image })
     }
 
     fn restore(&self) -> anyhow::Result<()> {
@@ -279,15 +309,15 @@ struct ClipboardSnapshot {
 #[cfg(windows)]
 impl ClipboardSnapshot {
     /// The most it keeps. A huge copy (a whole spreadsheet as pictures) is skipped past this.
-    const MAX_BYTES: usize = 64 * 1024 * 1024;
+    const MAX_BYTES: usize = 256 * 1024 * 1024;
 
-    fn take() -> Self {
+    fn take() -> anyhow::Result<Self> {
         use windows::Win32::Foundation::HGLOBAL;
         use windows::Win32::System::DataExchange::{CloseClipboard, EnumClipboardFormats, GetClipboardData};
         use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
         let mut formats = Vec::new();
         if !open_clipboard() {
-            return Self { formats };
+            anyhow::bail!("another app is holding the clipboard");
         }
         let mut total = 0usize;
         let mut format = 0u32;
@@ -319,7 +349,7 @@ impl ClipboardSnapshot {
         }
         // SAFETY: opened above.
         let _ = unsafe { CloseClipboard() };
-        Self { formats }
+        Ok(Self { formats })
     }
 
     /// Puts it all back. An empty snapshot leaves the clipboard empty, as it was. The restored
@@ -464,6 +494,28 @@ mod tests {
     }
 
     #[test]
+    fn audit_real_words_and_symbols_are_never_cleaned_away() {
+        let clean = |t: &str| drop_fillers_in(&clean_text(t), "en");
+        let wrong: Vec<_> = [
+            ("Use a 5 mm drill.", "Use a 5 mm drill."),
+            ("Make it five mm wide.", "Make it five mm wide."),
+            ("Send it to the ER.", "Send it to the ER."),
+            ("The index is a[2].", "The index is a[2]."),
+            ("Solve [x+1] first.", "Solve [x+1] first."),
+            ("I never said that.", "I never said that."),
+            ("Do not send it.", "Do not send it."),
+            ("[Music] Um, hello.", "Hello."),
+            ("[MUSIC PLAYING] Mm, er, yes.", "Yes."),
+            ("[Música] hola", "hola"),
+        ]
+        .into_iter()
+        .filter(|(said, want)| clean(said) != *want)
+        .map(|(said, _)| format!("{said} -> {}", clean(said)))
+        .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
     fn keeps_normal_text() {
         assert_eq!(clean_text("Meet me at 5, okay?"), "Meet me at 5, okay?");
     }
@@ -487,17 +539,40 @@ mod tests {
     #[cfg(windows)]
     #[test]
     #[ignore = "uses the real Windows clipboard"]
+    fn what_you_copy_while_it_types_is_kept() {
+        let yours = ClipboardSnapshot::take().unwrap();
+        let set = |t: &str| arboard::Clipboard::new().unwrap().set_text(t).unwrap();
+        let get = || arboard::Clipboard::new().unwrap().get_text().unwrap();
+        let mut results = Vec::new();
+        for copied_meanwhile in [None, Some("copied just now")] {
+            set("copied before");
+            let before = ClipboardSnapshot::take().unwrap();
+            let mut clipboard = arboard::Clipboard::new().unwrap();
+            set_private_text(&mut clipboard, "dictated ").unwrap();
+            if let Some(t) = copied_meanwhile {
+                clipboard.set_text(t).unwrap();
+            }
+            give_back(clipboard, &before, "dictated ").unwrap();
+            results.push(get());
+        }
+        yours.restore().unwrap();
+        assert_eq!(results, ["copied before", "copied just now"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "uses the real Windows clipboard"]
     fn a_dictation_gives_back_everything_you_had_copied() {
         use windows::Win32::System::DataExchange::{GetClipboardData, RegisterClipboardFormatW};
         use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
         use windows::core::w;
-        let yours = ClipboardSnapshot::take();
+        let yours = ClipboardSnapshot::take().unwrap();
         // Something copied in two formats: plain text and an app's own (like formatted text).
         let custom = unsafe { RegisterClipboardFormatW(w!("Quiet Type test format")) };
         let copied = ClipboardSnapshot { formats: vec![(13, "hola\0".encode_utf16().flat_map(u16::to_le_bytes).collect()), (custom, vec![1, 2, 3, 250])] };
         copied.restore().unwrap();
         // A dictation borrows the clipboard and gives it back.
-        let before = ClipboardSnapshot::take();
+        let before = ClipboardSnapshot::take().unwrap();
         let mut clipboard = arboard::Clipboard::new().unwrap();
         set_private_text(&mut clipboard, "dictated words").unwrap();
         drop(clipboard);
@@ -529,7 +604,7 @@ mod tests {
     #[ignore = "uses the real Windows clipboard"]
     fn a_copied_picture_is_still_a_picture_after_a_dictation() {
         use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
-        let yours = ClipboardSnapshot::take();
+        let yours = ClipboardSnapshot::take().unwrap();
         // A 2x2 picture, as apps copy it (CF_DIB: a BITMAPINFOHEADER, then 32-bit pixels).
         let mut dib = Vec::new();
         for v in [40u32, 2, 2] { dib.extend(v.to_le_bytes()); }
@@ -538,7 +613,7 @@ mod tests {
         for v in [0u32, 16, 0, 0, 0, 0] { dib.extend(v.to_le_bytes()); }
         dib.extend([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]);
         ClipboardSnapshot { formats: vec![(8, dib)] }.restore().unwrap();
-        let before = ClipboardSnapshot::take();
+        let before = ClipboardSnapshot::take().unwrap();
         let mut clipboard = arboard::Clipboard::new().unwrap();
         set_private_text(&mut clipboard, "dictated words").unwrap();
         drop(clipboard);

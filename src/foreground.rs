@@ -42,6 +42,30 @@ pub fn why_you_must_paste() -> Option<&'static str> {
     None
 }
 
+/// The window in front, to notice later that you switched to another one. 0 if unknown.
+pub fn front_window() -> isize {
+    #[cfg(windows)]
+    // SAFETY: a plain Win32 call.
+    return unsafe { GetForegroundWindow() }.0 as isize;
+    #[cfg(not(windows))]
+    0
+}
+
+/// Is `window` still in front? While one window hands over to the next there is none at all for
+/// a moment, so that is waited out.
+pub fn still_in_front(window: isize) -> bool {
+    if window == 0 {
+        return true; // it wasn't known, so there is nothing to compare
+    }
+    for _ in 0..10 {
+        match front_window() {
+            0 => std::thread::sleep(std::time::Duration::from_millis(20)),
+            now => return now == window,
+        }
+    }
+    false
+}
+
 /// The file name of the app in front, or `None` if Windows won't say.
 #[cfg(windows)]
 pub fn foreground_app() -> Option<String> {
@@ -80,6 +104,12 @@ mod tests {
         assert_eq!(file_name(r"C:\Windows\System32\Notepad.exe").as_deref(), Some("notepad.exe"));
         assert_eq!(file_name(r"C:\Program Files\Google\Chrome\Application\chrome.exe").as_deref(), Some("chrome.exe"));
         assert_eq!(file_name(""), None);
+    }
+
+    #[test]
+    fn another_window_is_noticed() {
+        assert!(still_in_front(0), "nothing to compare with");
+        assert!(!still_in_front(-12345), "not the window in front");
     }
 
     #[test]

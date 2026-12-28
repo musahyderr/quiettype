@@ -13,21 +13,20 @@ use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use wry::{WebContext, WebView, WebViewBuilder};
 
 const PAGE: &str = include_str!("../../ui/app.html");
-/// Quiet Type's colour-theme scenes (WebGL shaders), painted behind the window.
-const SCENES: &str = include_str!("../../ui/scenes.js");
-/// The colour themes the page offers ("prism" is the original look, with no scene).
-pub const THEMES: [&str; 4] = ["prism", "candy", "lagoon", "aero"];
+/// The painter of the silk and the sky, with the four themes' colours: shared with the pill.
+pub(super) const SILK: &str = include_str!("../../ui/silk.js");
+/// The colour themes the page offers ("prism" is the original look).
+pub const THEMES: [&str; 5] = ["prism", "candy", "lagoon", "aero", "jackdaw"];
 /// The settings key remembering the colour theme.
 pub const THEME_SETTING: &str = "theme";
 
-// The site's fonts (SIL Open Font License, credited in About), built into mello.exe.
+// The site's fonts (SIL Open Font License, credited in About), built into the app.
 /// The Quiet Type logo for the page (wordmark and welcome).
 const LOGO: &[u8] = include_bytes!("../../ui/logo.png");
 /// The logo as 32×32 RGBA pixels: the window icon and the tray icon.
 pub(crate) const LOGO_32: &[u8] = include_bytes!("../../assets/logo/quiet-type-32.rgba");
-const MANROPE: &[u8] = include_bytes!("../../ui/fonts/manrope.woff2");
-const SERIF: &[u8] = include_bytes!("../../ui/fonts/instrument-serif.woff2");
-const SERIF_ITALIC: &[u8] = include_bytes!("../../ui/fonts/instrument-serif-italic.woff2");
+const HEAD_FONT: &[u8] = include_bytes!("../../ui/fonts/hedvig-letters-serif.woff2");
+const TEXT_FONT: &[u8] = include_bytes!("../../ui/fonts/schibsted-grotesk.woff2");
 
 /// What the page can ask for. Every message the page sends is one of these.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -51,6 +50,8 @@ pub enum Request {
     OpenLink { url: String },
     /// Use this colour theme (one of `THEMES`).
     Theme { name: String },
+    /// Use an older pill in these colours (one of `pill::OLD_PILLS`); the window stays as it is.
+    OldPill { name: String },
     /// Show mello's own words in this language (one of `i18n::LANGS`).
     AppLanguage { code: String },
     /// The window caught the new talk key (a Windows virtual-key number; 27, Esc, keeps the old one).
@@ -69,7 +70,7 @@ pub enum Request {
     UseVoice { language: String, model: String },
     /// Stop the voice download under way and delete what it fetched (the × beside it).
     StopVoice,
-    /// Delete a downloaded voice from this laptop (the × beside it). Never the one in use.
+    /// Delete a downloaded voice from this laptop (the × beside it). It may be the one in use.
     DeleteVoice { model: String },
     /// The welcome is finished.
     WelcomeDone,
@@ -85,6 +86,14 @@ pub enum Request {
     DismissQuietTip,
     /// Wait for the next key pressed: it becomes the talk key.
     PickKey,
+    /// Tidy what you say into what you meant, or type your exact words.
+    Tidy { on: bool },
+    /// Download the model that tidies, stop that download, or delete the model.
+    GetTidy,
+    /// The What's new card was closed, or got its things: never show it again.
+    WhatsNewSeen,
+    StopTidy,
+    DeleteTidy,
     /// Go back to Right Ctrl as the talk key.
     DefaultKey,
     /// Is the microphone switched off in Windows' privacy settings? (asked when the window
@@ -94,6 +103,8 @@ pub enum Request {
     OpenMicPrivacy,
     /// Open the Mac's Accessibility list, where Quiet Type is allowed to hear the talk key.
     OpenAccessibility,
+    /// Is the window really in front? (Asked now and then while its pictures move.)
+    Front,
     /// How big the window's text is: "small", "medium" or "large".
     TextSize { size: String },
     /// Start Quiet Type, by the clock, when you sign in to Windows.
@@ -161,7 +172,7 @@ impl AppWindow {
         let window = builder.build(target)?;
         let builder = WebViewBuilder::new_with_web_context(context)
             .with_html(page())
-            .with_background_color((0xf5, 0xf3, 0xee, 0xff))
+            .with_background_color((0x3f, 0x7c, 0xc4, 0xff))
             .with_ipc_handler(move |req| {
                 if let Some(r) = Request::read(req.body()) {
                     on_request(r);
@@ -206,6 +217,25 @@ impl AppWindow {
         self.window.set_maximized(!self.window.is_maximized());
     }
 
+    /// The window you're working in right now.
+    pub fn is_front(&self) -> bool {
+        #[cfg(windows)]
+        {
+            use tao::platform::windows::WindowExtWindows;
+            // SAFETY: a plain question to Windows. (`is_focused` can be wrong when Windows
+            // refused to bring the window forward.)
+            let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+            front.0 as isize == self.window.hwnd()
+        }
+        #[cfg(not(windows))]
+        self.window.is_focused()
+    }
+
+    /// Open and not minimized.
+    pub fn is_seen(&self) -> bool {
+        self.window.is_visible() && !self.window.is_minimized()
+    }
+
     /// Sends a JSON object to the page.
     pub fn send(&self, json: &serde_json::Value) {
         let _ = self.view.evaluate_script(&format!("app.receive({json})"));
@@ -230,15 +260,23 @@ pub(crate) fn build_view<'a>(builder: WebViewBuilder<'a>, window: &'a Window) ->
 
 /// The page with its fonts built in (as data addresses), so it needs no files or server.
 fn page() -> String {
-    let font = |bytes: &[u8]| format!("url(data:font/woff2;base64,{}) format(\"woff2\")", base64(bytes));
-    PAGE.replace("FONT_MANROPE", &font(MANROPE))
-        .replace("FONT_SERIF_ITALIC", &font(SERIF_ITALIC))
-        .replace("FONT_SERIF", &font(SERIF))
-        .replace("SCENES_JS", SCENES)
+    PAGE.replace("FONT_HEAD", &font(HEAD_FONT))
+        .replace("FONT_TEXT", &text_font())
+        .replace("SILK_JS", SILK)
         .replace("I18N_JS", &crate::i18n::script())
         .replace("START_APP_LANGUAGE", crate::i18n::current())
         .replace("START_SYSTEM_NAME", crate::keymap::CURRENT.name())
         .replace("LOGO_PNG", &format!("data:image/png;base64,{}", base64(LOGO)))
+}
+
+/// A font as a data address for a page's styles.
+fn font(bytes: &[u8]) -> String {
+    format!("url(data:font/woff2;base64,{}) format(\"woff2\")", base64(bytes))
+}
+
+/// The font for plain text, in the window and the pill.
+pub(super) fn text_font() -> String {
+    font(TEXT_FONT)
 }
 
 /// The window's icon: the Quiet Type logo.
@@ -287,11 +325,11 @@ mod tests {
     fn the_page_gets_its_fonts() {
         let p = page();
         assert!(!p.contains("FONT_"), "every font placeholder is filled");
-        assert!(!p.contains("SCENES_JS") && p.contains("SCENE_GLOWS"), "the scenes are built in");
-        for t in THEMES.iter().skip(1) {
-            assert!(SCENES.contains(&format!("{t}: SCENE_COMMON + `")), "the {t} scene exists");
+        assert!(!p.contains("SILK_JS") && p.contains("const SILK_THEMES"), "the silk is built in");
+        for t in THEMES {
+            assert!(SILK.contains(&format!("  {t}: {{ name:")), "the {t} colours exist");
         }
-        assert_eq!(p.matches("data:font/woff2;base64,").count(), 3);
+        assert_eq!(p.matches("data:font/woff2;base64,").count(), 2);
         assert!(p.contains("app.receive") || p.contains("receive("), "the page can be answered");
     }
 
@@ -318,6 +356,9 @@ mod tests {
             Some(Request::UseVoice { language: "zh".into(), model: "sense-voice-small".into() })
         );
         assert_eq!(Request::read(r#"{"do":"stop_voice"}"#), Some(Request::StopVoice));
+        assert_eq!(Request::read(r#"{"do":"get_tidy"}"#), Some(Request::GetTidy));
+        assert_eq!(Request::read(r#"{"do":"stop_tidy"}"#), Some(Request::StopTidy));
+        assert_eq!(Request::read(r#"{"do":"delete_tidy"}"#), Some(Request::DeleteTidy));
         assert_eq!(
             Request::read(r#"{"do":"delete_voice","model":"whisper-base-en"}"#),
             Some(Request::DeleteVoice { model: "whisper-base-en".into() })

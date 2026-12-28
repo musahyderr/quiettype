@@ -39,6 +39,7 @@ unsafe extern "C" {
     pub fn CGEventSourceCreate(state: i32) -> Ref;
     pub fn CGEventCreateKeyboardEvent(source: Ref, key: u16, down: bool) -> Ref;
     pub fn CGEventPost(tap: u32, event: Ref);
+    pub fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]

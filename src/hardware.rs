@@ -35,7 +35,7 @@ impl Laptop {
 
     /// e.g. "12 threads, 16 GB memory, fast maths (AVX2): strong"
     pub fn describe(&self) -> String {
-        let maths = if self.avx2 { "fast maths (AVX2)" } else { "no fast maths (AVX2)" };
+        let maths = if self.avx2 { "fast maths" } else { "no fast maths" };
         let grade = match self.power() {
             Power::Low => "light models suit it best",
             Power::Medium => "good",
@@ -56,9 +56,10 @@ fn has_avx2() -> bool {
     {
         std::arch::is_x86_feature_detected!("avx2")
     }
+    // Apple's chips always have their own fast maths (NEON).
     #[cfg(not(target_arch = "x86_64"))]
     {
-        false
+        cfg!(target_arch = "aarch64")
     }
 }
 

@@ -108,8 +108,8 @@ mod tests {
     fn untested_languages_are_hidden() {
         assert!(offered().iter().all(|l| !catalog::offered_for(l.code).is_empty()));
         let codes: Vec<_> = offered().iter().map(|l| l.code).collect();
-        assert_eq!(codes.len(), 32, "{codes:?}");
-        for hidden in ["lv", "lt", "mt", "sv", "bn", "ta", "mr", "ro", "vi", "fa", "pa"] {
+        assert_eq!(codes.len(), 35, "{codes:?}");
+        for hidden in ["lv", "lt", "mt", "bn", "ta", "mr", "fa", "pa"] {
             assert!(!codes.contains(&hidden), "{hidden} failed the check");
         }
         for shown in ["en", "hi", "ur", "de", "da", "ar", "th", "zh", "yue", "ja", "tr", "te", "gu"] {
