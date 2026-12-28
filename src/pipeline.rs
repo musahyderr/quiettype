@@ -55,12 +55,17 @@ pub enum JobKind {
     Final,
 }
 
+/// Started and ended at once with nothing said: two taps too many, not a dictation. Nothing to
+/// complain about, so the pill just closes.
+pub const BY_ACCIDENT: &str = "started and ended at once";
+const ACCIDENT_SECS: f32 = 0.6;
+
 /// What became of one job.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     /// Text ready to type, with how long you spoke and how long you waited.
     Typed { text: String, duration_ms: u64, latency_ms: u64, model_id: String, app_name: Option<String>, session: u64, meant: Option<Meant> },
-    /// Nothing to type: "too short", "silent" or "no words".
+    /// Nothing to type: "too short", "silent", "no words", or `BY_ACCIDENT`.
     Skipped(&'static str),
     /// Something went wrong with this clip; the next one still works.
     Failed(String),
@@ -419,7 +424,7 @@ fn finish(engine: &mut dyn Transcriber, job: &Job, mut done: Vec<String>, heard:
                 peak,
                 prep::DEFAULT_SILENCE_RMS
             );
-            return Outcome::Skipped("too short");
+            return Outcome::Skipped(if job.spoken_secs < ACCIDENT_SECS { BY_ACCIDENT } else { "too short" });
         }
         Err(e) => return Outcome::Failed(format!("{e:#}")),
     };
@@ -492,6 +497,17 @@ mod tests {
     fn speech(seconds: f32) -> Job {
         let n = (16_000.0 * seconds) as usize;
         Job { recording: Recording { samples: vec![0.3; n], sample_rate: 16_000, channels: 1 }, released_at: Instant::now(), app_name: None, words: WordList::default(), kind: JobKind::Final, session: 0, spoken_secs: seconds, meant: None }
+    }
+
+    #[test]
+    fn two_taps_too_many_are_not_a_problem() {
+        let end = |seconds, spoken_secs| {
+            let job = Job { spoken_secs, ..speech(seconds) };
+            finish(&mut Fake { calls: 0, fail_on: None }, &job, vec![], None, &mut meant::Ahead::default())
+        };
+        assert_eq!(end(0.1, 0.36), Outcome::Skipped(BY_ACCIDENT));
+        assert_eq!(end(0.1, 2.0), Outcome::Skipped("too short"), "you did try: say so");
+        assert!(matches!(end(0.5, 0.5), Outcome::Typed { .. }), "a quick \"hey\" is still typed");
     }
 
     #[test]
@@ -653,7 +669,7 @@ mod tests {
     #[test]
     fn pipeline_skips_short_audio() {
         let out = run(Fake { calls: 0, fail_on: None }, vec![speech(0.1)]);
-        assert_eq!(texts(&out), vec!["skipped: too short"]);
+        assert_eq!(texts(&out), vec!["skipped: started and ended at once"]);
     }
 
     #[test]

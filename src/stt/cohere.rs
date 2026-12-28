@@ -14,7 +14,7 @@ use anyhow::Context;
 
 use super::{Device, Transcriber};
 use crate::audio::prep::TARGET_RATE;
-use crate::llama::Server;
+use crate::llama::{Server, StandIn};
 
 /// Where the helper takes requests.
 const ASK: &str = "/v1/chat/completions";
@@ -32,7 +32,9 @@ const SILENCE: [usize; 2] = [RATE / 2, RATE];
 
 pub struct CohereEngine {
     model_id: String,
+    /// How to start it on the graphics card or the processor, and on the processor after a rest.
     args: Vec<OsString>,
+    quick: Option<Vec<OsString>>,
     language: String,
     server: Server,
 }
@@ -44,8 +46,9 @@ impl CohereEngine {
             anyhow::ensure!(f.is_file(), "Model file not found: {}", f.display());
         }
         let args = arguments(text_file, speech_file, device);
-        let server = Server::start(&args)?;
-        let mut engine = Self { model_id: model_id.into(), args, language: language.into(), server };
+        let quick = (device == Device::Gpu).then(|| arguments(text_file, speech_file, Device::Cpu));
+        let server = start(&args, &quick, language)?;
+        let mut engine = Self { model_id: model_id.into(), args, quick, language: language.into(), server };
         if device == Device::Gpu {
             // The graphics card prepares its programs the first time they're used, which took
             // 10 to 27 seconds here. Better now, while "getting ready", than on your first words.
@@ -60,7 +63,7 @@ impl CohereEngine {
         let answer = match self.server.post(ASK, "application/json", &body) {
             // The helper died (a graphics driver restart, say): start it again, once.
             Err(_) if !self.server.alive() => {
-                self.server = Server::start(&self.args)?;
+                self.server = start(&self.args, &self.quick, &self.language)?;
                 self.server.post(ASK, "application/json", &body)?
             }
             other => other?,
@@ -69,6 +72,11 @@ impl CohereEngine {
         let text = choice["message"]["content"].as_str().context("Cohere Transcribe returned no text")?.trim().to_string();
         Ok((text, choice["finish_reason"] == "length"))
     }
+}
+
+fn start(args: &[OsString], quick: &Option<Vec<OsString>>, language: &str) -> anyhow::Result<Server> {
+    let stand_in = quick.clone().map(|args| StandIn { args, warm_up: (ASK, request(&wav(&crate::setup::timing_clip()), language)) });
+    Server::start_with(args, stand_in)
 }
 
 impl Transcriber for CohereEngine {
@@ -339,9 +347,37 @@ mod tests {
                 std::thread::sleep(Duration::from_secs(5)); // you speak
             }
             let t = Instant::now();
-            assert_eq!(engine.transcribe(&clip).unwrap(), before);
+            assert!(!engine.transcribe(&clip).unwrap().is_empty());
             println!("woken by the key: {press_the_key_first}, then waited {} ms", t.elapsed().as_millis());
+            // The card takes over behind it, in the middle of the talking.
+            let t = Instant::now();
+            while engine.server.on_stand_in() {
+                assert!(t.elapsed() < Duration::from_secs(40), "the card never took over");
+                assert!(!engine.transcribe(&clip).unwrap().is_empty(), "no words are lost in the change");
+            }
+            assert_eq!(engine.transcribe(&clip).unwrap(), before);
+            println!("the card was back {} ms later", t.elapsed().as_millis());
         }
+    }
+
+    /// Tap, "hey", tap: what a short word waits for after a rest.
+    #[test]
+    #[ignore = "needs the engine folder and cohere-transcribe-2.0-nano-q8 downloaded"]
+    fn a_short_word_after_a_rest_is_quick() {
+        use std::time::{Duration, Instant};
+        let mut engine = load_nano();
+        let clip = &crate::setup::timing_clip()[..RATE];
+        assert_eq!(crate::llama::rest(Duration::ZERO), 1);
+        crate::llama::wake();
+        std::thread::sleep(Duration::from_millis(900));
+        let t = Instant::now();
+        let text = engine.transcribe(clip).unwrap();
+        println!("{} letters, {} ms after the second tap", text.len(), t.elapsed().as_millis());
+        assert!(engine.server.on_stand_in(), "the processor answered");
+        // Resting while the card is still starting: it must not come back by itself.
+        assert_eq!(crate::llama::rest(Duration::ZERO), 1);
+        std::thread::sleep(Duration::from_secs(9));
+        assert_eq!(crate::llama::rest(Duration::ZERO), 0, "nothing was left running");
     }
 
     #[test]

@@ -105,13 +105,27 @@ pub struct Server {
 struct Engine {
     args: Vec<std::ffi::OsString>,
     agent: ureq::Agent,
-    /// None while it rests.
-    running: Mutex<Option<Running>>,
+    /// None while it rests. Shared with the requests being answered, so a helper that was
+    /// replaced ends only after its last answer.
+    running: Mutex<Option<Arc<Running>>>,
+    stand_in: Option<StandIn>,
+    /// The real helper is starting behind the stand-in.
+    replacing: AtomicBool,
+}
+
+/// A graphics card takes 3 to 8 seconds to start again, the processor 1 to 2. So after a rest
+/// the processor answers first, until the card is ready to take over.
+pub struct StandIn {
+    /// How to start the helper on the processor.
+    pub args: Vec<std::ffi::OsString>,
+    /// A request (path, JSON) that gets the card going, so your words aren't its slow first ones.
+    pub warm_up: (&'static str, Vec<u8>),
 }
 
 /// The program itself, while it runs.
 struct Running {
-    child: Child,
+    child: Mutex<Child>,
+    stand_in: bool,
     port: u16,
     password: String,
     #[cfg(windows)]
@@ -178,7 +192,7 @@ pub fn wake() {
     }
     for engine in engines() {
         std::thread::spawn(move || {
-            if let Err(e) = engine.awake() {
+            if let Err(e) = Engine::awake(&engine) {
                 eprintln!("  the voice's engine didn't start again: {e:#}"); // the next request tries once more
             }
         });
@@ -219,7 +233,9 @@ fn rest_when_quiet() {
 }
 
 /// Counts one request being answered, so the helper never rests in the middle of it.
-struct Answering;
+struct Answering {
+    by: Arc<Running>,
+}
 
 impl Drop for Answering {
     fn drop(&mut self) {
@@ -229,35 +245,79 @@ impl Drop for Answering {
 }
 
 impl Engine {
-    /// Makes sure the helper runs. Returns its address and password.
-    fn awake(&self) -> anyhow::Result<(String, String, Answering)> {
+    /// Makes sure the helper runs, and keeps it running for one request.
+    fn awake(self: &Arc<Self>) -> anyhow::Result<Answering> {
         let mut running = lock(&self.running);
         // It died (a graphics driver restart, say): start it again now, not after a failed request.
-        if running.as_mut().is_some_and(|r| !matches!(r.child.try_wait(), Ok(None))) {
+        if running.as_ref().is_some_and(|r| !r.alive()) {
             *running = None;
         }
         if running.is_none() {
             let started = Instant::now();
-            *running = Some(Running::start(&self.args, &self.agent)?);
-            println!("  an engine is awake again after {} ms", started.elapsed().as_millis());
+            let quick = self.stand_in.as_ref().and_then(|s| {
+                Running::start(&s.args, &self.agent, true).inspect_err(|e| eprintln!("  the processor couldn't stand in: {e:#}")).ok()
+            });
+            let on = if quick.is_some() { " on the processor" } else { "" };
+            *running = Some(Arc::new(match quick {
+                Some(quick) => quick,
+                None => Running::start(&self.args, &self.agent, false)?,
+            }));
+            println!("  an engine is awake again{on} after {} ms", started.elapsed().as_millis());
+            if !on.is_empty() {
+                self.replace_stand_in();
+            }
         }
         BUSY.fetch_add(1, Ordering::SeqCst); // while `running` is locked, so `rest` can't miss it
         let now = running.as_ref().context("the voice's engine isn't running")?;
-        Ok((format!("http://127.0.0.1:{}", now.port), now.password.clone(), Answering))
+        Ok(Answering { by: now.clone() })
+    }
+
+    /// Starts the real helper in the background and lets it take over from the stand-in.
+    fn replace_stand_in(self: &Arc<Self>) {
+        if self.replacing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let engine = self.clone();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let real = Running::start(&engine.args, &engine.agent, false).and_then(|real| {
+                if let Some(s) = &engine.stand_in {
+                    let answer = real.ask(&engine.agent, s.warm_up.0, "application/json", &s.warm_up.1)?;
+                    anyhow::ensure!(answer.status().is_success(), "it refused its first request ({})", answer.status());
+                }
+                Ok(real)
+            });
+            // Only in the stand-in's place: if everything went to rest meanwhile, so does this.
+            let mut running = lock(&engine.running);
+            engine.replacing.store(false, Ordering::SeqCst);
+            match real {
+                Ok(real) if running.as_ref().is_some_and(|r| r.stand_in) => {
+                    *running = Some(Arc::new(real));
+                    println!("  the graphics card took over after {} ms", started.elapsed().as_millis());
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("  staying on the processor, the graphics card didn't start: {e:#}"),
+            }
+        });
     }
 }
 
 impl Server {
     /// Starts the helper with `args` (the model and how to run it) and waits until it's ready.
     pub fn start(args: &[std::ffi::OsString]) -> anyhow::Result<Server> {
+        Self::start_with(args, None)
+    }
+
+    /// The same, with a stand-in for when it has rested.
+    pub fn start_with(args: &[std::ffi::OsString], stand_in: Option<StandIn>) -> anyhow::Result<Server> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .proxy(None) // your voice goes straight to the helper, never through a proxy
             .http_status_as_error(false) // so the helper's own explanation can be read
             .timeout_global(Some(ANSWER_LIMIT))
             .build()
             .into();
-        let running = Mutex::new(Some(Running::start(args, &agent)?));
-        let engine = Arc::new(Engine { args: args.to_vec(), agent, running });
+        let running = Mutex::new(Some(Arc::new(Running::start(args, &agent, false)?)));
+        let engine = Arc::new(Engine { args: args.to_vec(), agent, running, stand_in, replacing: AtomicBool::new(false) });
         *lock(&NEEDED) = Instant::now();
         lock(&ENGINES).push(Arc::downgrade(&engine));
         rest_when_quiet();
@@ -266,29 +326,23 @@ impl Server {
 
     /// Is the helper still running? (A resting one counts: it starts again when it's needed.)
     pub fn alive(&mut self) -> bool {
-        lock(&self.engine.running).as_mut().is_none_or(|r| matches!(r.child.try_wait(), Ok(None)))
+        lock(&self.engine.running).as_ref().is_none_or(|r| r.alive())
     }
 
     /// Ends the program the way a crash would.
     #[cfg(test)]
     pub(crate) fn crash(&self) {
-        if let Some(r) = lock(&self.engine.running).as_mut() {
-            let _ = r.child.kill();
-            let _ = r.child.wait();
+        if let Some(r) = lock(&self.engine.running).as_ref() {
+            let mut child = lock(&r.child);
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 
     /// Sends a request and returns the answer as JSON.
     pub fn post(&self, path: &str, content_type: &str, body: &[u8]) -> anyhow::Result<serde_json::Value> {
-        let (address, password, _answering) = self.engine.awake()?;
-        let mut answer = self
-            .engine
-            .agent
-            .post(format!("{address}{path}"))
-            .header("Authorization", format!("Bearer {password}"))
-            .header("Content-Type", content_type)
-            .send(body)
-            .context("The voice's engine didn't answer")?;
+        let answering = self.engine.awake()?;
+        let mut answer = answering.by.ask(&self.engine.agent, path, content_type, body)?;
         let ok = answer.status().is_success();
         let text = answer.body_mut().read_to_string().context("The voice's engine sent a broken answer")?;
         let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
@@ -301,15 +355,8 @@ impl Server {
     /// answer ended ("stop" is a finished one), or None if `more` ended it.
     pub fn post_stream(&self, path: &str, body: &[u8], more: &mut dyn FnMut(&str) -> bool) -> anyhow::Result<Option<String>> {
         use std::io::BufRead;
-        let (address, password, _answering) = self.engine.awake()?;
-        let mut answer = self
-            .engine
-            .agent
-            .post(format!("{address}{path}"))
-            .header("Authorization", format!("Bearer {password}"))
-            .header("Content-Type", "application/json")
-            .send(body)
-            .context("The engine didn't answer")?;
+        let answering = self.engine.awake()?;
+        let mut answer = answering.by.ask(&self.engine.agent, path, "application/json", body)?;
         anyhow::ensure!(answer.status().is_success(), "the engine refused ({})", answer.status());
         for line in std::io::BufReader::new(answer.body_mut().as_reader()).lines() {
             let line = line.context("The engine stopped halfway")?;
@@ -331,7 +378,12 @@ impl Server {
     pub fn address_and_process(&self) -> (String, u32) {
         let running = lock(&self.engine.running);
         let now = running.as_ref().unwrap();
-        (format!("http://127.0.0.1:{}", now.port), now.child.id())
+        (now.address(), lock(&now.child).id())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn on_stand_in(&self) -> bool {
+        lock(&self.engine.running).as_ref().is_some_and(|r| r.stand_in)
     }
 }
 
@@ -367,7 +419,7 @@ fn kept(program: &Path) -> Command {
 }
 
 impl Running {
-    fn start(args: &[std::ffi::OsString], agent: &ureq::Agent) -> anyhow::Result<Running> {
+    fn start(args: &[std::ffi::OsString], agent: &ureq::Agent, stand_in: bool) -> anyhow::Result<Running> {
         let program = program().context("this copy of Quiet Type doesn't include the engine for this voice")?;
         let port = free_port()?;
         let password = random_password()?;
@@ -409,8 +461,9 @@ impl Running {
             let _ = child.wait();
             return Err(e);
         }
-        let mut running = Running {
-            child,
+        let running = Running {
+            child: Mutex::new(child),
+            stand_in,
             port,
             password,
             #[cfg(windows)]
@@ -420,11 +473,28 @@ impl Running {
         Ok(running)
     }
 
-    fn wait_until_ready(&mut self, agent: &ureq::Agent) -> anyhow::Result<()> {
+    fn address(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn alive(&self) -> bool {
+        matches!(lock(&self.child).try_wait(), Ok(None))
+    }
+
+    fn ask(&self, agent: &ureq::Agent, path: &str, content_type: &str, body: &[u8]) -> anyhow::Result<ureq::http::Response<ureq::Body>> {
+        agent
+            .post(format!("{}{path}", self.address()))
+            .header("Authorization", format!("Bearer {}", self.password))
+            .header("Content-Type", content_type)
+            .send(body)
+            .context("The voice's engine didn't answer")
+    }
+
+    fn wait_until_ready(&self, agent: &ureq::Agent) -> anyhow::Result<()> {
         let started = Instant::now();
-        let url = format!("http://127.0.0.1:{}/health", self.port);
+        let url = format!("{}/health", self.address());
         while started.elapsed() < START_LIMIT {
-            if let Some(status) = self.child.try_wait()? {
+            if let Some(status) = lock(&self.child).try_wait()? {
                 anyhow::bail!("the voice's engine stopped while starting ({status})");
             }
             let answer = agent.get(&url).config().timeout_global(Some(Duration::from_secs(2))).build().call();
@@ -441,8 +511,8 @@ impl Drop for Running {
     fn drop(&mut self) {
         // On a Mac and Linux `wait` closes our end of the pipe, and the script stops the helper.
         #[cfg(not(unix))]
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = lock(&self.child).kill();
+        let _ = lock(&self.child).wait();
     }
 }
 
@@ -474,6 +544,8 @@ mod job {
 
     // SAFETY: a job handle may be used and closed from any thread.
     unsafe impl Send for Job {}
+    // Shared only to be kept: nothing uses the handle until it is closed, once, at the end.
+    unsafe impl Sync for Job {}
 
     impl Job {
         pub fn new() -> anyhow::Result<Job> {

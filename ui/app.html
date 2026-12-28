@@ -1368,10 +1368,10 @@ function showVoiceList() {
       x.disabled = !!V.stopping; // the list is redrawn as it downloads: once is enough
       x.onclick = () => { V.stopping = x.disabled = true; ask({ do: "stop_voice" }); };
       act.append(x);
-    } else if (v.installed && !inUse && !V.busy) {
+    } else if (v.installed && !V.busy) {
       if (V.confirm === v.id) {
         const yes = el("button", "button", "Delete");
-        yes.onclick = () => { V.confirm = null; ask({ do: "delete_voice", model: v.id }); };
+        yes.onclick = () => { V.confirm = null; yes.disabled = true; ask({ do: "delete_voice", model: v.id }); };
         act.replaceChildren(yes);
       } else {
         const x = el("button", "vx", "×");

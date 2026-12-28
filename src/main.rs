@@ -293,7 +293,11 @@ fn run() -> anyhow::Result<()> {
             Outcome::Skipped(why) => {
                 mello::history::drop_audio();
                 println!("  skipped: {why}");
-                worker_notify(AppEvent::Problem(skipped_message(why).to_string()));
+                worker_notify(if why == mello::pipeline::BY_ACCIDENT {
+                    AppEvent::Status(if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle })
+                } else {
+                    AppEvent::Problem(skipped_message(why).to_string())
+                });
             }
             Outcome::Failed(e) => {
                 let held = mello::history::drop_audio();
@@ -714,31 +718,32 @@ fn run() -> anyhow::Result<()> {
             }
             Event::UserEvent(AppEvent::Window(Request::StopVoice)) => mello::download::stop_voice(),
             Event::UserEvent(AppEvent::Window(Request::DeleteVoice { model })) => {
-                // Only a voice from the catalog, never the one in use, and not while one is being set up.
-                let ok = match mello::catalog::find(&model) {
-                    Some(info) if about.model.is_some_and(|m| m.id == info.id) => {
-                        println!("Kept {}: it's the voice in use.", info.display_name);
-                        false
-                    }
-                    Some(info) if switching.load(Ordering::SeqCst) => {
-                        println!("Kept {}: a voice is being set up.", info.display_name);
-                        false
-                    }
-                    Some(info) => match mello::download::delete_voice(info.id, &paths::models_dir(), &settings) {
-                        Ok(()) => {
-                            println!("Deleted {}.", info.display_name);
-                            true
+                // Only a voice from the catalog, and not while one is being set up.
+                match mello::catalog::find(&model) {
+                    Some(info) if !switching.swap(true, Ordering::SeqCst) => {
+                        let in_use = about.model.is_some_and(|m| m.id == info.id);
+                        if in_use {
+                            // Put it down first; the window then says "No voice yet" and offers the others.
+                            about.model = None;
+                            let _ = repo::forget_setting(&settings, "model_id");
+                            set_voice_trouble(None);
+                            let _ = swap_tx.send(Box::new(mello::stt::NoVoice));
                         }
-                        Err(e) => {
-                            println!("Couldn't delete {}: {e:#}", info.display_name);
-                            false
-                        }
-                    },
-                    None => false,
-                };
+                        let (switching, notify) = (switching.clone(), notify.clone());
+                        std::thread::spawn(move || {
+                            let ok = delete_when_free(info, if in_use { 80 } else { 1 });
+                            switching.store(false, Ordering::SeqCst);
+                            notify(AppEvent::VoiceDeleted { model, ok });
+                        });
+                    }
+                    _ => notify(AppEvent::VoiceDeleted { model, ok: false }),
+                }
+            }
+            Event::UserEvent(AppEvent::VoiceDeleted { model, ok }) => {
                 if let Some(w) = &app_window {
                     let mut all = everything(&settings, &about, &words_file, status_now);
                     all["catalog"] = voices_on_offer(&laptop);
+                    all["voice_failed"] = json!(voice_trouble());
                     all["voice_deleted"] = json!({ "model": model, "ok": ok });
                     w.send(&all);
                 }
@@ -1396,6 +1401,26 @@ fn old_pill(conn: &db::Connection) -> Option<String> {
 }
 /// How big the window's text is: "small", "medium" or "large".
 const TEXT_SIZE_SETTING: &str = "text_size";
+
+/// Deletes a voice. Windows refuses while its files are open, and the voice in use takes a few
+/// seconds to let go of them (it may be finishing a dictation): `tries` times, 250 ms apart.
+fn delete_when_free(info: &'static mello::catalog::ModelInfo, tries: u32) -> bool {
+    let mut left = tries;
+    loop {
+        left -= 1;
+        match db::open(&paths::db_path()).and_then(|conn| mello::download::delete_voice(info.id, &paths::models_dir(), &conn)) {
+            Ok(()) => {
+                println!("Deleted {}.", info.display_name);
+                return true;
+            }
+            Err(e) if left == 0 => {
+                println!("Couldn't delete {}: {e:#}", info.display_name);
+                return false;
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(250)),
+        }
+    }
+}
 
 /// What the pill says when a recording gave nothing to type.
 fn skipped_message(why: &str) -> String {

@@ -70,7 +70,7 @@ pub enum Request {
     UseVoice { language: String, model: String },
     /// Stop the voice download under way and delete what it fetched (the × beside it).
     StopVoice,
-    /// Delete a downloaded voice from this laptop (the × beside it). Never the one in use.
+    /// Delete a downloaded voice from this laptop (the × beside it). It may be the one in use.
     DeleteVoice { model: String },
     /// The welcome is finished.
     WelcomeDone,
