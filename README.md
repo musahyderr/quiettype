@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://quiet-type.pages.dev"><img alt="Quiet Type: speak it, and it's typed. Your voice never leaves your computer." src="docs/images/banner.png" width="100%"></a>
+  <a href="https://quiet-type.pages.dev"><img alt="Quiet Type: your voice never leaves your computer. quiet-type.pages.dev" src="docs/images/banner.jpg" width="100%"></a>
 </p>
 
 <p align="center">
