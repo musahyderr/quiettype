@@ -1827,7 +1827,7 @@ function showUpdate(u) {
   UPD = u || null;
   const st = u ? u.state : "";
   const pct = u && u.total ? Math.round((u.done / u.total) * 100) : 0;
-  const busy = ["checking", "downloading", "installing", "restarting"].includes(st);
+  const busy = ["checking", "downloading", "waiting", "installing", "restarting"].includes(st);
   // A check's answer (or a failed check) is one line; a found update gets the card.
   const card = !!(u && u.version) && st !== "current";
   $("updcard").hidden = !card;
@@ -1846,6 +1846,7 @@ function showUpdate(u) {
   $("updfill").style.width = pct + "%";
   $("updmsg").textContent =
       st === "downloading" ? "Downloading… " + pct + "%"
+    : st === "waiting" ? "Waiting until you finish speaking…"
     : st === "installing" ? "Checking the download's signature and installing…"
     : st === "restarting" ? "Quiet Type will close and open again in a moment."
     : st === "manual" && u.how === "mac" ? "Downloaded and checked. Quiet Type couldn't replace itself from where it runs: open the disk image shown in Finder and drag Quiet Type onto Applications."

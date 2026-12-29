@@ -50,6 +50,17 @@ pub fn front_app() -> Option<String> {
     })
 }
 
+/// The number of the app in front (its process), to notice that you went to another app.
+pub fn front_app_id() -> Option<isize> {
+    use objc2_app_kit::NSWorkspace;
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: NSWorkspace may be asked from any thread; the process number is a plain int.
+        let app = unsafe { NSWorkspace::sharedWorkspace().frontmostApplication() }?;
+        let pid: i32 = unsafe { objc2::msg_send![&*app, processIdentifier] };
+        (pid > 0).then_some(pid as isize)
+    })
+}
+
 #[link(name = "AVFoundation", kind = "framework")]
 unsafe extern "C" {
     static AVMediaTypeAudio: &'static objc2_foundation::NSString;

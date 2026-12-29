@@ -24,7 +24,7 @@ const RATE: u32 = 16_000;
 struct Held {
     session: u64,
     audio: Vec<f32>,
-    /// The window you were in when you let go (0 if the system won't say).
+    /// The window you were in when you let go (on a Mac, the app; 0 if the system won't say).
     window: isize,
 }
 static PENDING: Mutex<Vec<Held>> = Mutex::new(Vec::new());
@@ -35,9 +35,10 @@ fn pending() -> std::sync::MutexGuard<'static, Vec<Held>> {
 
 /// Holds a finished recording (as 16 kHz mono) until its text is typed.
 pub fn hold_audio(session: u64, rec: &Recording) {
+    let window = crate::foreground::front_window(); // first: the rest takes a moment
     let mono = crate::audio::prep::to_mono(&rec.samples, rec.channels);
     let audio = crate::audio::prep::resample(&mono, rec.sample_rate, RATE).unwrap_or(mono);
-    pending().push(Held { session, audio, window: crate::foreground::front_window() });
+    pending().push(Held { session, audio, window });
 }
 
 /// The held sound of `session` and the window it was meant for. Older ones are let go: they

@@ -82,6 +82,14 @@ pub fn front_app() -> Option<String> {
     (!name.is_empty()).then(|| name.to_lowercase())
 }
 
+/// The window in front, as the window manager tells it (`_NET_ACTIVE_WINDOW`), or `None` if it
+/// doesn't say or a Wayland app is in front.
+pub fn front_window() -> Option<isize> {
+    let x = Connection::open().ok()?;
+    // SAFETY: an X property read on the open display; the buffer X returns is freed.
+    unsafe { read_number(&x, (x.xlib.XDefaultRootWindow)(x.display), c"_NET_ACTIVE_WINDOW", xlib::XA_WINDOW) }.map(|w| w as isize)
+}
+
 /// The first number in a window's property, or `None` if it isn't set.
 ///
 /// # Safety

@@ -215,8 +215,6 @@ fn run() -> anyhow::Result<()> {
     let worker_switching = switching.clone();
     let cancelled = Arc::new(AtomicBool::new(false));
     let worker_cancelled = cancelled.clone();
-    let finishing = Arc::new(AtomicBool::new(false));
-    let worker_finishing = finishing.clone();
     // Start/stop sounds: on unless you switched them off in the tray (remembered).
     let settings = db::open(&paths::db_path())?;
     let sounds_on = repo::get_setting(&settings, sound::SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
@@ -228,9 +226,8 @@ fn run() -> anyhow::Result<()> {
     let tip_given = repo::get_setting(&settings, mello::control::QUIET_TIP_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
     mello::control::set_quiet_tip_given(tip_given);
     let _worker = pipeline::run_worker(job_rx, swap_rx, engine, move |outcome| {
-        if !matches!(outcome, Outcome::Preview(_)) {
-            worker_finishing.store(false, Ordering::Relaxed);
-        }
+        // Until this is typed and saved, an update waits.
+        let _settling = (!matches!(outcome, Outcome::Preview(_))).then(mello::control::finished);
         if worker_cancelled.load(Ordering::Relaxed) {
             // You clicked the × or pressed Escape: nothing is typed or saved.
             if !matches!(outcome, Outcome::Preview(_)) {
@@ -250,7 +247,9 @@ fn run() -> anyhow::Result<()> {
             return;
         }
         if let Outcome::Preview(text) = &outcome {
-            if mello::control::live_words() && !text.is_empty() {
+            // Not once the recording was called off (you paused): the pill is gone by then.
+            let wanted = mello::control::is_speaking() || mello::control::finishing();
+            if wanted && mello::control::live_words() && !text.is_empty() {
                 worker_notify(AppEvent::Partial(text.clone()));
             }
             return; // still recording: the status stays "listening"
@@ -293,11 +292,9 @@ fn run() -> anyhow::Result<()> {
             Outcome::Skipped(why) => {
                 mello::history::drop_audio();
                 println!("  skipped: {why}");
-                worker_notify(if why == mello::pipeline::BY_ACCIDENT {
-                    AppEvent::Status(if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle })
-                } else {
-                    AppEvent::Problem(skipped_message(why).to_string())
-                });
+                if why != mello::pipeline::BY_ACCIDENT {
+                    worker_notify(AppEvent::Problem(skipped_message(why).to_string()));
+                }
             }
             Outcome::Failed(e) => {
                 let held = mello::history::drop_audio();
@@ -324,8 +321,8 @@ fn run() -> anyhow::Result<()> {
             }
             Outcome::Preview(_) => {}
         }
-        if mello::control::is_speaking() {
-            return; // you're already speaking again: the pill and the tray show that one
+        if mello::control::is_speaking() || mello::control::finishing() {
+            return; // you've already spoken again: the pill and the tray show that one
         }
         let after = if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle };
         worker_notify(AppEvent::Status(after));
@@ -358,7 +355,7 @@ fn run() -> anyhow::Result<()> {
         check_card(&notify);
     }
     let _listener = hotkey::spawn_listener(key_tx).context("Couldn't listen for the talk key")?;
-    let control = Control { keys: key_rx, jobs: job_tx, words_file: words_file.clone(), paused: paused.clone(), cancelled: cancelled.clone(), finishing, notify: notify.clone() };
+    let control = Control { keys: key_rx, jobs: job_tx, words_file: words_file.clone(), paused: paused.clone(), cancelled: cancelled.clone(), notify: notify.clone() };
     std::thread::Builder::new().name("control".into()).spawn(move || control.run())?;
     println!("Ready. Hold {} in any app, speak, and let go. (Quit from the tray icon by the clock.)", hotkey::key_name(hotkey::talk_key()));
 
@@ -1346,7 +1343,8 @@ fn put_text(text: &str, latency_ms: u64, window: isize, notify: &Notify) -> bool
         match typing::copy_for_you(text) {
             Ok(()) => {
                 println!("  copied (another window is in front): {shown}");
-                notify(AppEvent::Problem(mello::i18n::t("You switched to another window, so your words are copied: press Ctrl+V where you want them.")));
+                let said = mello::i18n::t("You switched to another window, so your words are copied: press Ctrl+V where you want them.");
+                notify(AppEvent::Problem(if cfg!(target_os = "macos") { said.replace("Ctrl+V", "Cmd+V") } else { said }));
             }
             Err(e) => notify(AppEvent::Problem(format!("Couldn't copy it: {e:#}"))),
         }
