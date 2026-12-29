@@ -271,6 +271,56 @@ fn is_maths(said: &str) -> bool {
     telling >= 2 || telling == 1 && count(&BESIDE) >= 1
 }
 
+/// What you said, word by word, with `true` for each word Tidy Up left out, so the pill can cross
+/// it out. Empty when nothing was left out. A word that only came back written another way
+/// ("five" as "5") isn't crossed out: you'd think it was gone.
+pub fn left_out_words(said: &str, typed: &str) -> Vec<(String, bool)> {
+    let bare = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let a: Vec<String> = words.iter().map(|w| bare(w)).collect();
+    let b: Vec<String> = typed.split_whitespace().map(bare).filter(|w| !w.is_empty()).collect();
+    // The longest run of words the two share, in order.
+    let wide = b.len() + 1;
+    let mut best = vec![0u16; (a.len() + 1) * wide];
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            best[i * wide + j] = if a[i - 1] == b[j - 1] {
+                best[(i - 1) * wide + j - 1] + 1
+            } else {
+                best[(i - 1) * wide + j].max(best[i * wide + j - 1])
+            };
+        }
+    }
+    let mut out = vec![false; a.len()];
+    let (mut i, mut j) = (a.len(), b.len());
+    // Between two shared words: what you said there, and how many new words were typed instead.
+    let (mut gap, mut new) = (Vec::new(), 0);
+    loop {
+        let shared = i > 0 && j > 0 && a[i - 1] == b[j - 1];
+        if shared || (i == 0 && j == 0) {
+            for k in gap.drain(..) {
+                let sound: &String = &a[k];
+                out[k] = !sound.is_empty() && (new == 0 || ["um", "uh", "uhm", "er", "erm", "hmm"].contains(&sound.as_str()));
+            }
+            new = 0;
+            if !shared {
+                break;
+            }
+            (i, j) = (i - 1, j - 1);
+        } else if j == 0 || (i > 0 && best[(i - 1) * wide + j] >= best[i * wide + j - 1]) {
+            i -= 1;
+            gap.push(i);
+        } else {
+            j -= 1;
+            new += 1;
+        }
+    }
+    if !out.contains(&true) {
+        return Vec::new();
+    }
+    words.into_iter().map(str::to_string).zip(out).collect()
+}
+
 // ---- Starting while you talk ----
 
 /// Start once this many words are said: less is quick to do at the end.
@@ -1172,6 +1222,26 @@ Write only the finished message.",
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_words_left_out_are_found() {
+        let crossed = |said: &str, typed: &str| {
+            left_out_words(said, typed).into_iter().filter(|(_, out)| *out).map(|(w, _)| w).collect::<Vec<_>>().join(" ")
+        };
+        for (said, typed, out) in [
+            ("um let's meet on Thursday no wait Friday at noon", "Let's meet on Friday at noon.", "um Thursday no wait"),
+            ("the report is ready so can you can you check it", "The report is ready so can you check it?", "can you"),
+            ("Um, see you at five", "See you at 5.", "Um,"),
+            ("see you at five", "See you at 5.", ""),
+            ("um five of us are coming", "5 of us are coming.", "um"),
+            ("see you tomorrow", "See you tomorrow!", ""),
+            ("call me on Monday I mean Tuesday", "Call me on Tuesday.", "Monday I mean"),
+            ("", "", ""),
+        ] {
+            assert_eq!(crossed(said, typed), out, "{said}");
+        }
+        assert_eq!(left_out_words("um hello there", "Hello there.").len(), 3, "the kept words come along");
+    }
 
     /// A pretend model: gives these answers in turn and remembers what it was told.
     struct Says(Mutex<Vec<&'static str>>, Mutex<Vec<String>>);

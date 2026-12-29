@@ -104,8 +104,8 @@ fn main() -> anyhow::Result<()> {
                     Step::Level(v) => p.show_level(v),
                     Step::Partial(t) => p.show_partial(&t),
                     Step::Typed(t) => {
-                        println!("  typed");
-                        p.show_typed(t)
+                        println!("  typed: {t}");
+                        p.show_typed(&[])
                     }
                     Step::Problem(t) => {
                         println!("  problem");

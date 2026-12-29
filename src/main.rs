@@ -226,6 +226,8 @@ fn run() -> anyhow::Result<()> {
     sound::set_on(sounds_on);
     let words_on = repo::get_setting(&settings, mello::control::LIVE_WORDS_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
     mello::control::set_live_words(words_on);
+    let cross_out = repo::get_setting(&settings, mello::control::CROSS_OUT_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
+    mello::control::set_cross_out(cross_out);
     let mic = repo::get_setting(&settings, mello::control::MIC_SETTING).ok().flatten().and_then(|v| v.as_str().map(str::to_string));
     mello::control::set_mic_choice(mic);
     let tip_given = repo::get_setting(&settings, mello::control::QUIET_TIP_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
@@ -264,7 +266,11 @@ fn run() -> anyhow::Result<()> {
                 let said = meant.as_ref().filter(|m| m.said != text).map(|m| m.said.clone());
                 let failed = meant.and_then(|m| m.failed).filter(|why| *why != mello::meant::NOT_SURE);
                 let (audio, window) = mello::history::take_audio(session).unzip();
-                if put_text(&text, latency_ms, window.unwrap_or(0), &worker_notify)
+                let crossed = match &said {
+                    Some(said) if mello::control::live_words() && mello::control::cross_out() => mello::meant::left_out_words(said, &text),
+                    _ => Vec::new(),
+                };
+                if put_text(&text, crossed, latency_ms, window.unwrap_or(0), &worker_notify)
                     && let Some(why) = failed
                 {
                     worker_notify(AppEvent::Problem(why.into()));
@@ -483,9 +489,9 @@ fn run() -> anyhow::Result<()> {
                     p.show_partial(&text);
                 }
             }
-            Event::UserEvent(AppEvent::Typed(text)) => {
+            Event::UserEvent(AppEvent::Typed(said)) => {
                 if let Some(p) = pill.as_ref().filter(|_| !mello::control::is_speaking() && !cancelled.load(Ordering::Relaxed)) {
-                    p.show_typed(&text);
+                    p.show_typed(&said);
                 }
             }
             Event::UserEvent(AppEvent::TidyState) => {
@@ -574,6 +580,10 @@ fn run() -> anyhow::Result<()> {
                 mello::control::set_live_words(on);
                 let _ = repo::set_setting(&settings, mello::control::LIVE_WORDS_SETTING, &json!(on));
                 println!("Words in the pill {}.", if on { "on" } else { "off" });
+            }
+            Event::UserEvent(AppEvent::Window(Request::CrossOut { on })) => {
+                mello::control::set_cross_out(on);
+                let _ = repo::set_setting(&settings, mello::control::CROSS_OUT_SETTING, &json!(on));
             }
             Event::UserEvent(AppEvent::Window(Request::Ready)) => {
                 if let Some(w) = &app_window {
@@ -1188,6 +1198,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "sounds": sound::is_on(),
         "start_with_windows": mello::autostart::is_on(),
         "pill_words": mello::control::live_words(),
+        "cross_out": mello::control::cross_out(),
         "update_auto": mello::update::auto_on(conn),
         "update": mello::update::shown(),
         "mics": mic_state(),
@@ -1355,8 +1366,8 @@ fn tidy_state() -> serde_json::Value {
 }
 
 /// Types the text into the app in front, or leaves it to paste where typing can't work, and
-/// tells the pill how it went. True when the text was typed.
-fn put_text(text: &str, latency_ms: u64, window: isize, notify: &Notify) -> bool {
+/// tells the pill how it went (`crossed`: see `AppEvent::Typed`). True when the text was typed.
+fn put_text(text: &str, crossed: Vec<(String, bool)>, latency_ms: u64, window: isize, notify: &Notify) -> bool {
     // What you dictate is never written to the log, unless you ask for it while testing.
     let shown = if std::env::var_os("MELLO_SHOW_WORDS").is_some() { text.to_string() } else { format!("{} letters", text.chars().count()) };
     // You went to another window while it was working: your words don't belong there.
@@ -1382,10 +1393,10 @@ fn put_text(text: &str, latency_ms: u64, window: isize, notify: &Notify) -> bool
         }
         return false;
     }
-    match typing::type_text(text) {
+    // The pill says Done as soon as your words are in, not after your clipboard is back too.
+    match typing::type_text(text, || notify(AppEvent::Typed(crossed))) {
         Ok(()) => {
             println!("  typed in {latency_ms} ms: {shown}");
-            notify(AppEvent::Typed(text.to_string()));
             true
         }
         Err(e) => {

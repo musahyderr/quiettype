@@ -204,6 +204,20 @@ pub fn set_live_words(on: bool) {
     LIVE_WORDS.store(on, Ordering::Relaxed);
 }
 
+/// Cross out, in the pill, the words Tidy Up left out (a switch in Settings, off until you turn
+/// it on). Only while the pill shows your words at all.
+static CROSS_OUT: AtomicBool = AtomicBool::new(false);
+/// The settings key remembering the switch.
+pub const CROSS_OUT_SETTING: &str = "pill_cross_out";
+
+pub fn cross_out() -> bool {
+    CROSS_OUT.load(Ordering::Relaxed)
+}
+
+pub fn set_cross_out(on: bool) {
+    CROSS_OUT.store(on, Ordering::Relaxed);
+}
+
 /// The microphone you picked (by name); `None` is Windows' default.
 static MIC_CHOICE: Mutex<Option<String>> = Mutex::new(None);
 /// Set when you pick another microphone: it is opened at your next press.

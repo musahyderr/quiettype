@@ -252,8 +252,9 @@ impl Pill {
         self.run(&format!("pill.partial({})", js_string(text)));
     }
 
-    pub fn show_typed(&self, text: &str) {
-        self.run(&format!("pill.typed({})", js_string(text)));
+    /// Done. `said` is what you said with the words Tidy Up left out marked, to cross them out.
+    pub fn show_typed(&self, said: &[(String, bool)]) {
+        self.run(&format!("pill.typed({})", serde_json::json!(said)));
     }
 
     pub fn show_problem(&self, text: &str) {

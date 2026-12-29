@@ -194,8 +194,10 @@ const PASTE_WAIT: Duration = Duration::from_millis(300);
 
 /// Puts `text` at the cursor of whatever app is in front, by pasting it.
 /// Your clipboard is put back the way it was afterwards.
-pub fn type_text(text: &str) -> anyhow::Result<()> {
+/// `typed` is called the moment the words were pasted, before the clipboard is back.
+pub fn type_text(text: &str, typed: impl FnOnce()) -> anyhow::Result<()> {
     if text.is_empty() {
+        typed();
         return Ok(());
     }
     // Everything you had copied (text, a picture, files, formatted text), to put back after.
@@ -209,6 +211,9 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
     sleep(Duration::from_millis(30)); // let the system settle the clipboard
 
     let pasted = press_paste();
+    if pasted.is_ok() {
+        typed();
+    }
 
     sleep(PASTE_WAIT); // let the app read the clipboard before we restore it
     // Yours comes back even if the paste was refused.
