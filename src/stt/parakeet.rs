@@ -57,8 +57,7 @@ pub(super) fn point_windows_at_runtime() -> anyhow::Result<()> {
     use windows::core::HSTRING;
 
     let beside_exe = std::env::current_exe()?.parent().map(Path::to_path_buf);
-    let build_dir = Some(std::path::PathBuf::from(env!("MELLO_BUILD_PROFILE_DIR")));
-    let dir = [beside_exe, build_dir]
+    let dir = [beside_exe, crate::paths::build_folder()]
         .into_iter()
         .flatten()
         .find(|d| d.join(RUNTIME_DLL).is_file())

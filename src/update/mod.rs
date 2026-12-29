@@ -295,10 +295,14 @@ fn fetch_small(url: &str, limit: u64) -> anyhow::Result<Vec<u8>> {
 /// One check, now: asks GitHub and examines the answer. Writes the privacy log first.
 pub fn check_now(conn: &db::Connection) -> anyhow::Result<Option<Offer>> {
     repo::record_privacy(conn, "api.github.com", "update check", "newest Quiet Type version")?;
-    let mut response = agent()
+    let answer = agent()
         .get(LATEST_URL)
         .header("Accept", "application/vnd.github+json")
-        .call()?;
+        .call();
+    if reached(&answer) {
+        let _ = repo::set_setting(conn, LAST_CHECK_SETTING, &json!(now()));
+    }
+    let mut response = answer?;
     let text = response.body_mut().with_config().limit(1 << 20).read_to_string()?;
     let mut logged = false;
     let mut fetch = |url: &str, limit: u64| {
@@ -308,9 +312,13 @@ pub fn check_now(conn: &db::Connection) -> anyhow::Result<Option<Offer>> {
         }
         fetch_small(url, limit)
     };
-    let found = examine(&text, env!("CARGO_PKG_VERSION"), PLATFORM, &public_keys(), &mut fetch);
-    let _ = repo::set_setting(conn, LAST_CHECK_SETTING, &json!(now()));
-    found
+    examine(&text, env!("CARGO_PKG_VERSION"), PLATFORM, &public_keys(), &mut fetch)
+}
+
+/// GitHub answered, even if only to say no: that was today's check. Offline (a laptop just
+/// woken, say) nobody was asked, so the next hour may try again.
+fn reached<T>(answer: &Result<T, ureq::Error>) -> bool {
+    matches!(answer, Ok(_) | Err(ureq::Error::StatusCode(_)))
 }
 
 fn now() -> i64 {
@@ -883,6 +891,13 @@ mod tests {
 #[cfg(test)]
 mod net_tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_counts_as_todays_check_but_being_offline_does_not() {
+        assert!(reached(&Ok(())));
+        assert!(reached::<()>(&Err(ureq::Error::StatusCode(403))));
+        assert!(!reached::<()>(&Err(ureq::Error::HostNotFound)));
+    }
 
     #[test]
     #[ignore = "uses the internet; set MELLO_NET_TESTS=1"]

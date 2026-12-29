@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::audio::capture::Recording;
 use crate::db::{Connection, repo};
@@ -87,15 +88,29 @@ fn write_wav(path: &std::path::Path, audio: &[f32]) -> anyhow::Result<()> {
 pub fn prune(conn: &Connection) -> anyhow::Result<usize> {
     let gone = repo::delete_all_but_newest(conn, KEEP)?;
     let kept: Vec<i64> = repo::recent_transcripts(conn, KEEP as u32)?.iter().map(|t| t.id).collect();
-    if let Ok(files) = std::fs::read_dir(dir()) {
-        for f in files.flatten() {
-            let id = f.path().file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<i64>().ok());
-            if !id.is_some_and(|id| kept.contains(&id)) {
-                let _ = std::fs::remove_file(f.path());
-            }
-        }
-    }
+    LEFT_BEHIND.store(delete_other_sounds(&dir(), &kept) > 0, Ordering::Relaxed);
     Ok(gone)
+}
+
+static LEFT_BEHIND: AtomicBool = AtomicBool::new(false);
+
+/// An old recording is still on disk because another program is using it. Quiet Type tries
+/// again after the next dictation and at every start.
+pub fn left_behind() -> bool {
+    LEFT_BEHIND.load(Ordering::Relaxed)
+}
+
+/// Deletes every sound file whose dictation isn't in `kept`. Returns how many wouldn't go.
+fn delete_other_sounds(dir: &std::path::Path, kept: &[i64]) -> usize {
+    let Ok(files) = std::fs::read_dir(dir) else { return 0 };
+    files
+        .flatten()
+        .filter(|f| {
+            let id = f.path().file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<i64>().ok());
+            !id.is_some_and(|id| kept.contains(&id))
+                && std::fs::remove_file(f.path()).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+        })
+        .count()
 }
 
 /// Deletes one dictation, its text and its sound, for good. The sound goes first: if another
@@ -186,6 +201,20 @@ pub fn save_copy(id: i64, created_at: &str) -> anyhow::Result<(PathBuf, bool)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_old_recording_that_will_not_go_is_noticed_and_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["1.wav", "2.wav"] {
+            std::fs::write(dir.path().join(name), "sound").unwrap();
+        }
+        // A folder can't be deleted as a file: it stands in for a file another program holds.
+        std::fs::create_dir(dir.path().join("3.wav")).unwrap();
+        assert_eq!(delete_other_sounds(dir.path(), &[2]), 1);
+        assert!(!dir.path().join("1.wav").exists() && dir.path().join("2.wav").exists());
+        std::fs::remove_dir(dir.path().join("3.wav")).unwrap();
+        assert_eq!(delete_other_sounds(dir.path(), &[2]), 0);
+    }
+
     #[test]
     fn a_deleted_dictation_cannot_be_read_back_out_of_the_file() {
         use crate::db::repo::{self, NewTranscript};

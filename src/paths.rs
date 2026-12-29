@@ -130,9 +130,32 @@ fn db_path_in(data: &Path) -> PathBuf {
     if !new.exists() && old.exists() { old } else { new }
 }
 
+/// The folder this program was built in, but only while running from there (tests, developer
+/// tools). An installed Quiet Type never takes programs or libraries from anywhere but its own.
+pub fn build_folder() -> Option<PathBuf> {
+    inside(&std::env::current_exe().ok()?, Path::new(env!("MELLO_BUILD_PROFILE_DIR")))
+}
+
+fn inside(exe: &Path, folder: &Path) -> Option<PathBuf> {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    real(exe).starts_with(real(folder)).then(|| folder.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_program_in_the_build_folder_uses_it() {
+        assert!(build_folder().is_some(), "tests run from the build folder");
+        let build = tempfile::tempdir().unwrap();
+        let installed = tempfile::tempdir().unwrap();
+        for dir in [&build, &installed] {
+            std::fs::write(dir.path().join("app"), "").unwrap();
+        }
+        assert!(inside(&build.path().join("app"), build.path()).is_some());
+        assert!(inside(&installed.path().join("app"), build.path()).is_none());
+    }
 
     #[test]
     fn override_wins() {

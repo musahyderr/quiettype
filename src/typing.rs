@@ -216,9 +216,14 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
     pasted.and(back)
 }
 
-/// A Copy button: `text`, for you to paste wherever and whenever you like.
+/// A Copy button: `text`, for you to paste wherever and whenever you like. It may stay in this
+/// laptop's own clipboard history (Win+V), but Windows never sends it to cloud clipboard sync.
 pub fn copy_on_request(text: &str) -> anyhow::Result<()> {
-    open_clipboard_for_typing()?.set_text(text).context("Couldn't put the text on the clipboard")
+    let mut clipboard = open_clipboard_for_typing()?;
+    let set = clipboard.set();
+    #[cfg(windows)]
+    let set = arboard::SetExtWindows::exclude_from_cloud(set);
+    set.text(text).context("Couldn't put the text on the clipboard")
 }
 
 /// Puts back what was copied before `ours` was pasted.
@@ -651,5 +656,24 @@ mod tests {
             let _ = set_private_text(&mut clipboard, &old);
         }
         assert!(ok, "the dictation must carry the 'exclude from history' marker");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "uses the real clipboard"]
+    fn the_copy_button_keeps_text_off_the_cloud_clipboard() {
+        use windows::Win32::System::DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
+        use windows::core::w;
+        let saved = ClipboardSnapshot::take().unwrap();
+        copy_on_request("violet 827").unwrap();
+        let mut clipboard = arboard::Clipboard::new().unwrap();
+        let text = clipboard.get_text().unwrap();
+        let ok = unsafe {
+            let marker = RegisterClipboardFormatW(w!("CanUploadToCloudClipboard"));
+            IsClipboardFormatAvailable(marker).is_ok()
+        };
+        give_back(clipboard, &saved, "violet 827").unwrap();
+        assert_eq!(text, "violet 827");
+        assert!(ok, "copied text must carry the 'don't upload' marker");
     }
 }

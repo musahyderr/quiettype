@@ -590,12 +590,18 @@ fn run() -> anyhow::Result<()> {
                     all["voice_failed"] = json!(voice_trouble());
                     all["voice_busy"] = json!(switching.load(Ordering::SeqCst));
                     w.send(&all);
+                    if mello::history::left_behind() {
+                        w.send(&json!({ "problem": OLD_RECORDING_STAYS })); // after: `all` clears old troubles
+                    }
                     w.show();
                 }
             }
             Event::UserEvent(AppEvent::Saved) => {
                 if let Some(w) = &app_window {
                     w.send(&recent_history(&settings));
+                    if mello::history::left_behind() {
+                        w.send(&json!({ "problem": OLD_RECORDING_STAYS }));
+                    }
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::Copy { text })) => {
@@ -1081,6 +1087,8 @@ fn set_sounds(on: bool, settings: &db::Connection, tray: Option<&Tray>, window: 
         w.send(&json!({ "sounds": on }));
     }
 }
+
+const OLD_RECORDING_STAYS: &str = "Couldn't delete an old recording: another program is using it. Quiet Type will try again.";
 
 /// Your recent dictations (newest first) and how many there are in all.
 fn recent_history(conn: &db::Connection) -> serde_json::Value {

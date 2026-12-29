@@ -236,10 +236,10 @@ fn turn_within(limit: Duration, said: &str, ask: &Ask, app: Option<&str>, ahead:
     let tidied = first.and_then(|first| {
         let Some(wrong) = problem(&fixed, &first, names) else { return Ok(first) };
         if late() {
-            anyhow::ensure!(wrong.how_bad == HowBad::Small, "no time left to try again: {}", wrong.text);
+            anyhow::ensure!(wrong.how_bad == HowBad::Small, "no time left to try again");
             return Ok(first);
         }
-        println!("  tidying again: {}", wrong.text);
+        println!("  tidying again"); // not why: that can quote your names and numbers
         let second = rewrite(Some(Retry { answer: &first, problem: &wrong.text }))?;
         let (better, left) = match problem(&fixed, &second, names) {
             None => return Ok(second),
@@ -249,7 +249,7 @@ fn turn_within(limit: Duration, said: &str, ask: &Ask, app: Option<&str>, ahead:
             Some(still) => (second, still),
         };
         // Something small may still be missing: far better than a page of rambling.
-        anyhow::ensure!(left.how_bad == HowBad::Small, "{}", left.text);
+        anyhow::ensure!(left.how_bad == HowBad::Small, "the second try wasn't right either");
         Ok(better)
     });
     match tidied {

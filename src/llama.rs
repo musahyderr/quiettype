@@ -30,14 +30,14 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(120);
 
 /// The helper program, if this copy of Quiet Type came with it: `engine\llama-server.exe`
 /// (no `.exe` on a Mac or Linux) beside Quiet Type, or in the build folder, for tests and the
-/// developer tools.
+/// developer tools (see `paths::build_folder`).
 pub fn program() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     if !new_enough() {
         return None;
     }
     let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
-    [beside, Some(PathBuf::from(env!("MELLO_BUILD_PROFILE_DIR")))]
+    [beside, crate::paths::build_folder()]
         .into_iter()
         .flatten()
         .map(|dir| dir.join("engine").join(if cfg!(windows) { "llama-server.exe" } else { "llama-server" }))
@@ -434,6 +434,8 @@ impl Running {
             .args(args)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .args(["--offline", "--no-ui", "--no-slots", "--parallel", "1", "--cache-ram", "0"])
+            // Web pages in your browser may not read its answers, not even "I'm running".
+            .args(["--cors-origins", "localhost"])
             // In the environment, not on the command line, which other programs can read.
             .env("LLAMA_API_KEY", &password)
             .current_dir(program.parent().context("the engine has no folder")?)
