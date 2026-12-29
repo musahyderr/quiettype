@@ -64,11 +64,9 @@ fn listen(mut state: KeyState, tx: Sender<KeyEvent>) -> anyhow::Result<()> {
             if down || cookie.evtype == xinput2::XI_RawKeyRelease {
                 let raw = &*(cookie.data as *const XIRawEvent);
                 let sym = (lib.XkbKeycodeToKeysym)(display, raw.detail as u8, 0, 0);
-                if let Some(vk) = keymap::x11_vk(sym) {
-                    // Keys Quiet Type pressed itself (the paste) come from the XTEST device.
-                    let injected = ours.contains(&raw.sourceid);
-                    hotkey::feed(&mut state, &tx, vk, down, injected);
-                }
+                // Keys Quiet Type pressed itself (the paste) come from the XTEST device.
+                let injected = ours.contains(&raw.sourceid);
+                hotkey::feed(&mut state, &tx, keymap::x11_key(sym), down, injected);
             }
             (lib.XFreeEventData)(display, cookie);
         }

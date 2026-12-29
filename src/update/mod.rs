@@ -429,7 +429,7 @@ pub fn install(notify: &Notify) {
         Ok(Launched::Manual { how, path }) => {
             crate::control::stay_open();
             let _ = crate::system::open(crate::system::Place::FileInFolder(&path));
-            tell(notify, json!({ "state": "manual", "how": how, "version": version, "page": page }));
+            tell(notify, json!({ "state": "manual", "how": how, "path": path.display().to_string(), "version": version, "page": page }));
         }
         Err(e) => {
             crate::control::stay_open();

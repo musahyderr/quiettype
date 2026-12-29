@@ -180,6 +180,7 @@ kbd { white-space: nowrap; font: 600 14px var(--body); padding: 5px 12px; border
 .upd-notes { white-space: pre-line; font-size: 13.5px; line-height: 1.5; color: var(--soft); margin: 0 0 10px; max-height: 12em; overflow: auto; }
 .upd-msg { margin: 0 0 10px; font-size: 13.5px; }
 .upd-msg:empty { display: none; }
+.upd-path { user-select: text; cursor: text; overflow-wrap: anywhere; }
 .vlist li { align-items: center; }
 .vlist .vb { display: grid; gap: 3px; }
 .vlist .vb small { color: var(--muted, #8a8f9c); font-size: 13.5px; }
@@ -683,6 +684,7 @@ body.welcoming .app { visibility: hidden; }
             <p class="upd-notes" id="updnotes" data-raw></p>
             <div class="vbar" id="updbar" hidden><i id="updfill"></i></div>
             <p class="upd-msg" id="updmsg" aria-live="polite"></p>
+            <p class="upd-msg upd-path" id="updpath" data-raw></p>
             <div class="mic-tip-actions"><button class="button" id="updgo">Update</button><button class="button ghost" id="updpage">See it on GitHub</button></div>
           </div>
           <p class="muted upd-msg" id="updline" aria-live="polite"></p>
@@ -1856,6 +1858,8 @@ function showUpdate(u) {
     : OS === "mac" ? "After updating, macOS may ask you to tick Quiet Type under Accessibility again."
     : OS === "linux" ? "Your computer will ask for your password to install it."
     : "";
+  // Where the file is, in case the folder didn't open.
+  $("updpath").textContent = st === "manual" && u.path ? u.path : "";
   $("updgo").hidden = !u.install || !["available", "failed"].includes(st);
   $("updgo").disabled = busy;
 }

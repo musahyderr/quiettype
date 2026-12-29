@@ -23,6 +23,8 @@
   "Change language or voice": "更改语言或语音",
   "Check for updates": "检查更新",
   "Check for updates automatically": "自动检查更新",
+  "Your microphone is quiet. Turn it up in your computer's sound settings.": "你的麦克风声音偏小。请在电脑的声音设置中调大。",
+  "Move Quiet Type to Applications first. It will then open at login by itself.": "请先将 Quiet Type 移到“应用程序”，之后它会在登录时自动打开。",
   "Waiting until you finish speaking…": "正在等你说完…",
   "Checking the download's signature and installing…": "正在检查下载文件的签名并安装…",
   "Checking…": "正在检查…",

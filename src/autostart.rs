@@ -30,6 +30,29 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Whether this copy runs from where it will still be at the next sign-in. On a Mac it may not:
+/// opened from the disk image, or from the hidden place macOS runs a fresh download in.
+pub fn settled() -> bool {
+    !cfg!(target_os = "macos") || std::env::current_exe().is_ok_and(|exe| lasting(&exe))
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn lasting(mac_exe: &Path) -> bool {
+    !mac_exe.starts_with("/Volumes") && !mac_exe.to_string_lossy().contains("/AppTranslocation/")
+}
+
+/// Whether a sign-in file starts `exe`, and not a copy that has since been moved or removed.
+#[cfg_attr(windows, allow(dead_code))]
+fn starts(file: &str, exe: &Path) -> bool {
+    let wanted = if file.starts_with("<?xml") {
+        // The path is the second <string> of the launch agent made here.
+        launch_agent(exe).lines().map(str::trim).filter(|l| l.starts_with("<string>")).nth(1).map(str::to_string)
+    } else {
+        desktop_entry(exe).lines().find(|l| l.starts_with("Exec=")).map(str::to_string)
+    };
+    wanted.is_some_and(|wanted| file.lines().any(|l| l.trim() == wanted))
+}
+
 /// The Mac launch agent: run the program once at sign-in.
 pub fn launch_agent(exe: &Path) -> String {
     let xml = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
@@ -107,7 +130,8 @@ pub fn is_on() -> bool {
     }
     #[cfg(not(windows))]
     {
-        sign_in_file().is_some_and(|f| f.is_file())
+        let Some(file) = sign_in_file().and_then(|f| std::fs::read_to_string(f).ok()) else { return false };
+        program().is_ok_and(|exe| starts(&file, &exe))
     }
 }
 
@@ -163,6 +187,24 @@ mod tests {
         assert!(plist.contains("<key>RunAtLoad</key>\n  <true/>"));
         assert!(plist.contains(MAC_LABEL));
         assert!(launch_agent(Path::new("/tmp/a&b<c")).contains("/tmp/a&amp;b&lt;c"), "XML-safe");
+    }
+
+    #[test]
+    fn a_sign_in_file_for_a_copy_that_moved_doesnt_count() {
+        let (image, installed) = (Path::new("/Volumes/Quiet Type/Quiet Type.app/Contents/MacOS/mello"), Path::new("/Applications/Quiet Type.app/Contents/MacOS/mello"));
+        for file in [launch_agent, desktop_entry] {
+            assert!(starts(&file(installed), installed));
+            assert!(!starts(&file(image), installed), "it would start nothing");
+        }
+        assert!(lasting(installed) && !lasting(image));
+        assert!(!lasting(Path::new("/private/var/folders/x/T/AppTranslocation/1/d/Quiet Type.app/Contents/MacOS/mello")));
+        assert!(!starts("", installed));
+    }
+
+    #[test]
+    fn the_linux_apps_menu_opens_the_window_but_signing_in_doesnt() {
+        assert!(include_str!("../installer/linux/quiet-type.desktop").contains("\nExec=quiet-type --open"));
+        assert!(!desktop_entry(Path::new("/opt/quiet-type/quiet-type")).contains("--open"));
     }
 
     #[test]

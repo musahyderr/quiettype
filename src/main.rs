@@ -217,6 +217,11 @@ fn run() -> anyhow::Result<()> {
     let worker_cancelled = cancelled.clone();
     // Start/stop sounds: on unless you switched them off in the tray (remembered).
     let settings = db::open(&paths::db_path())?;
+    if mello::autostart::settled() && repo::get_setting(&settings, LOGIN_LATER).ok().flatten().and_then(|v| v.as_bool()) == Some(true) {
+        if let Err(e) = start_at_login(true, &settings) {
+            eprintln!("Couldn't turn on starting at sign-in: {e:#}");
+        }
+    }
     let sounds_on = repo::get_setting(&settings, sound::SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
     sound::set_on(sounds_on);
     let words_on = repo::get_setting(&settings, mello::control::LIVE_WORDS_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
@@ -431,7 +436,11 @@ fn run() -> anyhow::Result<()> {
                 let _ = repo::set_setting(&settings, QUIET_TIP_OPEN, &json!(true));
                 println!("  tip: the microphone has been quiet for several dictations");
                 if let Some(p) = &pill {
-                    p.show_problem("Your microphone is quiet. Open Quiet Type from the tray to turn it up.");
+                    p.show_problem(if cfg!(windows) {
+                        "Your microphone is quiet. Open Quiet Type from the tray to turn it up."
+                    } else {
+                        "Your microphone is quiet. Turn it up in your computer's sound settings."
+                    });
                 }
                 if let Some(w) = &app_window {
                     w.send(&json!({ "quiet_tip": true, "mics": mic_state() }));
@@ -590,8 +599,8 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::Copy { text })) => {
-                if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
-                    println!("Couldn't copy it: {e}");
+                if let Err(e) = typing::copy_on_request(&text) {
+                    println!("Couldn't copy it: {e:#}");
                     if let Some(w) = &app_window {
                         w.send(&json!({ "copy_failed": true }));
                     }
@@ -775,14 +784,17 @@ fn run() -> anyhow::Result<()> {
                 // install starts with Windows; the switch in Settings turns it off.
                 // Not a private copy: it would come up without its own data folder.
                 let own = std::env::var_os("MELLO_DATA_DIR").is_none();
-                match own.then(|| mello::autostart::set(true)).unwrap_or(Ok(())) {
+                match own.then(|| start_at_login(true, &settings)).unwrap_or(Ok(())) {
                     Ok(()) => println!("Start with Windows: {own}."),
                     Err(e) => eprintln!("Couldn't turn on starting with Windows: {e:#}"),
                 }
                 if let Some(w) = &app_window { w.send(&json!({ "start_with_windows": mello::autostart::is_on() })); }
             }
             Event::UserEvent(AppEvent::Window(Request::StartWithWindows { on })) => {
-                match mello::autostart::set(on) {
+                if on && !mello::autostart::settled() {
+                    notify(AppEvent::Problem(mello::i18n::t("Move Quiet Type to Applications first. It will then open at login by itself.")));
+                }
+                match start_at_login(on, &settings) {
                     Ok(()) => println!("Start with Windows {}.", if on { "on" } else { "off" }),
                     Err(e) => eprintln!("Couldn't change starting with Windows: {e:#}"),
                 }
@@ -1046,6 +1058,7 @@ fn status_name(status: Status) -> &'static str {
 
 fn set_paused(on: bool, paused: &AtomicBool, tray: Option<&Tray>, window: Option<&AppWindow>) -> Status {
     paused.store(on, Ordering::Relaxed);
+    hotkey::set_paused(on);
     println!("{}", if on { "Paused." } else { "Resumed." });
     let status = if on { Status::Paused } else { Status::Idle };
     if let Some(t) = tray {
@@ -1385,6 +1398,16 @@ fn voice_trouble() -> Option<String> {
 }
 fn set_voice_trouble(why: Option<String>) {
     *VOICE_TROUBLE.lock().unwrap_or_else(|e| e.into_inner()) = why;
+}
+
+/// Set when Quiet Type should start at sign-in but ran from a Mac's disk image, which won't be
+/// there then: it is done the first time it runs from where it is installed.
+const LOGIN_LATER: &str = "start_at_login_later";
+fn start_at_login(on: bool, settings: &db::Connection) -> anyhow::Result<()> {
+    let later = on && !mello::autostart::settled();
+    repo::set_setting(settings, LOGIN_LATER, &json!(later))?;
+    anyhow::ensure!(!later, "Quiet Type isn't installed yet: it runs from a temporary place");
+    mello::autostart::set(on)
 }
 
 /// The saved background-motion choice (see FX in ui/app.html).

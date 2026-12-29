@@ -23,6 +23,8 @@
   "Change language or voice": "غيّر اللغة أو الصوت",
   "Check for updates": "البحث عن تحديثات",
   "Check for updates automatically": "البحث عن التحديثات تلقائيًا",
+  "Your microphone is quiet. Turn it up in your computer's sound settings.": "ميكروفونك هادئ. ارفع مستواه من إعدادات الصوت في جهازك.",
+  "Move Quiet Type to Applications first. It will then open at login by itself.": "انقل Quiet Type إلى مجلد التطبيقات أولًا، وسيُفتح بعدها تلقائيًا عند تسجيل الدخول.",
   "Waiting until you finish speaking…": "في انتظار أن تنتهي من الكلام…",
   "Checking the download's signature and installing…": "جارٍ التحقق من توقيع التنزيل والتثبيت…",
   "Checking…": "جارٍ التحقق…",

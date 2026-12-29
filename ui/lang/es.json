@@ -23,6 +23,8 @@
   "Change language or voice": "Cambiar idioma o voz",
   "Check for updates": "Buscar actualizaciones",
   "Check for updates automatically": "Buscar actualizaciones automáticamente",
+  "Your microphone is quiet. Turn it up in your computer's sound settings.": "Tu micrófono suena bajo. Súbelo en los ajustes de sonido de tu ordenador.",
+  "Move Quiet Type to Applications first. It will then open at login by itself.": "Primero mueve Quiet Type a Aplicaciones. Después se abrirá solo al iniciar sesión.",
   "Waiting until you finish speaking…": "Esperando a que termines de hablar…",
   "Checking the download's signature and installing…": "Comprobando la firma de la descarga e instalando…",
   "Checking…": "Comprobando…",

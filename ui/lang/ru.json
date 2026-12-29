@@ -23,6 +23,8 @@
   "Change language or voice": "Сменить язык или голос",
   "Check for updates": "Проверить обновления",
   "Check for updates automatically": "Проверять обновления автоматически",
+  "Your microphone is quiet. Turn it up in your computer's sound settings.": "Микрофон звучит тихо. Прибавьте громкость в настройках звука компьютера.",
+  "Move Quiet Type to Applications first. It will then open at login by itself.": "Сначала переместите Quiet Type в «Программы». После этого он будет сам открываться при входе.",
   "Waiting until you finish speaking…": "Ждём, пока вы закончите говорить…",
   "Checking the download's signature and installing…": "Проверяем подпись загрузки и устанавливаем…",
   "Checking…": "Проверка…",

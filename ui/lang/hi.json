@@ -23,6 +23,8 @@
   "Change language or voice": "भाषा या वॉइस बदलें",
   "Check for updates": "अपडेट जाँचें",
   "Check for updates automatically": "अपडेट अपने-आप जाँचें",
+  "Your microphone is quiet. Turn it up in your computer's sound settings.": "आपका माइक्रोफ़ोन धीमा है। उसे अपने कंप्यूटर की साउंड सेटिंग्स में बढ़ाएँ।",
+  "Move Quiet Type to Applications first. It will then open at login by itself.": "पहले Quiet Type को Applications में ले जाएँ। फिर यह लॉग इन करने पर अपने आप खुलेगा।",
   "Waiting until you finish speaking…": "आपके बोलना ख़त्म करने का इंतज़ार है…",
   "Checking the download's signature and installing…": "डाउनलोड के हस्ताक्षर जाँचे जा रहे हैं और इंस्टॉल हो रहा है…",
   "Checking…": "जाँच हो रही है…",

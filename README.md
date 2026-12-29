@@ -117,6 +117,12 @@ from your apps menu. Everything works in an X11 session. Under Wayland, the talk
 only while an X11 (XWayland) app is in front; elsewhere your words are copied for you to paste
 with Ctrl+V. To use it everywhere, choose an X11 session at sign-in (for example "Ubuntu on Xorg").
 
+**Removing it from a Mac or Linux.** First switch off "Open at login" (on Linux, "Start when you
+sign in") in Settings, then quit Quiet Type from its icon. On a Mac, move it from
+Applications to the Bin; on Linux, run `sudo apt remove quiet-type`. Your settings, history and voices
+stay, in case you install it again. To remove those too, delete `~/Library/Application Support/Quiet Type`
+on a Mac, or `~/.local/share/quiet-type` on Linux.
+
 ## Building from source
 
 Quiet Type is written in Rust. Speech recognition runs through

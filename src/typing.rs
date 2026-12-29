@@ -208,10 +208,17 @@ pub fn type_text(text: &str) -> anyhow::Result<()> {
     set_private_text(&mut clipboard, &ours).context("Couldn't put the text on the clipboard")?;
     sleep(Duration::from_millis(30)); // let the system settle the clipboard
 
-    press_paste()?;
+    let pasted = press_paste();
 
     sleep(PASTE_WAIT); // let the app read the clipboard before we restore it
-    give_back(clipboard, &saved, &ours)
+    // Yours comes back even if the paste was refused.
+    let back = give_back(clipboard, &saved, &ours);
+    pasted.and(back)
+}
+
+/// A Copy button: `text`, for you to paste wherever and whenever you like.
+pub fn copy_on_request(text: &str) -> anyhow::Result<()> {
+    open_clipboard_for_typing()?.set_text(text).context("Couldn't put the text on the clipboard")
 }
 
 /// Puts back what was copied before `ours` was pasted.
