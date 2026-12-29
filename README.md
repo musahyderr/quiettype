@@ -55,7 +55,7 @@ installs an update.
 | **Live words** | A small pill at the bottom of the screen shows what it heard while you are still speaking. |
 | **Tidy Up** | Drops the ums and repeats, and when you change your mind it types what you meant. It runs on your computer and is optional. English only; on a Mac it needs macOS 13.3 or newer. |
 | **Your own word list** | Names, jargon and spellings you want it to get right every time. |
-| **History** | Your last 7 dictations, with their sound: play back, copy, save or delete. Deleted ones are overwritten on disk. |
+| **History** | Your last 7 dictations, with their sound: play back, copy, save or delete. Deleting one removes its text and its sound, and overwrites the text on disk. |
 | **Signed updates** | About → Check for updates. Anything not signed with the Quiet Type update key is refused. |
 | **Fast on modest laptops** | It times your processor and graphics chip once and uses whichever is quicker. |
 
@@ -64,8 +64,10 @@ installs an update.
 Quiet Type goes online for exactly two things:
 
 1. **Downloading a voice you choose, or Tidy Up**, once, from the internet address built into the app.
-   The file is checked against a fingerprint built into the app before it is used.
+   The file is checked against a fingerprint built into the app before it is used. A
+   missing or damaged voice is downloaded again by itself.
 2. **Asking GitHub once a day whether a new version exists.** You can switch this off in Settings.
+   The new version itself is downloaded only when you click Update.
 
 That's all. There is no account, no analytics and no telemetry. Your speech, the text it becomes
 and your history stay in a folder on your computer (`%LOCALAPPDATA%\Quiet Type` on Windows,
