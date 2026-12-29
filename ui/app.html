@@ -78,18 +78,20 @@ html[data-os="mac"] .qt-titlebar .name, html[dir="rtl"]:not([data-os="mac"]) .qt
 
 /* ---- The page ---- */
 .qt-scroll { flex: 1; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; overscroll-behavior: contain; }
-/* Past the end the page gives a little, then springs back (see "rubber band"). Its parts move,
-   not the page itself: moving that would change how far it scrolls and cancel the effect. */
-.qt-page.pulled > * { translate: 0 var(--pull); }
+/* Past the end the page gives a little, then springs back (see "rubber band"). Its parts
+   move, not the page itself: moving that would change how far it scrolls and cancel the effect.
+   Each moves as a finished picture, so nothing in it is drawn again on the way. */
+.qt-page > .pulled { will-change: translate; }
 /* The scroll bar melts into the paper: nothing until you point at the page or scroll it, then
    a thin thumb fades in. The page itself fades out under the tabs and above the bottom line. */
-@property --thumb { syntax: "<color>"; inherits: true; initial-value: transparent; }
+/* Not inherited: else every fade would work out the style of the whole page again and again. */
+@property --thumb { syntax: "<color>"; inherits: false; initial-value: transparent; }
 .qt-scroll, .lpick-list, .upd-notes, .w-stage, .w-langs { --thumb: transparent; transition: --thumb .35s; }
 :is(.qt-scroll, .lpick-list, .upd-notes, .w-stage, .w-langs):is(:hover, .scrolling) { --thumb: rgba(21, 25, 31, .2); }
 ::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-button { display: none; }
-::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 99px; border: 4px solid transparent; background-clip: padding-box; min-height: 44px; }
+::-webkit-scrollbar-thumb { --thumb: inherit; background: var(--thumb); border-radius: 99px; border: 4px solid transparent; background-clip: padding-box; min-height: 44px; }
 ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: rgba(21, 25, 31, .45); }
 .tabs, .subtabs, .qt-statusbar { position: relative; z-index: 2; }
 .tabs:has(+ .subtabs[hidden])::after, .subtabs::after, .qt-statusbar::before { content: ""; position: absolute; left: 0; right: 14px; top: 100%; height: 18px; background: linear-gradient(#fff, #fff0); pointer-events: none; }
@@ -950,6 +952,9 @@ function paintSky() { if (Silk.paint($("sky"), { kind: "sky", seed: 11, scale: 1
 let front = false; // told by Rust; the page alone only knows once it was clicked
 const inFront = () => front || document.hasFocus();
 const BEAT = 90; // ms between two small steps, for the sky and the resting silk alike
+// While the page itself moves under your hand, the sky and the silk wait: scrolling comes first.
+let movedAt = -1e9;
+const pageMoves = () => performance.now() - movedAt < 150;
 const drift = { timer: 0, time: 0, asked: 0 };
 function moveSky() {
   const on = !FX.still && !document.hidden && inFront();
@@ -960,7 +965,7 @@ function moveSky() {
     if (FX.still || !inFront()) return moveSky();
     // Windows can say "in front" too early, so Rust looks again while things move.
     if (!document.hasFocus() && performance.now() - drift.asked > 2000) { drift.asked = performance.now(); ask({ do: "front" }); }
-    if (!cloth.awake) slideSky(BEAT / 1000); // else the silk's own steps do it, in the same frame
+    if (!cloth.awake && !pageMoves()) slideSky(BEAT / 1000); // else the silk's own steps do it, in the same frame
   }, BEAT);
 }
 function slideSky(secs) {
@@ -991,6 +996,7 @@ function stepCloth(now) {
   const busy = S.status === "listening" || S.status === "working" || cloth.over;
   const goal = S.status === "listening" ? 3.5 + cloth.loud * 6 : busy ? 2.5 : inFront() ? 1.4 : 0;
   if (FX.still || document.hidden || !cloth.seen || here !== "general" || (!goal && cloth.speed < 0.05)) { cloth.awake = false; return; }
+  if (pageMoves()) { cloth.last = now; setTimeout(() => requestAnimationFrame(stepCloth), BEAT); return; }
   // Resting, it takes a small step now and then and sleeps in between.
   if (busy || cloth.speed > 4) {
     requestAnimationFrame(stepCloth);
@@ -1030,6 +1036,7 @@ document.addEventListener("visibilitychange", moveCloth);
 document.addEventListener("scroll", (e) => {
   const area = e.target;
   if (!area.classList) return;
+  if (area.id === "scroll") movedAt = performance.now();
   area.classList.add("scrolling"); clearTimeout(area.fades);
   area.fades = setTimeout(() => area.classList.remove("scrolling"), 900);
 }, { capture: true, passive: true });
@@ -1037,24 +1044,30 @@ document.addEventListener("scroll", (e) => {
 // pull, then springs back, like on a phone. Nothing runs unless the page is pulled.
 if (!reduce) {
   const area = $("scroll"), page = area.querySelector(".qt-page"), MOST = 90;
-  let goal = 0, at = 0, last = 0, pulledAt = 0, holding = false, fingerY = null;
+  let goal = 0, at = 0, last = 0, parts = [], pulledAt = 0, holding = false, fingerY = null, push = { way: 0, size: 0, at: 0 };
   const past = (d) => d > 0 ? area.scrollTop + area.clientHeight >= area.scrollHeight - 1 : area.scrollTop <= 0;
   function pull(d) { // d > 0: past the bottom, so the page moves up
     if (goal && Math.sign(d) === Math.sign(goal)) goal = goal > 0 ? Math.max(0, goal - d) : Math.min(0, goal - d); // letting it back
     else goal -= d * 0.4 * Math.max(0, 1 - Math.abs(goal) / MOST);
     goal = Math.max(-MOST, Math.min(MOST, goal));
     pulledAt = performance.now();
-    if (!last) { last = pulledAt; page.classList.add("pulled"); requestAnimationFrame(spring); }
+    if (!last) {
+      last = pulledAt; parts = [...page.children].filter((s) => s.offsetWidth); // the heading and the open part
+      for (const s of parts) s.classList.add("pulled");
+      requestAnimationFrame(spring);
+    }
   }
   function spring(now) {
     const dt = Math.min(0.05, Math.max(0, now - last) / 1000); last = now;
-    if (!holding && now - pulledAt > 60) goal *= Math.exp(-dt / 0.11);
+    if (!holding) goal *= Math.exp(-dt / (now - pulledAt > 60 ? 0.11 : 0.4));
     at += (goal - at) * (1 - Math.exp(-dt / 0.045));
     if (!holding && Math.abs(goal) < 0.3 && Math.abs(at) < 0.3) {
-      goal = at = last = 0; page.classList.remove("pulled"); page.style.removeProperty("--pull");
+      goal = at = last = 0;
+      for (const s of parts) { s.classList.remove("pulled"); s.style.translate = ""; }
       return;
     }
-    page.style.setProperty("--pull", at.toFixed(2) + "px");
+    movedAt = performance.now();
+    for (const s of parts) s.style.translate = `0 ${at.toFixed(2)}px`;
     requestAnimationFrame(spring);
   }
   // A list inside the page that can still scroll keeps the wheel to itself.
@@ -1062,7 +1075,17 @@ if (!reduce) {
   area.addEventListener("wheel", (e) => {
     if (e.ctrlKey || !e.deltaY || inner(e.target)) return;
     const d = Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode === 1 ? 16 : 1)));
-    if (past(d)) pull(d);
+    // A touchpad goes on sending a fading glide for a second after your fingers left it. That is
+    // not pulling: the page lets go as soon as the push fades, and listens again to a new push.
+    const now = performance.now(), size = Math.abs(d), way = Math.sign(d);
+    if (now - push.at > 120 || way !== push.way || size > push.size * 1.6 + 6) push = { way, size, most: size, fades: false, felt: false };
+    else push.size += (size - push.size) * 0.3;
+    push.at = now; push.most = Math.max(push.most, push.size);
+    if (push.size < push.most * 0.7) push.fades = true;
+    if (!past(d)) { if (goal * d > 0) goal = 0; return; } // you scroll on: nothing holds the page
+    if (!push.fades) pull(d);
+    else if (!push.felt) pull(d * 2); // it arrived gliding: one small bump
+    push.felt = true;
   }, { passive: true });
   area.addEventListener("touchstart", (e) => { fingerY = e.touches.length === 1 && !inner(e.target) ? e.touches[0].clientY : null; }, { passive: true });
   area.addEventListener("touchmove", (e) => {
