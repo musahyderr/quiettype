@@ -91,7 +91,12 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     // A deleted dictation is overwritten with zeros, not just marked free: it can't be read
     // back out of the file later.
     conn.pragma_update(None, "secure_delete", "ON")?;
-    migrations().to_latest(&mut conn).context("upgrading the database")?;
+    migrations().to_latest(&mut conn).map_err(|e| match e {
+        rusqlite_migration::Error::MigrationDefinition(rusqlite_migration::MigrationDefinitionError::DatabaseTooFarAhead) => anyhow::anyhow!(
+            "A newer version of Quiet Type has been used on this computer, and this older one can't read its settings and history. Nothing is lost: install the newest version from https://quiet-type.pages.dev and everything is there again."
+        ),
+        e => anyhow::Error::from(e).context("upgrading the database"),
+    })?;
     Ok(conn)
 }
 
@@ -109,6 +114,20 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         assert!(migrations().validate().is_ok());
+    }
+
+    #[test]
+    fn data_from_a_newer_version_says_what_to_do_and_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("quiet-type.db");
+        let conn = open(&path).unwrap();
+        let now: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        conn.pragma_update(None, "user_version", now + 1).unwrap();
+        drop(conn);
+        let said = format!("{:#}", open(&path).unwrap_err());
+        assert!(said.contains("newest version"), "{said}");
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), now + 1);
     }
 
     #[test]

@@ -24,18 +24,29 @@ pub fn offered(lang: &str) -> Vec<&'static ModelInfo> {
     catalog::offered_for(lang).into_iter().filter(|m| crate::stt::can_run(m.family)).collect()
 }
 
-/// The models offered for `lang`, with the one that suits this laptop's power first.
+/// Every voice that can be chosen for `lang` on this laptop: the ones offered, then any that is
+/// no longer offered, or not online yet, but whose files are here. The window's list and its
+/// "Use" button both go by this, so a voice that is shown can always be used.
+pub fn choosable(lang: &str) -> Vec<&'static ModelInfo> {
+    choosable_with(lang, is_downloaded)
+}
+
+fn choosable_with(lang: &str, is_here: impl Fn(&ModelInfo) -> bool) -> Vec<&'static ModelInfo> {
+    let mut voices = offered(lang);
+    voices.extend(catalog::for_language(lang).into_iter().filter(|m| {
+        catalog::only_if_here(lang, m.id) && crate::stt::can_run(m.family) && is_here(m)
+    }));
+    voices
+}
+
+/// The voices to choose from for `lang`, with the one that suits this laptop's power first.
 pub fn options_for_laptop(lang: &str, power: crate::hardware::Power) -> Vec<&'static ModelInfo> {
-    let mut options = offered(lang);
+    let mut options = choosable(lang);
     let best = catalog::recommended_for(lang, power);
     if let Some(i) = best.and_then(|b| options.iter().position(|m| m.id == b.id)) {
         let m = options.remove(i);
         options.insert(0, m);
     }
-    // No longer offered, but on this laptop: it stays in the list, so it can be used or deleted.
-    options.extend(catalog::for_language(lang).into_iter().filter(|m| {
-        catalog::retired(lang, m.id) && crate::stt::can_run(m.family) && is_downloaded(m)
-    }));
     options
 }
 
@@ -379,6 +390,34 @@ mod tests {
         assert_eq!(got.id, "parakeet-tdt-0.6b-v2-en");
         assert!(saved_model_if_it_serves("en", Some("whisper-base-en"), &installed).is_none(), "not installed");
         assert!(saved_model_if_it_serves("en", None, &installed).is_none());
+    }
+
+    #[test]
+    fn a_voice_that_isnt_offered_can_be_used_only_where_its_files_are() {
+        let ids = |lang, here| choosable_with(lang, |_| here).iter().map(|m| m.id).collect::<Vec<_>>();
+        assert_eq!(ids("hi", true), ["omnilingual-1b", "tinyasr-hindi", "hindi-indicconformer", "hinglish-swift"]);
+        assert_eq!(ids("hi", false), ["omnilingual-1b"]);
+        // One that was retired can still be gone back to.
+        assert!(ids("en", true).contains(&"whisper-small-en"));
+        assert!(!ids("en", false).contains(&"whisper-small-en"));
+    }
+
+    /// The steps behind the "Use" button: allowed, noted as installed, remembered, loaded.
+    #[test]
+    #[ignore = "needs both Hindi voices; set MELLO_DATA_DIR to a test folder that has them"]
+    fn the_hindi_voices_can_be_used_and_are_remembered() {
+        let conn = crate::db::open(&crate::paths::data_dir().join("use-test.db")).unwrap();
+        for id in catalog::NOT_ONLINE_YET {
+            let info = choosable("hi").into_iter().find(|m| m.id == *id).expect("can be chosen");
+            download::record_model(&conn, info).unwrap();
+            repo::set_setting(&conn, "language", &json!("hi")).unwrap();
+            repo::set_setting(&conn, "model_id", &json!(id)).unwrap();
+            let dir = crate::paths::models_dir().join(id);
+            crate::stt::verify_files(info, &dir, &mut |_, _| {}).unwrap();
+            let (engine, _) = load_fastest_checked(info, &dir, "hi", &conn).unwrap();
+            assert_eq!(engine.model_id(), *id);
+            assert_eq!(saved(&conn).unwrap().unwrap().1.id, *id, "still chosen after a restart");
+        }
     }
 
     #[test]

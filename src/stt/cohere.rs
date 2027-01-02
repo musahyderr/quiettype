@@ -84,7 +84,7 @@ impl Transcriber for CohereEngine {
         let (text, all) = hear_all(audio_16k, &mut |clip| self.ask(clip))?;
         if !all {
             println!("  part of the recording gave no words");
-            crate::control::leave_note(crate::control::PART_MISSED);
+            crate::control::cut_off();
         }
         Ok(text)
     }

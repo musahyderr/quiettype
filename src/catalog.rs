@@ -42,7 +42,7 @@ pub struct ModelInfo {
     /// Our name for it; also the folder it's saved in under `models\`.
     pub id: &'static str,
     /// Which engine runs it: "whisper", "parakeet", "sense_voice", "dolphin",
-    /// "omnilingual" or "cohere".
+    /// "omnilingual", "hindi", "tinyasr" or "cohere".
     pub family: &'static str,
     /// Every language it can transcribe (ISO codes, e.g. "en", "hi"). One download serves them all.
     pub languages: &'static [&'static str],
@@ -526,7 +526,60 @@ pub static CATALOG: &[ModelInfo] = &[
             sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
         }],
     },
+    // The next three are being tried out and have no address yet (see `NOT_ONLINE_YET`).
+    ModelInfo {
+        id: "tinyasr-hindi",
+        family: "tinyasr",
+        languages: &["hi"],
+        display_name: "TinyASR Hindi",
+        blurb: "Tiny and very fast, also for Hindi mixed with English: कल office जाना है।",
+        licence: "Apache 2.0",
+        credit: "TinyASR by Telegram; finds the speech with Silero VAD (MIT).",
+        source_url: "https://github.com/dkaraush/tinyasr",
+        weight: Weight::Light,
+        recommended_for: &[],
+        files: &[
+            ModelFile { name: "hi-mr-ur.tzf", url: "", size_bytes: 42_916_681, sha256: "8b936c34c4aa1857425c016e5e304db87419129d3509835fd539ade5ddd4a133" },
+            ModelFile { name: "silero_vad.onnx", url: "", size_bytes: 2_204_103, sha256: "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31" },
+        ],
+    },
+    ModelInfo {
+        id: "hindi-indicconformer",
+        family: "hindi",
+        languages: &["hi"],
+        display_name: "Hindi",
+        blurb: "Small, and careful with Hindi. Writes in Hindi letters, without punctuation.",
+        licence: "MIT",
+        credit: "IndicConformer Hindi by AI4Bharat; ONNX export by OpenVoiceOS, with its settings added by Quiet Type.",
+        source_url: "https://huggingface.co/ai4bharat/indicconformer_stt_hi_hybrid_ctc_rnnt_large",
+        weight: Weight::Light,
+        recommended_for: &[],
+        files: &[
+            ModelFile { name: "model.int8.onnx", url: "", size_bytes: 137_677_421, sha256: "76a587c5d70d9298d8231f06592fb6604255b3eca3b9d4d5eacc90c6fef9a39c" },
+            ModelFile { name: "vocab.txt", url: "", size_bytes: 2_700, sha256: "152e58dc9469feb8f74fb006245616ad7cd91b3f7a5ace72ec53f970db10c981" },
+        ],
+    },
+    ModelInfo {
+        id: HINGLISH,
+        family: "whisper",
+        languages: &["hi"],
+        display_name: "Hinglish",
+        blurb: "For Hindi mixed with English. Writes in English letters: kya haal hai?",
+        licence: "Apache 2.0",
+        credit: "Whisper-Hindi2Hinglish-Swift by Oriserve, from OpenAI's Whisper; changed to a GGML file by Quiet Type.",
+        source_url: "https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Swift",
+        weight: Weight::Light,
+        recommended_for: &[],
+        files: &[ModelFile { name: "ggml-hinglish-swift.bin", url: "", size_bytes: 147_951_461, sha256: "cc9458290164711e50428bdd6bc8ac2a00a5fa982fa8b9c2aabbae57a70fd971" }],
+    },
 ];
+
+/// Whisper taught to write Hindi in English letters. It needs its own settings (`stt::whisper`).
+pub const HINGLISH: &str = "hinglish-swift";
+
+/// Voices being tried out: their files have no address to download from yet. Shown only on a
+/// computer that already has the files, and never recommended.
+pub const NOT_ONLINE_YET: &[&str] = &["tinyasr-hindi", "hindi-indicconformer", HINGLISH];
 
 /// The models offered for one language, recommended first.
 pub fn for_language(lang: &str) -> Vec<&'static ModelInfo> {
@@ -575,6 +628,11 @@ pub const PASSED_CHECK: &[(&str, &str, f32)] = &[
     ("th", "dolphin-small", 15.9),                // 15.9% character errors, 0.7 s a clip
     ("tr", "omnilingual-300m", 23.1),             // 23.1%, 2.2 s a clip
     ("hi", "omnilingual-1b", 23.1),               // 23.1%, about 10 s a clip with other tests running
+    ("hi", "tinyasr-hindi", 10.4),                // its makers' own FLEURS result; by sound 5.2% on our 30 clips (IndicConformer 4.4%)
+    ("hi", "hindi-indicconformer", 9.7),          // 9.7% on the same 10 clips
+    // Hinglish is written in English letters, so FLEURS can't score it: 13.6% of words wrong by
+    // sound, on 40 clips of Hindi mixed with English (MUCS 2021 blind test).
+    ("hi", HINGLISH, 13.6),
     ("te", "omnilingual-1b", 24.3),               // 24.3%
     ("gu", "omnilingual-1b", 22.7),               // 22.7%
     ("ar", "omnilingual-300m", 24.6),             // 24.6%, 2.5 s (Whisper turbo: 19.7%, far slower)
@@ -611,16 +669,16 @@ pub const RETIRED: &[(&str, &str)] = &[
     ("en", "whisper-small-en"),          // more mistakes than Parakeet, and six times slower
 ];
 
-/// No longer offered for `lang` to someone who doesn't have it?
-pub fn retired(lang: &str, id: &str) -> bool {
-    RETIRED.contains(&(lang, id))
+/// Not offered for `lang` to someone who doesn't have it: beaten by another, or not online yet?
+pub fn only_if_here(lang: &str, id: &str) -> bool {
+    RETIRED.contains(&(lang, id)) || NOT_ONLINE_YET.contains(&id)
 }
 
 /// The models offered for `lang`: those that passed the check and that this copy of Quiet Type
 /// can run, recommended first.
 /// Empty means the language isn't offered.
 pub fn offered_for(lang: &str) -> Vec<&'static ModelInfo> {
-    for_language(lang).into_iter().filter(|m| tested_error(lang, m.id).is_some() && !retired(lang, m.id) && crate::stt::can_run(m.family)).collect()
+    for_language(lang).into_iter().filter(|m| tested_error(lang, m.id).is_some() && !only_if_here(lang, m.id) && crate::stt::can_run(m.family)).collect()
 }
 
 /// The smallest download offered for `lang`, when there is a choice: for a full disk.
@@ -678,7 +736,8 @@ mod tests {
     #[test]
     fn every_language_has_one_to_six_models_one_recommended() {
         for lang in std::iter::once(&"en").chain(PARAKEET_V3_LANGS).chain(WHISPER_ONLY_LANGS).chain(&["yue"]) {
-            let models = for_language(lang);
+            let mut models = for_language(lang);
+            models.retain(|m| !NOT_ONLINE_YET.contains(&m.id));
             assert!((1..=6).contains(&models.len()), "{lang}: {} models", models.len());
             let rec = models.iter().filter(|m| m.recommended_in(lang)).count();
             assert_eq!(rec, 1, "{lang}: exactly one recommended");
@@ -764,6 +823,17 @@ mod tests {
     }
 
     #[test]
+    fn a_voice_that_is_not_online_is_never_offered_to_everyone() {
+        for id in NOT_ONLINE_YET {
+            let m = find(id).expect("in the catalog");
+            for lang in m.languages {
+                assert!(!offered_ids(lang).contains(id), "{lang} {id}");
+                assert_ne!(smallest_for(lang), Some(*id));
+            }
+        }
+    }
+
+    #[test]
     fn every_passed_pair_is_a_real_model_for_that_language() {
         for (lang, id, err) in PASSED_CHECK {
             assert!(find(id).is_some_and(|m| m.serves(lang)), "{lang} {id}");
@@ -826,11 +896,15 @@ mod tests {
     fn catalog_has_no_handy_sources_and_every_file_is_pinned() {
         for m in CATALOG {
             for f in m.files {
+                assert_eq!(f.sha256.len(), 64, "{}", f.name);
+                if NOT_ONLINE_YET.contains(&m.id) {
+                    assert!(f.url.is_empty(), "{}: it has an address now, so offer it", m.id);
+                    continue;
+                }
                 let url = f.url.to_lowercase();
                 assert!(!url.contains("handy") && !url.contains("musahyderr"), "{}", f.url);
                 assert!(f.url.contains("/resolve/") && !f.url.contains("/resolve/main/"), "{}", f.url);
                 assert!(f.url.ends_with(f.name), "{} should end with {}", f.url, f.name);
-                assert_eq!(f.sha256.len(), 64, "{}", f.name);
                 assert!(f.sha256.chars().all(|c| c.is_ascii_hexdigit()), "{}", f.name);
                 assert!(f.size_bytes > 0);
             }

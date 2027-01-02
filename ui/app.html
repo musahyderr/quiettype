@@ -548,7 +548,7 @@ body.welcoming .app { visibility: hidden; }
           <div class="row"><div><div class="t">How you talk</div><div class="d">Pick what suits your hands. Esc always cancels.</div></div>
             <div class="seg" id="talkmode" role="radiogroup" aria-label="How you talk">
               <button data-id="either" role="radio">Hold or tap</button><button data-id="hold" role="radio">Hold</button><button data-id="toggle" role="radio">Press to start and stop</button></div></div>
-          <div class="row" id="tidyrow" data-raw hidden><div><div class="t">Tidy Up <span class="tag" style="margin-left:6px">Our own model</span></div><div class="d">Ramble, repeat yourself, change your mind: it types what you meant. Off: your exact words.</div>
+          <div class="row" id="tidyrow" data-raw hidden><div><div class="t">Tidy Up <span class="tag" style="margin-left:6px">Our own model</span></div><div class="d">Ramble, repeat yourself, change your mind: it types what you meant. Off: your exact words. Made for English, Spanish, Portuguese and French; Hindi is early.</div>
             <div class="d hk-note" id="tidynote" hidden></div></div>
             <div class="hk-pick"><button class="button get" id="tidyget" hidden>Install</button><button class="button ghost" id="tidyx">Remove</button><button class="button ghost" id="tidynames">Your names</button><input type="checkbox" class="switch" id="tidy" aria-label="Tidy Up"></div></div>
           <div class="row"><div><div class="t" id="vname"></div><div class="d" id="vdesc"></div></div><button class="button ghost" data-go="models">Voices</button></div>
@@ -1504,11 +1504,13 @@ function startWelcome(data, preview) {
   showStep();
   if (!W.drawing) { W.drawing = true; requestAnimationFrame(drawWelcome); }
 }
-// Tidy Up gets its own page for people who will speak English, which it does best. Decided
+// The languages Tidy Up was taught ("hi" is also Hindi in English letters).
+const TIDY_LANGS = ["en", "es", "pt", "fr", "hi"];
+// Tidy Up gets its own page for people who will speak one of its languages. Decided
 // before that page, so the steps don't change once you are past it.
 function planSteps() {
   if (W.at > 2) return;
-  const t = News.tidy, offer = !!t && t.state === "absent" && W.lang === "en" && !W.preview;
+  const t = News.tidy, offer = !!t && t.state === "absent" && TIDY_LANGS.includes(W.lang) && !W.preview;
   W.steps = ["hello", "language", "voice", ...(offer ? ["tidy"] : []), ...(W.later ? [] : ["download"]), "done"];
   if ($("wdots").children.length !== W.steps.length) $("wdots").replaceChildren(...W.steps.map(() => el("li")));
   $("wvoicego").textContent = offer || (welcomeVoices().find((v) => v.id === W.voice) || {}).here ? "Continue" : "Download";
@@ -1712,7 +1714,8 @@ function showTidy(t) {
   if (!t) return;
   tidyState = t.state; clearTimeout(tidySure); $("tidyget").onclick = getTidy;
   const absent = t.state === "absent", downloading = t.state === "downloading", here = !absent && !downloading;
-  $("tidyget").hidden = !absent; $("tidyget").disabled = false; $("tidyget").textContent = "Install"; $("tidyget").classList.add("get");
+  const newer = here && !!t.newer && t.state !== "loading"; // the older one works on until you fetch this
+  $("tidyget").hidden = !absent && !newer; $("tidyget").disabled = false; $("tidyget").textContent = newer ? "Update" : "Install"; $("tidyget").classList.add("get");
   $("tidynames").hidden = $("tidy").hidden = !here;
   // Installing shows on the button itself: it fills as the download arrives, then the switch comes.
   tidyFresh = downloading || (tidyFresh && t.state === "loading");
@@ -1727,9 +1730,10 @@ function showTidy(t) {
   $("tidy").checked = here && t.state !== "off";
   const offer = (t.failed ? "The download didn't finish. Try again. " : "") + "An extra download of " + t.size + ". Runs on this computer only."
     + (t.slow ? " Without a strong graphics card, long dictations take a few seconds longer." : "");
-  const note = absent ? offer : downloading ? "An extra download of " + t.size + ". You can keep using Quiet Type meanwhile." : { loading: "Getting ready. Until then your exact words are typed.", failed: "It couldn't start, so your exact words are typed." }[t.state] || "";
+  const note = absent ? offer : downloading ? "An extra download of " + t.size + ". You can keep using Quiet Type meanwhile." : { loading: "Getting ready. Until then your exact words are typed.", failed: "It couldn't start, so your exact words are typed." }[t.state]
+    || (newer ? (t.failed ? "The download didn't finish. Try again. " : "") + "A better Tidy Up is here. It's a download of " + t.size + " and replaces this one." : "");
   $("tidynote").textContent = note; $("tidynote").hidden = !note;
-  $("tidynote").classList.toggle("hk-note", !(absent && !t.failed) && !downloading); // an offer isn't a warning
+  $("tidynote").classList.toggle("hk-note", !((absent || (newer && t.state !== "failed")) && !t.failed) && !downloading); // an offer isn't a warning
 }
 $("tidy").onchange = () => ask({ do: "tidy", on: $("tidy").checked });
 const getTidy = () => { $("tidyget").disabled = true; if (W.tidy === "wanted") W.tidy = ""; ask({ do: "get_tidy" }); };
@@ -1749,11 +1753,11 @@ $("tidynames").onclick = () => go("words");
 // ---- What's new: shown once to people who had Quiet Type before Cohere Nano and Tidy Up ----
 const NEWS_VOICE = "cohere-transcribe-2.0-nano-q8";
 const News = { on: false, getting: null, k: 0, failed: false, tidy: null };
-// What is still missing here. Both are at their best in English, so only that is offered them.
+// What is still missing here. Each is offered only for the languages it is good at.
 function newsMissing() {
   const lang = (S.catalog || []).find((l) => l.code === S.lang);
   const voice = S.lang === "en" && lang && lang.voices.find((v) => v.id === NEWS_VOICE && v.recommended && !v.installed);
-  const tidy = S.lang === "en" && News.tidy && ["absent", "downloading"].includes(News.tidy.state) ? News.tidy : null;
+  const tidy = TIDY_LANGS.includes(S.lang) && News.tidy && ["absent", "downloading"].includes(News.tidy.state) ? News.tidy : null;
   return { voice: voice || null, tidy };
 }
 function showNews() {

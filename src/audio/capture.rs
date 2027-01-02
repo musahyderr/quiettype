@@ -34,6 +34,8 @@ pub struct Recorder {
     tape: Arc<Tape>,
     /// Set by cpal's error callback when Windows says the device is gone (e.g. unplugged).
     failed: Arc<AtomicBool>,
+    /// Set when sound came back after a long gap: the laptop slept.
+    slept: Arc<AtomicBool>,
     /// When sound last arrived (see `Pulse`).
     pulse: Arc<Pulse>,
     sample_rate: u32,
@@ -132,13 +134,30 @@ pub fn input_devices() -> anyhow::Result<(Vec<(String, cpal::Device)>, Option<St
     let host = cpal::default_host();
     let name = |d: &cpal::Device| d.description().map(|x| x.name().to_string()).unwrap_or_else(|_| "(no name)".into());
     let default = host.default_input_device().map(|d| name(&d));
-    let list = host
-        .input_devices()
-        .context("Couldn't list microphones")?
-        .map(|d| (name(&d), d))
-        .collect();
-    Ok((list, default))
+    let devices: Vec<_> = host.input_devices().context("Couldn't list microphones")?.collect();
+    let names = told_apart(devices.iter().map(name).collect());
+    Ok((names.into_iter().zip(devices).collect(), default))
 }
+
+/// Two microphones of the same make have the same name: the second becomes "… (2)", so each can
+/// be picked.
+pub fn told_apart(names: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(names.len());
+    for name in &names {
+        let mut this = name.clone();
+        let mut n = 2;
+        while out.contains(&this) || (n > 2 && names.contains(&this)) {
+            this = format!("{name} ({n})");
+            n += 1;
+        }
+        out.push(this);
+    }
+    out
+}
+
+/// For tests: every microphone has just been unplugged.
+#[cfg(test)]
+pub static UNPLUGGED: AtomicBool = AtomicBool::new(false);
 
 /// A Mac hands over sound a whole buffer at a time, so a big one would lose the end of what you
 /// say; its own small one is right there, and it keeps enough in reserve by itself.
@@ -194,7 +213,7 @@ impl Recorder {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
         });
-        Recorder { _stream: None, tape, failed: Default::default(), pulse: Arc::new(Pulse(AtomicU64::new(0))), sample_rate: 16_000, channels: 1 }
+        Recorder { _stream: None, tape, failed: Default::default(), slept: Default::default(), pulse: Arc::new(Pulse(AtomicU64::new(0))), sample_rate: 16_000, channels: 1 }
     }
 
     /// Opens one particular microphone (see `input_devices`).
@@ -212,14 +231,15 @@ impl Recorder {
         config.buffer_size = buffer_for(config.sample_rate, ms, supported.buffer_size());
         let tape = Arc::new(Tape::default());
         let failed = Arc::new(AtomicBool::new(false));
+        let slept = Arc::new(AtomicBool::new(false));
         let pulse = Arc::new(Pulse(AtomicU64::new(0)));
 
         // Microphones hand over numbers in different formats; we convert all of them to f32.
         let open = |config: &cpal::StreamConfig| match supported.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, config, &tape, &failed, &pulse),
-            cpal::SampleFormat::I16 => build::<i16>(&device, config, &tape, &failed, &pulse),
-            cpal::SampleFormat::U16 => build::<u16>(&device, config, &tape, &failed, &pulse),
-            cpal::SampleFormat::I32 => build::<i32>(&device, config, &tape, &failed, &pulse),
+            cpal::SampleFormat::F32 => build::<f32>(&device, config, &tape, &failed, &slept, &pulse),
+            cpal::SampleFormat::I16 => build::<i16>(&device, config, &tape, &failed, &slept, &pulse),
+            cpal::SampleFormat::U16 => build::<u16>(&device, config, &tape, &failed, &slept, &pulse),
+            cpal::SampleFormat::I32 => build::<i32>(&device, config, &tape, &failed, &slept, &pulse),
             other => anyhow::bail!("This microphone uses a sound format Quiet Type can't read yet: {other:?}"),
         };
         let stream = match open(&config) {
@@ -237,6 +257,7 @@ impl Recorder {
             _stream: Some(stream),
             tape,
             failed,
+            slept,
             pulse,
             sample_rate: config.sample_rate,
             channels: config.channels,
@@ -246,7 +267,17 @@ impl Recorder {
     /// True once Windows has said this microphone is gone, or it stopped sending sound (the
     /// laptop slept); it must be reopened.
     pub fn failed(&self) -> bool {
-        self.failed.load(Ordering::SeqCst) || self.pulse.stopped(Pulse::now_ms())
+        self.unplugged() || self.slept.load(Ordering::SeqCst) || self.pulse.stopped(Pulse::now_ms())
+    }
+
+    /// True only once the system itself has said so. A long gap isn't enough to end what you are
+    /// saying: some microphones send nothing while you think.
+    pub fn unplugged(&self) -> bool {
+        #[cfg(test)]
+        if UNPLUGGED.load(Ordering::SeqCst) {
+            return true;
+        }
+        self.failed.load(Ordering::SeqCst)
     }
 
     /// Starts saving sound (throws away anything from before). Room for a minute of sound
@@ -358,7 +389,9 @@ pub fn loudness(samples: &[f32]) -> f32 {
 /// Errors that mean the microphone is gone for good (until reopened). Glitches such as
 /// "buffer underrun" happen constantly and are harmless, so they don't count.
 fn is_fatal(kind: cpal::ErrorKind) -> bool {
-    matches!(kind, cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::HostUnavailable)
+    matches!(kind, cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::HostUnavailable
+        // Windows now uses another microphone (you plugged in headphones): this one has ended.
+        | cpal::ErrorKind::StreamInvalidated)
 }
 
 /// Did nothing usable arrive, so the microphone must be reopened and there is nothing to type?
@@ -405,6 +438,7 @@ fn build<T>(
     config: &cpal::StreamConfig,
     tape: &Arc<Tape>,
     failed: &Arc<AtomicBool>,
+    slept: &Arc<AtomicBool>,
     pulse: &Arc<Pulse>,
 ) -> anyhow::Result<cpal::Stream>
 where
@@ -412,7 +446,7 @@ where
     f32: FromSample<T>,
 {
     let tape = Arc::clone(tape);
-    let (pulse, slept) = (Arc::clone(pulse), Arc::clone(failed));
+    let (pulse, slept) = (Arc::clone(pulse), Arc::clone(slept));
     let stream = device.build_input_stream(
         *config,
         move |data: &[T], _info: &cpal::InputCallbackInfo| {
@@ -430,6 +464,28 @@ where
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    #[test]
+    fn a_long_gap_reopens_the_microphone_but_isnt_unplugged() {
+        let mic = Recorder::pretend();
+        assert!(!mic.failed() && !mic.unplugged());
+        mic.slept.store(true, Ordering::SeqCst); // sound came back after a long gap
+        assert!(mic.failed() && !mic.unplugged());
+        mic.slept.store(false, Ordering::SeqCst);
+        mic.pulse.beat(Pulse::now_ms() - 2 * TOO_LONG_MS); // nothing for a while
+        assert!(mic.failed() && !mic.unplugged());
+        mic.failed.store(true, Ordering::SeqCst);
+        assert!(mic.unplugged());
+    }
+
+    #[test]
+    fn two_microphones_with_one_name_can_be_told_apart() {
+        let names = |n: &[&str]| super::told_apart(n.iter().map(|s| s.to_string()).collect());
+        assert_eq!(names(&["USB", "Headset"]), ["USB", "Headset"]);
+        assert_eq!(names(&["USB", "Headset", "USB", "USB"]), ["USB", "Headset", "USB (2)", "USB (3)"]);
+        let odd = names(&["USB", "USB", "USB (2)"]);
+        assert!(odd[0] != odd[1] && odd[1] != odd[2] && odd[0] != odd[2], "{odd:?}");
+    }
 
     #[test]
     fn a_microphone_that_slept_is_noticed() {

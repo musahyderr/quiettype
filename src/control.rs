@@ -305,6 +305,8 @@ impl Control {
         let mut started_with = 0;
         // Hands-free: a tap started it, and the next press finishes it.
         let mut hands_free = false;
+        // The microphone went away in the middle of one.
+        let mut lost_mic = false;
         // Another key joined this press (a shortcut, not a dictation).
         let mut chord = false;
         // The release after a finishing tap does nothing.
@@ -326,6 +328,16 @@ impl Control {
                     Err(RecvTimeoutError::Timeout)
                         if hands_free && !self.cancelled.load(Ordering::Relaxed) && FINISH_ASKED.swap(false, Ordering::Relaxed) =>
                     {
+                        KeyEvent::Down
+                    }
+                    Err(RecvTimeoutError::Timeout)
+                        if hands_free && !self.cancelled.load(Ordering::Relaxed) && !self.called_off(started_with)
+                            && recorder.as_ref().is_some_and(Recorder::unplugged) =>
+                    {
+                        // Unplugged while you talk hands-free: write out what was heard, instead of
+                        // going on listening to nothing.
+                        println!("  the microphone stopped: finishing with what it heard");
+                        lost_mic = true;
                         KeyEvent::Down
                     }
                     Err(RecvTimeoutError::Timeout)
@@ -447,6 +459,7 @@ impl Control {
             }
             // Whether this event finishes the dictation (shared by a release and a finishing tap).
             let mut finish = false;
+            let lost_mic = std::mem::take(&mut lost_mic);
             match event {
                 KeyEvent::Chord if recording_now && !hands_free && pressed_at.elapsed() < TAP => {
                     // Right Ctrl+C and friends: the pill goes at once, not when you let go.
@@ -467,7 +480,7 @@ impl Control {
                 KeyEvent::Down if hands_free && recording_now => {
                     // The tap that ends a hands-free dictation.
                     hands_free = false;
-                    skip_next_up = true;
+                    skip_next_up = !lost_mic; // nobody pressed the key then
                     finish = true;
                 }
                 KeyEvent::Down => {
@@ -563,10 +576,10 @@ impl Control {
                         (self.notify)(AppEvent::Status(Status::Idle));
                         continue;
                     }
+                    FINISHING.fetch_add(1, Ordering::SeqCst); // before anyone hears of it
                     (self.notify)(AppEvent::Status(Status::Working));
-                    FINISHING.fetch_add(1, Ordering::SeqCst);
                     let spoken_secs = recording.seconds();
-                    if spoken_secs + LOST_SECS < started_at.elapsed().as_secs_f32() {
+                    if lost_mic || spoken_secs + LOST_SECS < started_at.elapsed().as_secs_f32() {
                         leave_note(PART_MISSED);
                     } else if using_another_mic() && !told_other_mic {
                         told_other_mic = true;
@@ -582,16 +595,10 @@ impl Control {
                     report_lost_sound(spoken_secs, started_at.elapsed().as_secs_f32(), crate::audio::capture::glitches() - glitches_at_start);
                     keep_for_checking(&recording);
                     // Held in memory until it is typed; only then saved with its text (block 20).
-                    crate::history::hold_audio(session, &recording);
-                    let ch = recording.channels.max(1) as usize;
-                    let start = (done_upto / ch * ch).min(recording.samples.len());
+                    let recording = crate::history::hold_audio(session, recording, done_upto);
                     let meant = crate::meant::ask(&self.words_file);
                     let job = Job {
-                        // Only what isn't in a finished piece yet.
-                        recording: crate::audio::capture::Recording {
-                            samples: recording.samples[start..].to_vec(),
-                            ..recording
-                        },
+                        recording,
                         released_at: Instant::now(),
                         app_name: foreground_app(),
                         // The word list is parked (it slowed Parakeet and wasn't reliable yet;
@@ -868,6 +875,40 @@ mod tap_tests {
     }
 
     #[test]
+    fn a_microphone_unplugged_hands_free_writes_out_what_it_heard() {
+        let d = Desk::new();
+        d.press(KeyEvent::Down);
+        d.says("Listening");
+        d.press(KeyEvent::Up);
+        d.says("HandsFree");
+        std::thread::sleep(Duration::from_millis(300));
+        crate::audio::capture::UNPLUGGED.store(true, Ordering::SeqCst);
+        d.says("Working");
+        crate::audio::capture::UNPLUGGED.store(false, Ordering::SeqCst);
+        d.quiet(); // it says "Working" a moment before the recording is handed on
+        assert_eq!(d.written_out(), 1);
+        assert_eq!(take_note(), Some(PART_MISSED));
+        // The next press is an ordinary one.
+        d.hold();
+        d.quiet();
+        assert_eq!(d.written_out(), 1);
+    }
+
+    #[test]
+    fn a_preview_cannot_take_the_note_about_the_dictation() {
+        let _d = Desk::new(); // alone: the note is the whole program's
+        take_note();
+        let was = was_cut();
+        cut_off(); // a preview is cut short, while you let go
+        leave_note("the note");
+        forget_cut(was);
+        assert_eq!(take_note(), Some("the note"));
+        cut_off(); // a part that is typed
+        assert_eq!(take_note(), Some(PART_MISSED));
+        assert_eq!(take_note(), None);
+    }
+
+    #[test]
     fn pausing_ends_a_recording_and_throws_it_away() {
         let d = Desk::new();
         for hands_free in [true, false] {
@@ -1020,7 +1061,21 @@ pub fn leave_note(note: &'static str) {
     *NOTE.lock().unwrap_or_else(|e| e.into_inner()) = Some(note);
 }
 pub fn take_note() -> Option<&'static str> {
-    NOTE.lock().unwrap_or_else(|e| e.into_inner()).take()
+    let cut = CUT_OFF.swap(false, Ordering::SeqCst);
+    NOTE.lock().unwrap_or_else(|e| e.into_inner()).take().or(cut.then_some(PART_MISSED))
+}
+/// The voice stopped before the end of what it was given. Kept apart from `NOTE`: a preview's is
+/// forgotten again, and must not take a note about the whole dictation with it.
+static CUT_OFF: AtomicBool = AtomicBool::new(false);
+pub fn cut_off() {
+    CUT_OFF.store(true, Ordering::SeqCst);
+}
+/// What a preview missed doesn't matter: the same sound is heard again for the text.
+pub fn forget_cut(was: bool) {
+    CUT_OFF.store(was, Ordering::SeqCst);
+}
+pub fn was_cut() -> bool {
+    CUT_OFF.load(Ordering::SeqCst)
 }
 
 /// You chose a microphone, but the default one is open.

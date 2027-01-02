@@ -34,12 +34,26 @@ fn pending() -> std::sync::MutexGuard<'static, Vec<Held>> {
     PENDING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Holds a finished recording (as 16 kHz mono) until its text is typed.
-pub fn hold_audio(session: u64, rec: &Recording) {
+/// Keep the whole take for History and return just the part the voice still needs.
+pub fn hold_audio(session: u64, mut rec: Recording, done_upto: usize) -> Recording {
     let window = crate::foreground::front_window(); // first: the rest takes a moment
     let mono = crate::audio::prep::to_mono(&rec.samples, rec.channels);
-    let audio = crate::audio::prep::resample(&mono, rec.sample_rate, RATE).unwrap_or(mono);
+    let ch = rec.channels.max(1) as usize;
+    let start = (done_upto / ch * ch).min(rec.samples.len());
+    // Give back a long take's buffer before resampling. If most of it is still
+    // needed, reuse it instead of making another large copy.
+    if start > rec.samples.len() / 2 {
+        rec.samples = rec.samples.split_off(start);
+    } else {
+        rec.samples.drain(..start);
+    }
+    let audio = if rec.sample_rate == RATE {
+        mono
+    } else {
+        crate::audio::prep::resample(&mono, rec.sample_rate, RATE).unwrap_or(mono)
+    };
     pending().push(Held { session, audio, window });
+    rec
 }
 
 /// The held sound of `session` and the window it was meant for. Older ones are let go: they
@@ -251,16 +265,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn history_keeps_every_frame_and_the_voice_gets_the_exact_tail() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        for (done, start) in [(0, 0), (3, 2), (7, 6), (99, 8)] {
+            let samples = vec![0.0, 0.2, 0.0, 0.4, 0.0, 0.6, 0.0, 0.8];
+            let rec = Recording { samples: samples.clone(), sample_rate: RATE, channels: 2 };
+            let original = rec.samples.as_ptr();
+            let tail = hold_audio(33, rec, done);
+            assert_eq!(take_audio(33).unwrap().0, [0.1, 0.2, 0.3, 0.4]);
+            assert_eq!(tail.samples, samples[start..]);
+            assert_eq!((tail.sample_rate, tail.channels), (RATE, 2));
+            if start == 0 {
+                assert_eq!(tail.samples.as_ptr(), original);
+            }
+        }
+    }
+
+    #[test]
     fn only_the_held_session_is_given_back() {
         let rec = Recording { samples: vec![0.1; 4800], sample_rate: 48_000, channels: 1 };
         let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
-        hold_audio(7, &rec);
+        hold_audio(7, rec.clone(), 0);
         assert!(take_audio(6).is_none(), "another dictation's sound is never saved");
         assert!(take_audio(8).is_none() && take_audio(7).is_none(), "an older one is let go");
-        hold_audio(8, &rec);
+        hold_audio(8, rec.clone(), 0);
         let audio = take_audio(8).unwrap().0;
         assert!((audio.len() as i64 - 1600).abs() < 20, "0.1 s at 16 kHz: {}", audio.len());
-        hold_audio(9, &rec);
+        hold_audio(9, rec, 0);
         drop_audio();
         assert!(take_audio(9).is_none());
     }
@@ -291,8 +322,8 @@ mod tests {
     fn audit_speaking_again_keeps_both_recordings() {
         let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let rec = |v| Recording { samples: vec![v; 1600], sample_rate: 16_000, channels: 1 };
-        hold_audio(101, &rec(0.1)); // still being tidied...
-        hold_audio(102, &rec(0.2)); // ...when you finish the next one
+        hold_audio(101, rec(0.1), 0); // still being tidied...
+        hold_audio(102, rec(0.2), 0); // ...when you finish the next one
         assert!(take_audio(101).is_some_and(|(a, _)| a[0] == 0.1), "the first one's sound");
         assert!(take_audio(102).is_some_and(|(a, _)| a[0] == 0.2), "the second one's sound");
     }

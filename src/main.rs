@@ -508,7 +508,7 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::GetTidy)) => {
-                if mello::meant::model_file().is_none() && !switching.swap(true, Ordering::SeqCst) {
+                if (mello::meant::model_file().is_none() || mello::meant::outdated()) && !switching.swap(true, Ordering::SeqCst) {
                     mello::download::clear_voice_stop();
                     get_tidy(&switching, &notify);
                 } else {
@@ -970,9 +970,9 @@ fn device_name(device: mello::stt::Device) -> &'static str {
     if device == mello::stt::Device::Gpu { "graphics card" } else { "processor" }
 }
 
-/// A voice from the window, only if it is offered for that language.
+/// A voice from the window, only if it is one the window may list for that language.
 fn voice_to_use(language: &str, model: &str) -> Option<&'static ModelInfo> {
-    setup::offered(language).into_iter().find(|m| m.id == model)
+    setup::choosable(language).into_iter().find(|m| m.id == model)
 }
 
 /// Downloads (if needed), checks and loads a voice, hands it to the worker and remembers the
@@ -1318,6 +1318,10 @@ fn get_tidy(switching: &Arc<AtomicBool>, notify: &Notify) {
             let fetched = mello::download::fetch_files(info, &paths::models_dir(), &conn, &mut progress);
             match fetched {
                 Ok(_) => repo::set_setting(&conn, mello::meant::SETTING, &json!(true)).map(|()| true),
+                Err(e) if e.downcast_ref::<mello::download::Stopped>().is_some() && mello::meant::outdated() => {
+                    mello::meant::drop_half_download();
+                    Ok(false)
+                }
                 Err(e) if e.downcast_ref::<mello::download::Stopped>().is_some() => {
                     mello::download::delete_voice(info.id, &paths::models_dir(), &conn).map(|()| false)
                 }
@@ -1327,7 +1331,10 @@ fn get_tidy(switching: &Arc<AtomicBool>, notify: &Notify) {
         TIDY_PERCENT.store(if fetched.is_err() { DOWNLOAD_FAILED } else { NO_DOWNLOAD }, Ordering::Relaxed);
         switching.store(false, Ordering::SeqCst);
         match fetched {
-            Ok(true) => set_tidy(true, &switching, &notify),
+            Ok(true) => {
+                set_tidy(false, &switching, &notify); // lets go of the older one, if it was in use
+                set_tidy(true, &switching, &notify)
+            }
             Ok(false) => println!("Stopped downloading {}.", info.display_name),
             Err(e) => println!("Couldn't download {}: {e:#}", info.display_name),
         }
@@ -1362,6 +1369,10 @@ fn tidy_state() -> serde_json::Value {
         State::Ready => "ready",
         State::Failed => "failed",
     };
+    if mello::meant::outdated() {
+        let size = setup::megabytes(mello::meant::SMALL.total_bytes());
+        return json!({ "state": state, "newer": true, "size": size, "failed": percent == DOWNLOAD_FAILED });
+    }
     json!({ "state": state })
 }
 
