@@ -30,6 +30,8 @@ impl Recording {
 /// The stream is opened once, up front, so pressing the key starts recording instantly:
 /// `start()` and `stop()` just flip a switch.
 pub struct Recorder {
+    /// Set when the default microphone was opened directly (see `open_default`): its name then.
+    direct: Option<String>,
     _stream: Option<cpal::Stream>, // kept alive: dropping it closes the microphone (none in tests)
     tape: Arc<Tape>,
     /// Set by cpal's error callback when Windows says the device is gone (e.g. unplugged).
@@ -187,7 +189,33 @@ impl Recorder {
         let device = pick_input(host.default_input_device())?;
         let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "(no name)".into());
         println!("Microphone: {name}");
-        Self::open(device)
+        match Self::open(device) {
+            // Windows' "whichever is the default" can jam inside a running program after a headset
+            // is plugged in ("Cannot change thread mode"), for half a minute or more, while the
+            // microphones themselves open fine.
+            Err(e) if cfg!(windows) => {
+                println!("  the default wouldn't open ({e:#}); opening that microphone directly");
+                Self::open_default_directly().map_err(|_| e)
+            }
+            other => other,
+        }
+    }
+
+    /// Opens the microphone that is the default now, by itself. It doesn't follow when you pick
+    /// another default: see `default_moved`.
+    fn open_default_directly() -> anyhow::Result<Recorder> {
+        let host = cpal::default_host();
+        let default = pick_input(host.default_input_device())?;
+        let (id, name) = (default.id()?, default.description()?.name().to_string());
+        let device = pick_input(host.input_devices()?.find(|d| d.id().is_ok_and(|i| i == id)))?;
+        Ok(Recorder { direct: Some(name), ..Self::open(device)? })
+    }
+
+    /// Opened directly, and the default is another microphone by now?
+    pub fn default_moved(&self) -> bool {
+        let Some(name) = &self.direct else { return false };
+        let now = cpal::default_host().default_input_device().and_then(|d| d.description().ok());
+        now.is_some_and(|d| d.name() != name)
     }
 
     /// Opens the microphone with this name (as `input_devices` lists it).
@@ -213,7 +241,7 @@ impl Recorder {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
         });
-        Recorder { _stream: None, tape, failed: Default::default(), slept: Default::default(), pulse: Arc::new(Pulse(AtomicU64::new(0))), sample_rate: 16_000, channels: 1 }
+        Recorder { direct: None, _stream: None, tape, failed: Default::default(), slept: Default::default(), pulse: Arc::new(Pulse(AtomicU64::new(0))), sample_rate: 16_000, channels: 1 }
     }
 
     /// Opens one particular microphone (see `input_devices`).
@@ -254,6 +282,7 @@ impl Recorder {
         stream.play().context("Couldn't start the microphone")?;
 
         Ok(Recorder {
+            direct: None,
             _stream: Some(stream),
             tape,
             failed,
@@ -464,6 +493,18 @@ where
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    #[test]
+    #[ignore = "needs a microphone"]
+    fn the_default_microphone_opens_directly_too() {
+        let mut mic = Recorder::open_default_directly().unwrap();
+        mic.start();
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        assert!(mic.len() > mic.sample_rate() as usize / 4, "only {} samples", mic.len());
+        assert!(mic.direct.is_some() && !mic.default_moved() && !mic.failed());
+        mic.direct = Some("Another microphone".into());
+        assert!(mic.default_moved());
+    }
 
     #[test]
     fn a_long_gap_reopens_the_microphone_but_isnt_unplugged() {

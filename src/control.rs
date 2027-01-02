@@ -440,6 +440,10 @@ impl Control {
                             drop(recorder.take()); // close the old one first
                             recorder = open_quietly().ok();
                         }
+                        if recorder.as_ref().is_some_and(Recorder::default_moved) {
+                            drop(recorder.take());
+                            recorder = open_quietly().ok();
+                        }
                         continue;
                     }
                     Err(RecvTimeoutError::Disconnected) => return,
@@ -892,6 +896,25 @@ mod tap_tests {
         d.hold();
         d.quiet();
         assert_eq!(d.written_out(), 1);
+    }
+
+    #[test]
+    fn a_microphone_unplugged_while_you_hold_waits_for_you_to_let_go() {
+        let d = Desk::new();
+        d.press(KeyEvent::Down);
+        d.says("Listening");
+        std::thread::sleep(Duration::from_millis(600));
+        crate::audio::capture::UNPLUGGED.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(d.written_out(), 0, "the key is still down");
+        d.press(KeyEvent::Up);
+        d.says("Working");
+        crate::audio::capture::UNPLUGGED.store(false, Ordering::SeqCst);
+        d.quiet();
+        assert_eq!(d.written_out(), 1, "what was heard before is typed");
+        d.hold();
+        d.quiet();
+        assert_eq!(d.written_out(), 1, "and the next one works");
     }
 
     #[test]
