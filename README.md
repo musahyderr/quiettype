@@ -53,7 +53,7 @@ installs an update.
 | **Typing in any app** | Email, chat, documents, code editors, browsers: if it has a cursor, Quiet Type can type into it. |
 | **Two ways to talk** | Hold the key while you speak, or tap it once to keep listening hands-free. |
 | **Live words** | A small pill at the bottom of the screen shows what it heard while you are still speaking. |
-| **Tidy Up** | Drops the ums and repeats, and when you change your mind it types what you meant. It runs on your computer and is optional. English only; on a Mac it needs macOS 13.3 or newer. |
+| **Tidy Up** | Drops the ums and repeats, and when you change your mind it types what you meant. It runs on your computer and is optional. English, Spanish, Portuguese and French, with Hindi still early; on a Mac it needs macOS 13.3 or newer. |
 | **Your own word list** | Names, jargon and spellings you want it to get right every time. |
 | **History** | Your last 7 dictations, with their sound: play back, copy, save or delete. Deleting one removes its text and its sound, and overwrites the text on disk. |
 | **Signed updates** | About → Check for updates. Anything not signed with the Quiet Type update key is refused. |

@@ -120,6 +120,10 @@ body[data-status="working"] .qt-statusbar .dot { background: #f0a22e; }
 body[data-status="trouble"] .qt-statusbar .dot { background: #c42b1c; }
 body[data-status="paused"] .qt-statusbar .dot { background: #a4abb3; }
 .qt-statusbar .sp { flex: 1; }
+.qt-statusbar .ver { display: inline-flex; align-items: center; gap: 10px; }
+#statusupdate { border: 0; border-radius: 7px; padding: 4px 11px; margin-block: -4px; background: #1f62d0; color: #fff; font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transition: opacity .2s; }
+#statusupdate[hidden] { display: none; }
+#statusupdate:hover { opacity: .86; }
 
 /* ---- Rows, buttons and pickers ---- */
 .muted { color: var(--soft); }
@@ -696,7 +700,7 @@ body.welcoming .app { visibility: hidden; }
         </section>
       </div>
     </div>
-  <footer class="qt-statusbar"><span><span class="dot"></span><span id="statustext">Ready</span></span><span id="statusmodel"></span><span class="sp"></span><span id="statusversion"></span></footer>
+  <footer class="qt-statusbar"><span><span class="dot"></span><span id="statustext">Ready</span></span><span id="statusmodel"></span><span class="sp"></span><span class="ver"><span id="statusversion"></span><button id="statusupdate" hidden></button></span></footer>
 </div>
 
 <script>
@@ -1863,11 +1867,13 @@ function showUpdate(u) {
   const card = !!(u && u.version) && st !== "current";
   $("updcard").hidden = !card;
   $("updnews").hidden = st !== "available";
+  $("statusupdate").hidden = !card || !["available", "failed"].includes(st);
   $("updline").textContent = st === "checking" ? "Checking…"
     : st === "current" ? "You have the newest version (" + u.version + ")."
     : st === "failed" && !card ? u.detail : "";
   $("updcheck").disabled = busy;
   if (!card) return;
+  $("statusupdate").textContent = "Update to " + u.version;
   $("updtitle").textContent = $("updnewstext").textContent = "Quiet Type " + u.version + " is ready";
   if (u.notes != null || UPD.version !== S.updVersion) $("updnotes").textContent = u.notes || "";
   S.updVersion = u.version;
@@ -1895,7 +1901,8 @@ function showUpdate(u) {
 $("updcheck").onclick = () => ask({ do: "check_updates" });
 $("updgo").onclick = () => { $("updgo").disabled = true; ask({ do: "install_update" }); };
 $("updpage").onclick = () => UPD && UPD.page && ask({ do: "open_link", url: UPD.page });
-$("updnewsgo").onclick = () => { go("about"); $("updcard").scrollIntoView({ block: "center" }); };
+const toUpdate = () => { go("about"); $("updcard").scrollIntoView({ block: "center" }); };
+$("updnewsgo").onclick = $("statusupdate").onclick = toUpdate;
 $("updauto").addEventListener("change", (e) => ask({ do: "auto_updates", on: e.target.checked }));
 // About → Copy details for a bug report: facts about the setup only, never your dictations.
 const REPORT = {};
@@ -2082,6 +2089,7 @@ window.app = {
     if (msg.cross_out != null) $("crossout").checked = msg.cross_out;
     if (msg.update_auto != null) $("updauto").checked = msg.update_auto;
     if ("update" in msg) showUpdate(msg.update);
+    if (msg.open_update && UPD && $("welcome").hidden) toUpdate();
     if (msg.mics) showMics(msg.mics);
     if (msg.quiet_tip != null) { $("mictip").hidden = !msg.quiet_tip; $("mictipup").hidden = OS !== "windows"; }
     if (msg.mic_blocked != null) { $("micblocked").hidden = !msg.mic_blocked; }

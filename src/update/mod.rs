@@ -44,6 +44,9 @@ pub const RELEASES_PAGE: &str = "https://github.com/musahyderr/quiettype/release
 pub const AUTO_SETTING: &str = "update_auto";
 /// When Quiet Type last asked (seconds since 1970), so it asks at most once a day.
 pub const LAST_CHECK_SETTING: &str = "update_last_check";
+/// The saved setting: the update last found, as the window shows it. It is shown again after a
+/// restart, without asking GitHub more than once a day.
+const FOUND_SETTING: &str = "update_found";
 const DAY: i64 = 24 * 60 * 60;
 
 /// This computer's kind of package. A system or processor with no package of its own (an
@@ -364,6 +367,12 @@ fn offer_state(offer: &Offer) -> Value {
             "install": offer.install.is_some() })
 }
 
+/// The update found before Quiet Type was last closed, unless it is installed by now.
+fn remembered(conn: &db::Connection, current: &str) -> Option<Value> {
+    let state = repo::get_setting(conn, FOUND_SETTING).ok().flatten()?;
+    is_newer(state["version"].as_str()?, current).then_some(state)
+}
+
 /// Whether automatic checks are on (the default).
 pub fn auto_on(conn: &db::Connection) -> bool {
     repo::get_setting(conn, AUTO_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true)
@@ -373,6 +382,12 @@ pub fn auto_on(conn: &db::Connection) -> bool {
 /// has passed since the last check. Off when you turn the switch off. Never shows a problem.
 pub fn start_daily(notify: Notify) {
     let _ = std::thread::Builder::new().name("updates".into()).spawn(move || {
+        if let Ok(conn) = db::open(&crate::paths::db_path()) {
+            match remembered(&conn, env!("CARGO_PKG_VERSION")) {
+                Some(state) => tell(&notify, state),
+                None => drop(repo::forget_setting(&conn, FOUND_SETTING)),
+            }
+        }
         std::thread::sleep(Duration::from_secs(45));
         loop {
             if let Ok(conn) = db::open(&crate::paths::db_path()) {
@@ -393,7 +408,14 @@ pub fn check(notify: &Notify, by_hand: bool) {
     if by_hand {
         tell(notify, json!({ "state": "checking" }));
     }
-    let result = db::open(&crate::paths::db_path()).and_then(|conn| check_now(&conn));
+    let result = db::open(&crate::paths::db_path()).and_then(|conn| {
+        let found = check_now(&conn)?;
+        let _ = match &found {
+            Some(offer) => repo::set_setting(&conn, FOUND_SETTING, &offer_state(offer)),
+            None => repo::forget_setting(&conn, FOUND_SETTING),
+        };
+        Ok(found)
+    });
     match result {
         Ok(Some(offer)) => {
             println!("Quiet Type {} is out{}.", offer.version, if offer.install.is_some() { " (signature checked)" } else { "" });
@@ -416,8 +438,24 @@ pub fn check(notify: &Notify, by_hand: bool) {
 
 /// The Update button: download, check, install, and (where it can) restart.
 pub fn install(notify: &Notify) {
-    let offer = OFFER.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let Some(Offer { version, install: Some(package), page, .. }) = offer else { return };
+    let known = || OFFER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if known().is_none() {
+        // Found before a restart: only its name was kept, so its signed list is fetched now.
+        let mut state = shown();
+        if !state["version"].is_string() {
+            return;
+        }
+        state["state"] = json!("checking");
+        tell(notify, state.clone());
+        check(notify, false);
+        if known().is_none() {
+            state["state"] = json!("failed");
+            state["detail"] = json!("Couldn't check for updates. Are you online? Try again later.");
+            tell(notify, state);
+            return;
+        }
+    }
+    let Some(Offer { version, install: Some(package), page, .. }) = known() else { return };
     let Some(_busy) = Busy::take() else {
         // A check is still running: say so, rather than ignoring the press.
         tell(notify, json!({ "state": "failed", "detail": "Quiet Type is still checking for updates. Try again in a moment.",
@@ -629,6 +667,19 @@ echo "$2  $dir/quiet-type.deb" | sha256sum -c --status || exit 3
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_found_update_is_remembered_until_it_is_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = db::open(&dir.path().join("t.db")).unwrap();
+        assert_eq!(remembered(&conn, "1.2.1"), None);
+        let state = json!({ "state": "available", "version": "1.2.2", "install": true });
+        repo::set_setting(&conn, FOUND_SETTING, &state).unwrap();
+        assert_eq!(remembered(&conn, "1.2.1"), Some(state));
+        assert_eq!(remembered(&conn, "1.2.2"), None, "installed by now");
+        repo::set_setting(&conn, FOUND_SETTING, &json!("odd")).unwrap();
+        assert_eq!(remembered(&conn, "1.2.1"), None);
+    }
 
     #[test]
     fn versions_compare_like_semver() {
