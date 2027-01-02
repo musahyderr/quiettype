@@ -15,7 +15,12 @@ permissions:
   contents: read
 
 jobs:
+  # Testing and packing each build the whole app in their own way, so they run side by side.
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [test, pack]
     runs-on: windows-2025
     timeout-minutes: 90
     env:
@@ -69,15 +74,19 @@ jobs:
         run: cargo fetch --locked
 
       - name: Test
+        if: matrix.task == 'test'
         run: cargo test --release --locked
 
       - name: Test the update-key tool
+        if: matrix.task == 'test'
         run: cargo test --release --locked --manifest-path tools/update-key/Cargo.toml
 
       - name: Build the installer
+        if: matrix.task == 'pack'
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.task == 'pack'
         with:
           name: quiet-type-installer
           path: |
@@ -88,6 +97,7 @@ jobs:
 
       # The installer again, not zipped, so it can be downloaded and run directly.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.task == 'pack'
         with:
           path: target/installer/QuietType-*-x64-setup.exe
           archive: false
@@ -98,7 +108,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        os: [macos-15, ubuntu-24.04]
+        task: [test, pack]
+        include: # more about each system, for both tasks
           - os: macos-15
             artifact: quiet-type-mac
             direct: "*.dmg"
@@ -167,12 +179,15 @@ jobs:
         run: cargo fetch --locked
 
       - name: Test
+        if: matrix.task == 'test'
         run: cargo test --release --locked
 
       - name: Pack
+        if: matrix.task == 'pack'
         run: bash scripts/package-unix.sh
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.task == 'pack'
         with:
           name: ${{ matrix.artifact }}
           path: target/package/
@@ -180,6 +195,7 @@ jobs:
 
       # The same file again, not zipped, so it can be downloaded and opened directly.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.task == 'pack'
         with:
           path: target/package/${{ matrix.direct }}
           archive: false

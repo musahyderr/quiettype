@@ -266,7 +266,7 @@ fn turn_within(limit: Duration, said: &str, ask: &Ask, app: Option<&str>, ahead:
     });
     match tidied {
         // A Hindi sentence ends with its own stop, never two.
-        Ok(text) => (without_run_up(&with_its_ending(&fixed, text.trim())).replace("।.", "।"), Meant { said: said.to_string(), failed: None }),
+        Ok(text) => (without_run_up(&without_stumbles(&with_its_ending(&fixed, text.trim()))).replace("।.", "।"), Meant { said: said.to_string(), failed: None }),
         Err(e) => {
             println!("  couldn't tidy it: {e:#}");
             exact(Some(NOT_SURE))
@@ -706,6 +706,61 @@ fn with_its_ending(said: &str, meant: &str) -> String {
     println!("  put back the ending ({} words)", rest.len());
     let stop = if ending.ends_with(['.', '!', '?']) { "" } else { "." };
     format!("{start} {}{stop}", ending.trim_end_matches(','))
+}
+
+/// "The, the kitchen tap", "It was, it was really good": the voice writes a comma where you
+/// stumbled, and the small model then takes the repeat for something you meant. Only small words
+/// that nobody repeats on purpose go: "no, no", "very, very" and "if you need it, it is there" stay.
+fn without_stumbles(text: &str) -> String {
+    // These can't end a thought, so a comma and the same word again is always a stumble.
+    const ANYWHERE: [&str; 21] = [
+        "the", "a", "an", "my", "our", "your", "their", "and", "but", "or", "if", "because", "about", "i'm", "it's", "that's", "there's",
+        "we're", "you're", "they're", "what's",
+    ];
+    // These can ("so do I, I think", "if it was, it was late"): only where a thought begins.
+    const WHO: [&str; 9] = ["i", "you", "he", "she", "it", "we", "they", "this", "there"];
+    const DOES: [&str; 15] =
+        ["is", "was", "are", "were", "am", "can", "could", "will", "would", "should", "have", "has", "had", "did", "do"];
+    const BEFORE: [&str; 6] = ["and", "but", "so", "because", "think", "then"];
+    let mut words: Vec<String> = text.split_inclusive(char::is_whitespace).map(str::to_string).collect();
+    let bare = |w: &str| w.trim().to_lowercase().replace('’', "'");
+    let mut at = 0;
+    while at < words.len() {
+        let begins = at == 0 || {
+            let before = bare(&words[at - 1]);
+            words[at - 1].contains('\n') || before.ends_with(['.', '!', '?']) || BEFORE.contains(&before.trim_end_matches(','))
+        };
+        let stumble = [2, 1].into_iter().find(|&n| {
+            // Something must follow: "I can, I can!" is said on purpose.
+            if at + 2 * n >= words.len() || words[at..at + 2 * n].iter().any(|w| w.contains('\n')) {
+                return false;
+            }
+            let first: Vec<String> = words[at..at + n].iter().map(|w| bare(w)).collect();
+            let mut again: Vec<String> = words[at + n..at + 2 * n].iter().map(|w| bare(w)).collect();
+            // "I, I, I want": the second has its own comma, and a third follows.
+            if again == first && words.get(at + 2 * n..at + 3 * n).is_some_and(|third| third.iter().map(|w| bare(w)).collect::<Vec<_>>().join(" ") + "," == first.join(" ")) {
+                again[n - 1].pop();
+            }
+            let Some(said) = first.join(" ").strip_suffix(',').map(str::to_string) else { return false };
+            let small = match again.as_slice() {
+                // "Plan A, a good one": that A is a name.
+                [w] => (ANYWHERE.contains(&w.as_str()) && (begins || !words[at].starts_with("A,"))) || (begins && WHO.contains(&w.as_str())),
+                [a, b] => begins && [(a, b), (b, a)].iter().any(|(x, y)| WHO.contains(&x.as_str()) && DOES.contains(&y.as_str())),
+                _ => false,
+            };
+            small && said == again.join(" ")
+        });
+        match stumble {
+            Some(n) => {
+                if !words[at + 2 * n - 1].contains(',') {
+                    words[at + n - 1] = words[at + n - 1].replacen(',', "", 1);
+                }
+                words.drain(at + n..at + 2 * n);
+            }
+            None => at += 1,
+        }
+    }
+    words.concat()
 }
 
 /// "Right so make the…", "Hey testing okay so can you…": a run-up of two or more such words that
@@ -1495,6 +1550,29 @@ mod tests {
         assert_eq!(meant, Meant { said: "um so the the button is broken".into(), failed: None });
         assert_eq!(heard.len(), 1, "asked once");
         assert_eq!(tidy("Yes, please.", &["No."], "").0, "Yes, please.", "too short to tidy");
+    }
+
+    #[test]
+    fn a_stumble_is_written_once_and_what_was_meant_twice_stays() {
+        for (from, to) in [
+            ("The, the kitchen tap is leaking again.", "The kitchen tap is leaking again."),
+            ("It was, it was really good.", "It was really good."),
+            ("I, I, I want to go home.", "I want to go home."),
+            ("Write a poem about, about my cat.", "Write a poem about my cat."),
+            ("Hello.\nCan you, can you call me?", "Hello.\nCan you call me?"),
+            ("He left and, and it’s, it’s raining. We, we stayed.", "He left and it’s raining. We stayed."),
+            ("So I think we should, we should send it.", "So I think we should send it."),
+        ] {
+            assert_eq!(without_stumbles(from), to);
+        }
+        for same in [
+            "No, no, leave it there.", "It is very, very good.", "If you need it, it is there.", "So do I, I think.", "I can, I can!",
+            "If it was, it was late.", "Plan A, a good one, is ready.", "Bye, bye Sam.", "I know that, that is why I asked.", "He had had enough.",
+            "Apples, pears, and figs", "The list:\n- the,\n- the end", "What it is, is a mess.", "Please, please call me.", "", "the,", "  a  b ",
+            "If I were you, you would know.", "É, é muito bom.", "No, no lo sé.",
+        ] {
+            assert_eq!(without_stumbles(same), same);
+        }
     }
 
     #[test]
