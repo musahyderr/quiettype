@@ -119,6 +119,12 @@ from your apps menu. Everything works in an X11 session. Under Wayland, the talk
 only while an X11 (XWayland) app is in front; elsewhere your words are copied for you to paste
 with Ctrl+V. To use it everywhere, choose an X11 session at sign-in (for example "Ubuntu on Xorg").
 
+**Removing it from a Mac or Linux.** First switch off "Open at login" (on Linux, "Start when you
+sign in") in Settings, then quit Quiet Type from its icon. On a Mac, move it from
+Applications to the Bin; on Linux, run `sudo apt remove quiet-type`. Your settings, history and voices
+stay, in case you install it again. To remove those too, delete `~/Library/Application Support/Quiet Type`
+on a Mac, or `~/.local/share/quiet-type` on Linux.
+
 ## Building from source
 
 Quiet Type is written in Rust. Speech recognition runs through
@@ -193,7 +199,7 @@ own licences:
 | sherpa-onnx speech engine and the parts inside it | Apache 2.0 and others | [`assets/sherpa-licences.txt`](assets/sherpa-licences.txt) |
 | whisper.cpp speech engine | MIT | `THIRD-PARTY-NOTICES.txt` |
 | llama.cpp engine and the parts inside it | MIT and others | [`assets/engine-licences.txt`](assets/engine-licences.txt) |
-| [Tidy Up](https://huggingface.co/musahyderr/tidy-up) (our own model), made from [Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) (Alibaba Cloud), partly with [Disfl-QA](https://github.com/google-research-datasets/Disfl-QA) (Google, CC BY 4.0) | Apache 2.0 | Downloaded separately |
+| [Tidy Up](https://huggingface.co/musahyderr/tidy-up) (our own model), made from [Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) (Alibaba Cloud), partly with [Disfl-QA](https://github.com/google-research-datasets/Disfl-QA) (Google) and [MASSIVE](https://github.com/alexa/massive) (Amazon), which builds on [SLURP](https://github.com/pswietojanski/slurp) (all CC BY 4.0) | Apache 2.0 | Downloaded separately |
 | ONNX Runtime (Microsoft) | MIT | `THIRD-PARTY-NOTICES.txt` |
 | Hedvig Letters Serif and Schibsted Grotesk fonts | SIL Open Font License 1.1 | [`ui/fonts/`](ui/fonts) |
 | OpenCC character tables | Apache 2.0 | [`assets/opencc/LICENSE`](assets/opencc/LICENSE) |

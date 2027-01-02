@@ -80,7 +80,12 @@ impl WhisperEngine {
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
-        if let Some(prompt) = &self.prompt {
+        if self.model_id == crate::catalog::HINGLISH {
+            // How its makers taught it: no time marks, everything in one piece. With time marks
+            // it got the first words of a clip wrong.
+            params.set_no_timestamps(true);
+            params.set_single_segment(true);
+        } else if let Some(prompt) = &self.prompt {
             params.set_initial_prompt(prompt);
         }
 

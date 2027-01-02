@@ -42,6 +42,7 @@ pub enum Request {
     Sounds { on: bool },
     /// Show your words in the pill while you speak, or just the drop.
     PillWords { on: bool },
+    CrossOut { on: bool },
     /// Pause or resume listening.
     Pause { on: bool },
     /// Open mello's data folder in Explorer.
@@ -376,6 +377,7 @@ mod tests {
         assert_eq!(Request::read(r#"{"do":"pick_key"}"#), Some(Request::PickKey));
         assert_eq!(Request::read(r#"{"do":"default_key"}"#), Some(Request::DefaultKey));
         assert_eq!(Request::read(r#"{"do":"pill_words","on":false}"#), Some(Request::PillWords { on: false }));
+        assert_eq!(Request::read(r#"{"do":"cross_out","on":true}"#), Some(Request::CrossOut { on: true }));
         assert_eq!(Request::read(r#"{"do":"mic_check"}"#), Some(Request::MicCheck));
         assert_eq!(Request::read(r#"{"do":"open_mic_privacy"}"#), Some(Request::OpenMicPrivacy));
         assert_eq!(Request::read(r#"{"do":"open_accessibility"}"#), Some(Request::OpenAccessibility));

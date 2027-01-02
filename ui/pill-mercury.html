@@ -17,7 +17,7 @@
     pill.level(v)       how loud you are right now, 0..1
     pill.partial(t)     what you've said so far, while you speak
     pill.work()         "Transcribing…", "Pondering…"… while the model finishes
-    pill.typed(t)       done: says so, folds back into the drop and fades (the text is
+    pill.typed(said)    done: crosses out what Tidy Up left out (if asked to), says so, folds back into the drop and fades (the text is
                         already in your app, so it isn't shown again)
     pill.problem(t)     a short problem, then fades away
     pill.idle()         fades away
@@ -104,6 +104,11 @@
   .ow.tentative { color: var(--word-dim); }
   .ow.committed { color: var(--word); }
   .card.problem .ow { color: var(--notice); }
+  /* A word Tidy Up left out: a line is drawn through it, just before the pill says goodbye. */
+  .ow.no { opacity: 0.62; transition: opacity 200ms ease 60ms;
+    background: linear-gradient(currentColor, currentColor) 0 56% / 0 2px no-repeat; animation: cross 220ms ease-out 60ms forwards; }
+  .ow.no:not(:has(+ .no)) { --end: calc(100% - 0.28em); }
+  @keyframes cross { to { background-size: var(--end, 100%) 2px; } }
   @keyframes type {
     from { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
     to { -webkit-mask-position: 0 0; mask-position: 0 0; }
@@ -146,7 +151,7 @@
   .x:hover::before, .x:hover::after { background: #fff; }
   .x:active { transform: scale(0.88); }
 
-  @media (prefers-reduced-motion: reduce) { .ow { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .ow { animation: none; } .ow.no { background-size: var(--end, 100%) 2px; } }
 </style>
 </head>
 <body>
@@ -528,12 +533,23 @@ I18N_JS
       if (S.mode === "open" && S.live) { card.classList.add("calm"); fitCard(); }
       else setMode("working");
     },
-    typed() {
+    typed(said = []) {
       // Your text is already in your app: say "Done", fold the card back into the drop,
       // and let the drop fade away.
       clearTimeout(hideTimer);
       stopBusy();
       S.finishing = true;
+      // Tidy Up left words out: first show which, as [word, left out].
+      if (said.length) {
+        S.calm = true;
+        if (S.mode !== "open") { text.textContent = ""; setMode("open"); }
+        queueEnd = 0;
+        setWords(said.map(([w, out]) => [w, out ? "committed no" : "committed"]));
+        // In a long text, the last crossed-out word stays in view, also while the card widens.
+        const last = [...text.querySelectorAll(".no")].pop();
+        const keep = () => { if (last.isConnected) cap.scrollTop = last.offsetTop - LINE * 2; };
+        keep(); for (const ms of [90, 200, 400, 620]) setTimeout(keep, ms);
+      }
       if (S.mode === "open") { S.calm = true; card.classList.add("calm"); fitCard(); }
       else if (S.mode !== "working") setMode("working");
       // 1. "Done", with a little celebration: a ripple, a hop and colour blooming up.
@@ -545,7 +561,7 @@ I18N_JS
         setMode("closing");
         // 3. ...and once it has folded, the drop lifts and vanishes with a glint.
         hideTimer = setTimeout(leave, 380);
-      }, 320);
+      }, said.length ? 900 : 320);
     },
     problem(t) { finish(T(t), true); },
     // The app language changed (mello's own words, never what you dictate).

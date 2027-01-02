@@ -127,6 +127,15 @@ pub fn x11_vk(sym: u64) -> Option<u32> {
     Some(vk)
 }
 
+/// A key with no number of its own here (a Cyrillic or Arabic letter, say). It can't be the talk
+/// key, but pressed together with it, it still makes a shortcut and not a dictation.
+pub const OTHER_KEY: u32 = 0xFF;
+
+/// Any X11 key, for the listener.
+pub fn x11_key(sym: u64) -> u32 {
+    x11_vk(sym).unwrap_or(OTHER_KEY)
+}
+
 /// Every key number the listener on `os` can report: the window offers only these.
 pub fn can_report(vk: u32, os: Os) -> bool {
     match os {

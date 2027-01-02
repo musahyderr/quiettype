@@ -3,9 +3,11 @@
 
 pub mod parakeet;
 pub mod dolphin;
+pub mod hindi;
 pub mod omnilingual;
 pub mod cohere;
 pub mod sense_voice;
+pub mod tiny;
 pub mod traditional;
 #[cfg(all(windows, feature = "gpu"))]
 pub mod vulkan;
@@ -147,7 +149,7 @@ fn vulkan_ready() -> bool {
 pub fn can_run(family: &str) -> bool {
     match family {
         "cohere" => crate::llama::program().is_some(),
-        _ => matches!(family, "whisper" | "parakeet" | "sense_voice" | "dolphin" | "omnilingual"),
+        _ => matches!(family, "whisper" | "parakeet" | "sense_voice" | "dolphin" | "omnilingual" | "hindi" | "tinyasr"),
     }
 }
 
@@ -199,6 +201,8 @@ pub fn load_checked_on(info: &ModelInfo, dir: &Path, language: &str, device: Dev
         }
         "parakeet" => Ok(Box::new(parakeet::ParakeetEngine::load(info.id, dir)?)),
         "omnilingual" => Ok(Box::new(omnilingual::OmnilingualEngine::load(info.id, dir)?)),
+        "hindi" => Ok(Box::new(hindi::HindiEngine::load(info.id, dir)?)),
+        "tinyasr" => Ok(Box::new(tiny::TinyEngine::load(info.id, &dir.join(info.files[0].name), language)?)),
         "dolphin" => Ok(Box::new(dolphin::DolphinEngine::load(info.id, dir)?)),
         "cohere" => {
             let [text, speech] = info.files else { anyhow::bail!("{} should have two files", info.display_name) };

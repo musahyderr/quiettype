@@ -30,15 +30,77 @@ impl Recording {
 /// The stream is opened once, up front, so pressing the key starts recording instantly:
 /// `start()` and `stop()` just flip a switch.
 pub struct Recorder {
-    _stream: cpal::Stream, // kept alive: dropping it closes the microphone
-    buffer: Arc<Mutex<Vec<f32>>>,
-    recording: Arc<AtomicBool>,
+    /// Set when the default microphone was opened directly (see `open_default`): its name then.
+    direct: Option<String>,
+    _stream: Option<cpal::Stream>, // kept alive: dropping it closes the microphone (none in tests)
+    tape: Arc<Tape>,
     /// Set by cpal's error callback when Windows says the device is gone (e.g. unplugged).
     failed: Arc<AtomicBool>,
+    /// Set when sound came back after a long gap: the laptop slept.
+    slept: Arc<AtomicBool>,
     /// When sound last arrived (see `Pulse`).
     pulse: Arc<Pulse>,
     sample_rate: u32,
     channels: u16,
+}
+
+/// The sound of one recording, filled by the microphone's thread, which must never wait: if
+/// Windows' audio thread is held up, sound is lost ("buffer overrun"). So while a preview is
+/// copying `kept`, new sound goes to `waiting` and joins it about 10 ms later, or at the stop.
+#[derive(Default)]
+struct Tape {
+    on: AtomicBool,
+    kept: Mutex<Vec<f32>>,
+    /// Held only for a moment, by the microphone or by `start` and `stop`: whoever holds it
+    /// decides where a recording begins and ends. Always locked before `kept`.
+    waiting: Mutex<Vec<f32>>,
+}
+
+impl Tape {
+    fn lock(samples: &Mutex<Vec<f32>>) -> std::sync::MutexGuard<'_, Vec<f32>> {
+        samples.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn try_lock(samples: &Mutex<Vec<f32>>) -> Option<std::sync::MutexGuard<'_, Vec<f32>>> {
+        match samples.try_lock() {
+            Ok(samples) => Some(samples),
+            Err(TryLockError::Poisoned(p)) => Some(p.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
+    /// Begins a new recording, with room for `room` samples set aside.
+    fn start(&self, room: usize) {
+        let mut waiting = Self::lock(&self.waiting);
+        waiting.clear();
+        waiting.reserve(room / 60);
+        let mut kept = Self::lock(&self.kept);
+        kept.clear();
+        kept.reserve(room);
+        self.on.store(true, Ordering::SeqCst);
+    }
+
+    /// New sound from the microphone. Never waits.
+    fn hear(&self, sound: impl Iterator<Item = f32>) {
+        // Taken: a recording is being started or stopped this very moment, so this isn't in it.
+        let Some(mut waiting) = Self::try_lock(&self.waiting) else { return };
+        if !self.on.load(Ordering::SeqCst) {
+            return;
+        }
+        waiting.extend(sound);
+        if let Some(mut kept) = Self::try_lock(&self.kept) {
+            kept.append(&mut waiting);
+        }
+    }
+
+    /// Ends the recording: everything heard, the sound still waiting to join it included.
+    fn stop(&self) -> Vec<f32> {
+        let mut waiting = Self::lock(&self.waiting);
+        self.on.store(false, Ordering::SeqCst);
+        let mut all = std::mem::take(&mut *Self::lock(&self.kept));
+        all.append(&mut waiting);
+        all
+    }
 }
 
 /// Notices a microphone that went quiet without a word, as after the laptop slept. An open one
@@ -74,13 +136,30 @@ pub fn input_devices() -> anyhow::Result<(Vec<(String, cpal::Device)>, Option<St
     let host = cpal::default_host();
     let name = |d: &cpal::Device| d.description().map(|x| x.name().to_string()).unwrap_or_else(|_| "(no name)".into());
     let default = host.default_input_device().map(|d| name(&d));
-    let list = host
-        .input_devices()
-        .context("Couldn't list microphones")?
-        .map(|d| (name(&d), d))
-        .collect();
-    Ok((list, default))
+    let devices: Vec<_> = host.input_devices().context("Couldn't list microphones")?.collect();
+    let names = told_apart(devices.iter().map(name).collect());
+    Ok((names.into_iter().zip(devices).collect(), default))
 }
+
+/// Two microphones of the same make have the same name: the second becomes "… (2)", so each can
+/// be picked.
+pub fn told_apart(names: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(names.len());
+    for name in &names {
+        let mut this = name.clone();
+        let mut n = 2;
+        while out.contains(&this) || (n > 2 && names.contains(&this)) {
+            this = format!("{name} ({n})");
+            n += 1;
+        }
+        out.push(this);
+    }
+    out
+}
+
+/// For tests: every microphone has just been unplugged.
+#[cfg(test)]
+pub static UNPLUGGED: AtomicBool = AtomicBool::new(false);
 
 /// A Mac hands over sound a whole buffer at a time, so a big one would lose the end of what you
 /// say; its own small one is right there, and it keeps enough in reserve by itself.
@@ -110,7 +189,33 @@ impl Recorder {
         let device = pick_input(host.default_input_device())?;
         let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "(no name)".into());
         println!("Microphone: {name}");
-        Self::open(device)
+        match Self::open(device) {
+            // Windows' "whichever is the default" can jam inside a running program after a headset
+            // is plugged in ("Cannot change thread mode"), for half a minute or more, while the
+            // microphones themselves open fine.
+            Err(e) if cfg!(windows) => {
+                println!("  the default wouldn't open ({e:#}); opening that microphone directly");
+                Self::open_default_directly().map_err(|_| e)
+            }
+            other => other,
+        }
+    }
+
+    /// Opens the microphone that is the default now, by itself. It doesn't follow when you pick
+    /// another default: see `default_moved`.
+    fn open_default_directly() -> anyhow::Result<Recorder> {
+        let host = cpal::default_host();
+        let default = pick_input(host.default_input_device())?;
+        let (id, name) = (default.id()?, default.description()?.name().to_string());
+        let device = pick_input(host.input_devices()?.find(|d| d.id().is_ok_and(|i| i == id)))?;
+        Ok(Recorder { direct: Some(name), ..Self::open(device)? })
+    }
+
+    /// Opened directly, and the default is another microphone by now?
+    pub fn default_moved(&self) -> bool {
+        let Some(name) = &self.direct else { return false };
+        let now = cpal::default_host().default_input_device().and_then(|d| d.description().ok());
+        now.is_some_and(|d| d.name() != name)
     }
 
     /// Opens the microphone with this name (as `input_devices` lists it).
@@ -122,6 +227,21 @@ impl Recorder {
             .ok_or_else(|| anyhow::anyhow!("The microphone {name} isn't connected"))?;
         println!("Microphone: {name}");
         Self::open(device)
+    }
+
+    /// A microphone for tests that hears a steady hum.
+    #[cfg(test)]
+    pub fn pretend() -> Recorder {
+        let tape = Arc::new(Tape::default());
+        let hum = Arc::downgrade(&tape);
+        std::thread::spawn(move || {
+            while let Some(tape) = hum.upgrade() {
+                tape.hear(std::iter::repeat_n(0.1, 160));
+                drop(tape);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        });
+        Recorder { direct: None, _stream: None, tape, failed: Default::default(), slept: Default::default(), pulse: Arc::new(Pulse(AtomicU64::new(0))), sample_rate: 16_000, channels: 1 }
     }
 
     /// Opens one particular microphone (see `input_devices`).
@@ -137,17 +257,17 @@ impl Recorder {
         // `MELLO_MIC_BUFFER_MS=0` goes back to the default (for comparing).
         let ms: u32 = std::env::var("MELLO_MIC_BUFFER_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(BUFFER_MS);
         config.buffer_size = buffer_for(config.sample_rate, ms, supported.buffer_size());
-        let buffer = Arc::new(Mutex::new(Vec::new()));
-        let recording = Arc::new(AtomicBool::new(false));
+        let tape = Arc::new(Tape::default());
         let failed = Arc::new(AtomicBool::new(false));
+        let slept = Arc::new(AtomicBool::new(false));
         let pulse = Arc::new(Pulse(AtomicU64::new(0)));
 
         // Microphones hand over numbers in different formats; we convert all of them to f32.
         let open = |config: &cpal::StreamConfig| match supported.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, config, &buffer, &recording, &failed, &pulse),
-            cpal::SampleFormat::I16 => build::<i16>(&device, config, &buffer, &recording, &failed, &pulse),
-            cpal::SampleFormat::U16 => build::<u16>(&device, config, &buffer, &recording, &failed, &pulse),
-            cpal::SampleFormat::I32 => build::<i32>(&device, config, &buffer, &recording, &failed, &pulse),
+            cpal::SampleFormat::F32 => build::<f32>(&device, config, &tape, &failed, &slept, &pulse),
+            cpal::SampleFormat::I16 => build::<i16>(&device, config, &tape, &failed, &slept, &pulse),
+            cpal::SampleFormat::U16 => build::<u16>(&device, config, &tape, &failed, &slept, &pulse),
+            cpal::SampleFormat::I32 => build::<i32>(&device, config, &tape, &failed, &slept, &pulse),
             other => anyhow::bail!("This microphone uses a sound format Quiet Type can't read yet: {other:?}"),
         };
         let stream = match open(&config) {
@@ -162,10 +282,11 @@ impl Recorder {
         stream.play().context("Couldn't start the microphone")?;
 
         Ok(Recorder {
-            _stream: stream,
-            buffer,
-            recording,
+            direct: None,
+            _stream: Some(stream),
+            tape,
             failed,
+            slept,
             pulse,
             sample_rate: config.sample_rate,
             channels: config.channels,
@@ -175,24 +296,30 @@ impl Recorder {
     /// True once Windows has said this microphone is gone, or it stopped sending sound (the
     /// laptop slept); it must be reopened.
     pub fn failed(&self) -> bool {
-        self.failed.load(Ordering::SeqCst) || self.pulse.stopped(Pulse::now_ms())
+        self.unplugged() || self.slept.load(Ordering::SeqCst) || self.pulse.stopped(Pulse::now_ms())
+    }
+
+    /// True only once the system itself has said so. A long gap isn't enough to end what you are
+    /// saying: some microphones send nothing while you think.
+    pub fn unplugged(&self) -> bool {
+        #[cfg(test)]
+        if UNPLUGGED.load(Ordering::SeqCst) {
+            return true;
+        }
+        self.failed.load(Ordering::SeqCst)
     }
 
     /// Starts saving sound (throws away anything from before). Room for a minute of sound
     /// is set aside now, so the buffer doesn't have to grow (copying itself while the
     /// microphone waits) in the middle of a dictation.
     pub fn start(&mut self) {
-        let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
-        buffer.clear();
-        buffer.reserve(self.sample_rate as usize * self.channels as usize * 60);
-        drop(buffer);
-        self.recording.store(true, Ordering::SeqCst);
+        self.tape.start(self.sample_rate as usize * self.channels as usize * 60);
     }
 
     /// How loud the last moment of the recording is, 0.0 (silent) to 1.0 (very loud).
     /// For the pill, which moves with your voice.
     pub fn level(&self) -> f32 {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = Tape::lock(&self.tape.kept);
         // The last ~50 ms of sound.
         let n = (self.sample_rate as usize * self.channels as usize / 20).max(1);
         loudness(&buffer[buffer.len().saturating_sub(n)..])
@@ -209,7 +336,7 @@ impl Recorder {
 
     /// How many samples (all channels counted) have been recorded since `start()`.
     pub fn len(&self) -> usize {
-        self.buffer.lock().unwrap_or_else(|e| e.into_inner()).len()
+        Tape::lock(&self.tape.kept).len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -219,7 +346,7 @@ impl Recorder {
     /// A copy of the samples from `from` to `to` (all channels counted), while recording
     /// carries on. Both ends are rounded down to a whole moment (one sample per channel).
     pub fn copy_range(&self, from: usize, to: usize) -> Recording {
-        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        let buffer = Tape::lock(&self.tape.kept);
         let ch = self.channels.max(1) as usize;
         let to = to.min(buffer.len()) / ch * ch;
         let from = (from / ch * ch).min(to);
@@ -228,9 +355,7 @@ impl Recorder {
 
     /// Stops saving and hands over everything recorded since `start()`.
     pub fn stop(&mut self) -> Recording {
-        self.recording.store(false, Ordering::SeqCst);
-        let samples = std::mem::take(&mut *self.buffer.lock().unwrap_or_else(|e| e.into_inner()));
-        Recording { samples, sample_rate: self.sample_rate, channels: self.channels }
+        Recording { samples: self.tape.stop(), sample_rate: self.sample_rate, channels: self.channels }
     }
 }
 
@@ -293,7 +418,9 @@ pub fn loudness(samples: &[f32]) -> f32 {
 /// Errors that mean the microphone is gone for good (until reopened). Glitches such as
 /// "buffer underrun" happen constantly and are harmless, so they don't count.
 fn is_fatal(kind: cpal::ErrorKind) -> bool {
-    matches!(kind, cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::HostUnavailable)
+    matches!(kind, cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::HostUnavailable
+        // Windows now uses another microphone (you plugged in headphones): this one has ended.
+        | cpal::ErrorKind::StreamInvalidated)
 }
 
 /// Did nothing usable arrive, so the microphone must be reopened and there is nothing to type?
@@ -338,42 +465,24 @@ fn error_reporter(failed: Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + '
 fn build<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
-    buffer: &Arc<Mutex<Vec<f32>>>,
-    recording: &Arc<AtomicBool>,
+    tape: &Arc<Tape>,
     failed: &Arc<AtomicBool>,
+    slept: &Arc<AtomicBool>,
     pulse: &Arc<Pulse>,
 ) -> anyhow::Result<cpal::Stream>
 where
     T: SizedSample,
     f32: FromSample<T>,
 {
-    let buffer = Arc::clone(buffer);
-    let recording = Arc::clone(recording);
-    let (pulse, slept) = (Arc::clone(pulse), Arc::clone(failed));
-    // The microphone's thread must never wait: if Windows' audio thread is held up, sound is
-    // lost ("buffer overrun"). So if mello is busy reading the buffer (a preview copying it),
-    // this batch waits here and joins the next one, about 10 ms later.
-    let mut waiting: Vec<f32> = Vec::with_capacity(config.sample_rate as usize * config.channels as usize);
+    let tape = Arc::clone(tape);
+    let (pulse, slept) = (Arc::clone(pulse), Arc::clone(slept));
     let stream = device.build_input_stream(
         *config,
         move |data: &[T], _info: &cpal::InputCallbackInfo| {
             if !pulse.beat(Pulse::now_ms()) {
                 slept.store(true, Ordering::SeqCst);
             }
-            if !recording.load(Ordering::Relaxed) {
-                waiting.clear();
-                return;
-            }
-            waiting.extend(data.iter().map(|s| s.to_sample::<f32>()));
-            let buf = match buffer.try_lock() {
-                Ok(buf) => Some(buf),
-                Err(TryLockError::Poisoned(p)) => Some(p.into_inner()),
-                Err(TryLockError::WouldBlock) => None,
-            };
-            if let Some(mut buf) = buf {
-                buf.extend_from_slice(&waiting);
-                waiting.clear();
-            }
+            tape.hear(data.iter().map(|s| s.to_sample::<f32>()));
         },
         error_reporter(Arc::clone(failed)),
         None,
@@ -384,6 +493,40 @@ where
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    #[test]
+    #[ignore = "needs a microphone"]
+    fn the_default_microphone_opens_directly_too() {
+        let mut mic = Recorder::open_default_directly().unwrap();
+        mic.start();
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        assert!(mic.len() > mic.sample_rate() as usize / 4, "only {} samples", mic.len());
+        assert!(mic.direct.is_some() && !mic.default_moved() && !mic.failed());
+        mic.direct = Some("Another microphone".into());
+        assert!(mic.default_moved());
+    }
+
+    #[test]
+    fn a_long_gap_reopens_the_microphone_but_isnt_unplugged() {
+        let mic = Recorder::pretend();
+        assert!(!mic.failed() && !mic.unplugged());
+        mic.slept.store(true, Ordering::SeqCst); // sound came back after a long gap
+        assert!(mic.failed() && !mic.unplugged());
+        mic.slept.store(false, Ordering::SeqCst);
+        mic.pulse.beat(Pulse::now_ms() - 2 * TOO_LONG_MS); // nothing for a while
+        assert!(mic.failed() && !mic.unplugged());
+        mic.failed.store(true, Ordering::SeqCst);
+        assert!(mic.unplugged());
+    }
+
+    #[test]
+    fn two_microphones_with_one_name_can_be_told_apart() {
+        let names = |n: &[&str]| super::told_apart(n.iter().map(|s| s.to_string()).collect());
+        assert_eq!(names(&["USB", "Headset"]), ["USB", "Headset"]);
+        assert_eq!(names(&["USB", "Headset", "USB", "USB"]), ["USB", "Headset", "USB (2)", "USB (3)"]);
+        let odd = names(&["USB", "USB", "USB (2)"]);
+        assert!(odd[0] != odd[1] && odd[1] != odd[2] && odd[0] != odd[2], "{odd:?}");
+    }
 
     #[test]
     fn a_microphone_that_slept_is_noticed() {
@@ -453,6 +596,21 @@ mod tests {
         assert!(!needs_reopen(&rec(vec![0.1; 16_000]), one_s), "what was heard is typed, even if the microphone then went");
     }
     use super::*;
+
+    #[test]
+    fn the_last_sound_ends_its_own_recording_and_never_starts_the_next() {
+        let tape = Tape::default();
+        tape.start(100);
+        tape.hear([0.1, 0.1].into_iter());
+        let preview = Tape::lock(&tape.kept); // a preview is copying as the last sound comes in
+        tape.hear([0.9, 0.9].into_iter());
+        drop(preview);
+        assert_eq!(tape.stop(), [0.1, 0.1, 0.9, 0.9], "the end is there");
+        tape.hear([0.5].into_iter()); // between dictations nothing is kept
+        tape.start(100);
+        tape.hear([0.2].into_iter());
+        assert_eq!(tape.stop(), [0.2], "nothing from before");
+    }
 
     #[test]
     fn no_device_is_an_error_not_a_panic() {

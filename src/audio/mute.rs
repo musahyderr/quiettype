@@ -44,17 +44,18 @@ unsafe fn find_by_name(devices: &IMMDeviceEnumerator, name: &str) -> anyhow::Res
     // SAFETY: COM calls on live objects; the name string is freed after copying.
     unsafe {
         let all = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+        let (mut mics, mut names) = (Vec::new(), Vec::new());
         for i in 0..all.GetCount()? {
             let mic = all.Item(i)?;
             let value = mic.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_Device_FriendlyName)?;
             let text = PropVariantToStringAlloc(&value)?;
-            let this = text.to_string().unwrap_or_default();
+            names.push(text.to_string().unwrap_or_default());
             CoTaskMemFree(Some(text.0 as *const _));
-            if this == name {
-                return Ok(mic);
-            }
+            mics.push(mic);
         }
-        anyhow::bail!("No microphone called {name}")
+        // The same names as in the list you pick from.
+        let at = crate::audio::capture::told_apart(names).iter().position(|n| n == name);
+        at.map(|i| mics.swap_remove(i)).with_context(|| format!("No microphone called {name}"))
     }
 }
 

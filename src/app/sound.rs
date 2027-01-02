@@ -38,7 +38,8 @@ pub enum Cue {
 
 /// Plays a cue if sounds are on. Returns at once; the sound plays by itself.
 pub fn play(cue: Cue) {
-    if !is_on() {
+    // Never in the tests: they press a pretend talk key, and it was heard on real speakers.
+    if !is_on() || cfg!(test) {
         return;
     }
     #[cfg(not(windows))]
@@ -190,5 +191,7 @@ mod tests {
         assert!(!is_on());
         play(Cue::Start); // does nothing, and must not fail
         set_on(true);
+        assert!(is_on());
+        set_on(false); // as it was: the other tests share it
     }
 }

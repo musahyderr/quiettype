@@ -392,12 +392,15 @@ fn without_loops(text: &str) -> String {
 
 /// A piece or a preview: just its words (or nothing), no messages.
 fn transcribe_quietly(engine: &mut dyn Transcriber, job: &Job) -> String {
+    let cut = crate::control::was_cut();
     let heard = match prep::prepare(&job.recording) {
         Ok(Some(audio)) => engine.transcribe(&audio).map(|raw| tidy(engine.model_id(), &raw)),
         Ok(None) => Ok(String::new()), // too quiet to be speech
         Err(e) => Err(e),
     };
-    crate::control::take_note(); // a preview may miss a part; only the end counts
+    if job.kind != JobKind::Piece {
+        crate::control::forget_cut(cut); // a preview may miss a part; what is typed may not
+    }
     noted(job.session, heard).unwrap_or_default()
 }
 

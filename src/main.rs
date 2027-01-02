@@ -215,22 +215,26 @@ fn run() -> anyhow::Result<()> {
     let worker_switching = switching.clone();
     let cancelled = Arc::new(AtomicBool::new(false));
     let worker_cancelled = cancelled.clone();
-    let finishing = Arc::new(AtomicBool::new(false));
-    let worker_finishing = finishing.clone();
     // Start/stop sounds: on unless you switched them off in the tray (remembered).
     let settings = db::open(&paths::db_path())?;
+    if mello::autostart::settled() && repo::get_setting(&settings, LOGIN_LATER).ok().flatten().and_then(|v| v.as_bool()) == Some(true) {
+        if let Err(e) = start_at_login(true, &settings) {
+            eprintln!("Couldn't turn on starting at sign-in: {e:#}");
+        }
+    }
     let sounds_on = repo::get_setting(&settings, sound::SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
     sound::set_on(sounds_on);
     let words_on = repo::get_setting(&settings, mello::control::LIVE_WORDS_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
     mello::control::set_live_words(words_on);
+    let cross_out = repo::get_setting(&settings, mello::control::CROSS_OUT_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
+    mello::control::set_cross_out(cross_out);
     let mic = repo::get_setting(&settings, mello::control::MIC_SETTING).ok().flatten().and_then(|v| v.as_str().map(str::to_string));
     mello::control::set_mic_choice(mic);
     let tip_given = repo::get_setting(&settings, mello::control::QUIET_TIP_SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false);
     mello::control::set_quiet_tip_given(tip_given);
     let _worker = pipeline::run_worker(job_rx, swap_rx, engine, move |outcome| {
-        if !matches!(outcome, Outcome::Preview(_)) {
-            worker_finishing.store(false, Ordering::Relaxed);
-        }
+        // Until this is typed and saved, an update waits.
+        let _settling = (!matches!(outcome, Outcome::Preview(_))).then(mello::control::finished);
         if worker_cancelled.load(Ordering::Relaxed) {
             // You clicked the × or pressed Escape: nothing is typed or saved.
             if !matches!(outcome, Outcome::Preview(_)) {
@@ -250,7 +254,9 @@ fn run() -> anyhow::Result<()> {
             return;
         }
         if let Outcome::Preview(text) = &outcome {
-            if mello::control::live_words() && !text.is_empty() {
+            // Not once the recording was called off (you paused): the pill is gone by then.
+            let wanted = mello::control::is_speaking() || mello::control::finishing();
+            if wanted && mello::control::live_words() && !text.is_empty() {
                 worker_notify(AppEvent::Partial(text.clone()));
             }
             return; // still recording: the status stays "listening"
@@ -260,7 +266,11 @@ fn run() -> anyhow::Result<()> {
                 let said = meant.as_ref().filter(|m| m.said != text).map(|m| m.said.clone());
                 let failed = meant.and_then(|m| m.failed).filter(|why| *why != mello::meant::NOT_SURE);
                 let (audio, window) = mello::history::take_audio(session).unzip();
-                if put_text(&text, latency_ms, window.unwrap_or(0), &worker_notify)
+                let crossed = match &said {
+                    Some(said) if mello::control::live_words() && mello::control::cross_out() => mello::meant::left_out_words(said, &text),
+                    _ => Vec::new(),
+                };
+                if put_text(&text, crossed, latency_ms, window.unwrap_or(0), &worker_notify)
                     && let Some(why) = failed
                 {
                     worker_notify(AppEvent::Problem(why.into()));
@@ -293,11 +303,9 @@ fn run() -> anyhow::Result<()> {
             Outcome::Skipped(why) => {
                 mello::history::drop_audio();
                 println!("  skipped: {why}");
-                worker_notify(if why == mello::pipeline::BY_ACCIDENT {
-                    AppEvent::Status(if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle })
-                } else {
-                    AppEvent::Problem(skipped_message(why).to_string())
-                });
+                if why != mello::pipeline::BY_ACCIDENT {
+                    worker_notify(AppEvent::Problem(skipped_message(why).to_string()));
+                }
             }
             Outcome::Failed(e) => {
                 let held = mello::history::drop_audio();
@@ -324,8 +332,8 @@ fn run() -> anyhow::Result<()> {
             }
             Outcome::Preview(_) => {}
         }
-        if mello::control::is_speaking() {
-            return; // you're already speaking again: the pill and the tray show that one
+        if mello::control::is_speaking() || mello::control::finishing() {
+            return; // you've already spoken again: the pill and the tray show that one
         }
         let after = if worker_paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle };
         worker_notify(AppEvent::Status(after));
@@ -358,7 +366,7 @@ fn run() -> anyhow::Result<()> {
         check_card(&notify);
     }
     let _listener = hotkey::spawn_listener(key_tx).context("Couldn't listen for the talk key")?;
-    let control = Control { keys: key_rx, jobs: job_tx, words_file: words_file.clone(), paused: paused.clone(), cancelled: cancelled.clone(), finishing, notify: notify.clone() };
+    let control = Control { keys: key_rx, jobs: job_tx, words_file: words_file.clone(), paused: paused.clone(), cancelled: cancelled.clone(), notify: notify.clone() };
     std::thread::Builder::new().name("control".into()).spawn(move || control.run())?;
     println!("Ready. Hold {} in any app, speak, and let go. (Quit from the tray icon by the clock.)", hotkey::key_name(hotkey::talk_key()));
 
@@ -434,7 +442,11 @@ fn run() -> anyhow::Result<()> {
                 let _ = repo::set_setting(&settings, QUIET_TIP_OPEN, &json!(true));
                 println!("  tip: the microphone has been quiet for several dictations");
                 if let Some(p) = &pill {
-                    p.show_problem("Your microphone is quiet. Open Quiet Type from the tray to turn it up.");
+                    p.show_problem(if cfg!(windows) {
+                        "Your microphone is quiet. Open Quiet Type from the tray to turn it up."
+                    } else {
+                        "Your microphone is quiet. Turn it up in your computer's sound settings."
+                    });
                 }
                 if let Some(w) = &app_window {
                     w.send(&json!({ "quiet_tip": true, "mics": mic_state() }));
@@ -477,9 +489,9 @@ fn run() -> anyhow::Result<()> {
                     p.show_partial(&text);
                 }
             }
-            Event::UserEvent(AppEvent::Typed(text)) => {
+            Event::UserEvent(AppEvent::Typed(said)) => {
                 if let Some(p) = pill.as_ref().filter(|_| !mello::control::is_speaking() && !cancelled.load(Ordering::Relaxed)) {
-                    p.show_typed(&text);
+                    p.show_typed(&said);
                 }
             }
             Event::UserEvent(AppEvent::TidyState) => {
@@ -496,7 +508,7 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::GetTidy)) => {
-                if mello::meant::model_file().is_none() && !switching.swap(true, Ordering::SeqCst) {
+                if (mello::meant::model_file().is_none() || mello::meant::outdated()) && !switching.swap(true, Ordering::SeqCst) {
                     mello::download::clear_voice_stop();
                     get_tidy(&switching, &notify);
                 } else {
@@ -569,6 +581,10 @@ fn run() -> anyhow::Result<()> {
                 let _ = repo::set_setting(&settings, mello::control::LIVE_WORDS_SETTING, &json!(on));
                 println!("Words in the pill {}.", if on { "on" } else { "off" });
             }
+            Event::UserEvent(AppEvent::Window(Request::CrossOut { on })) => {
+                mello::control::set_cross_out(on);
+                let _ = repo::set_setting(&settings, mello::control::CROSS_OUT_SETTING, &json!(on));
+            }
             Event::UserEvent(AppEvent::Window(Request::Ready)) => {
                 if let Some(w) = &app_window {
                     let mut all = everything(&settings, &about, &words_file, status_now);
@@ -584,17 +600,23 @@ fn run() -> anyhow::Result<()> {
                     all["voice_failed"] = json!(voice_trouble());
                     all["voice_busy"] = json!(switching.load(Ordering::SeqCst));
                     w.send(&all);
+                    if mello::history::left_behind() {
+                        w.send(&json!({ "problem": OLD_RECORDING_STAYS })); // after: `all` clears old troubles
+                    }
                     w.show();
                 }
             }
             Event::UserEvent(AppEvent::Saved) => {
                 if let Some(w) = &app_window {
                     w.send(&recent_history(&settings));
+                    if mello::history::left_behind() {
+                        w.send(&json!({ "problem": OLD_RECORDING_STAYS }));
+                    }
                 }
             }
             Event::UserEvent(AppEvent::Window(Request::Copy { text })) => {
-                if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
-                    println!("Couldn't copy it: {e}");
+                if let Err(e) = typing::copy_on_request(&text) {
+                    println!("Couldn't copy it: {e:#}");
                     if let Some(w) = &app_window {
                         w.send(&json!({ "copy_failed": true }));
                     }
@@ -778,14 +800,17 @@ fn run() -> anyhow::Result<()> {
                 // install starts with Windows; the switch in Settings turns it off.
                 // Not a private copy: it would come up without its own data folder.
                 let own = std::env::var_os("MELLO_DATA_DIR").is_none();
-                match own.then(|| mello::autostart::set(true)).unwrap_or(Ok(())) {
+                match own.then(|| start_at_login(true, &settings)).unwrap_or(Ok(())) {
                     Ok(()) => println!("Start with Windows: {own}."),
                     Err(e) => eprintln!("Couldn't turn on starting with Windows: {e:#}"),
                 }
                 if let Some(w) = &app_window { w.send(&json!({ "start_with_windows": mello::autostart::is_on() })); }
             }
             Event::UserEvent(AppEvent::Window(Request::StartWithWindows { on })) => {
-                match mello::autostart::set(on) {
+                if on && !mello::autostart::settled() {
+                    notify(AppEvent::Problem(mello::i18n::t("Move Quiet Type to Applications first. It will then open at login by itself.")));
+                }
+                match start_at_login(on, &settings) {
                     Ok(()) => println!("Start with Windows {}.", if on { "on" } else { "off" }),
                     Err(e) => eprintln!("Couldn't change starting with Windows: {e:#}"),
                 }
@@ -945,9 +970,9 @@ fn device_name(device: mello::stt::Device) -> &'static str {
     if device == mello::stt::Device::Gpu { "graphics card" } else { "processor" }
 }
 
-/// A voice from the window, only if it is offered for that language.
+/// A voice from the window, only if it is one the window may list for that language.
 fn voice_to_use(language: &str, model: &str) -> Option<&'static ModelInfo> {
-    setup::offered(language).into_iter().find(|m| m.id == model)
+    setup::choosable(language).into_iter().find(|m| m.id == model)
 }
 
 /// Downloads (if needed), checks and loads a voice, hands it to the worker and remembers the
@@ -1049,6 +1074,7 @@ fn status_name(status: Status) -> &'static str {
 
 fn set_paused(on: bool, paused: &AtomicBool, tray: Option<&Tray>, window: Option<&AppWindow>) -> Status {
     paused.store(on, Ordering::Relaxed);
+    hotkey::set_paused(on);
     println!("{}", if on { "Paused." } else { "Resumed." });
     let status = if on { Status::Paused } else { Status::Idle };
     if let Some(t) = tray {
@@ -1071,6 +1097,8 @@ fn set_sounds(on: bool, settings: &db::Connection, tray: Option<&Tray>, window: 
         w.send(&json!({ "sounds": on }));
     }
 }
+
+const OLD_RECORDING_STAYS: &str = "Couldn't delete an old recording: another program is using it. Quiet Type will try again.";
 
 /// Your recent dictations (newest first) and how many there are in all.
 fn recent_history(conn: &db::Connection) -> serde_json::Value {
@@ -1170,6 +1198,7 @@ fn everything(conn: &db::Connection, about: &About, words_file: &std::path::Path
         "sounds": sound::is_on(),
         "start_with_windows": mello::autostart::is_on(),
         "pill_words": mello::control::live_words(),
+        "cross_out": mello::control::cross_out(),
         "update_auto": mello::update::auto_on(conn),
         "update": mello::update::shown(),
         "mics": mic_state(),
@@ -1289,6 +1318,10 @@ fn get_tidy(switching: &Arc<AtomicBool>, notify: &Notify) {
             let fetched = mello::download::fetch_files(info, &paths::models_dir(), &conn, &mut progress);
             match fetched {
                 Ok(_) => repo::set_setting(&conn, mello::meant::SETTING, &json!(true)).map(|()| true),
+                Err(e) if e.downcast_ref::<mello::download::Stopped>().is_some() && mello::meant::outdated() => {
+                    mello::meant::drop_half_download();
+                    Ok(false)
+                }
                 Err(e) if e.downcast_ref::<mello::download::Stopped>().is_some() => {
                     mello::download::delete_voice(info.id, &paths::models_dir(), &conn).map(|()| false)
                 }
@@ -1298,7 +1331,10 @@ fn get_tidy(switching: &Arc<AtomicBool>, notify: &Notify) {
         TIDY_PERCENT.store(if fetched.is_err() { DOWNLOAD_FAILED } else { NO_DOWNLOAD }, Ordering::Relaxed);
         switching.store(false, Ordering::SeqCst);
         match fetched {
-            Ok(true) => set_tidy(true, &switching, &notify),
+            Ok(true) => {
+                set_tidy(false, &switching, &notify); // lets go of the older one, if it was in use
+                set_tidy(true, &switching, &notify)
+            }
             Ok(false) => println!("Stopped downloading {}.", info.display_name),
             Err(e) => println!("Couldn't download {}: {e:#}", info.display_name),
         }
@@ -1333,12 +1369,16 @@ fn tidy_state() -> serde_json::Value {
         State::Ready => "ready",
         State::Failed => "failed",
     };
+    if mello::meant::outdated() {
+        let size = setup::megabytes(mello::meant::SMALL.total_bytes());
+        return json!({ "state": state, "newer": true, "size": size, "failed": percent == DOWNLOAD_FAILED });
+    }
     json!({ "state": state })
 }
 
 /// Types the text into the app in front, or leaves it to paste where typing can't work, and
-/// tells the pill how it went. True when the text was typed.
-fn put_text(text: &str, latency_ms: u64, window: isize, notify: &Notify) -> bool {
+/// tells the pill how it went (`crossed`: see `AppEvent::Typed`). True when the text was typed.
+fn put_text(text: &str, crossed: Vec<(String, bool)>, latency_ms: u64, window: isize, notify: &Notify) -> bool {
     // What you dictate is never written to the log, unless you ask for it while testing.
     let shown = if std::env::var_os("MELLO_SHOW_WORDS").is_some() { text.to_string() } else { format!("{} letters", text.chars().count()) };
     // You went to another window while it was working: your words don't belong there.
@@ -1346,7 +1386,8 @@ fn put_text(text: &str, latency_ms: u64, window: isize, notify: &Notify) -> bool
         match typing::copy_for_you(text) {
             Ok(()) => {
                 println!("  copied (another window is in front): {shown}");
-                notify(AppEvent::Problem(mello::i18n::t("You switched to another window, so your words are copied: press Ctrl+V where you want them.")));
+                let said = mello::i18n::t("You switched to another window, so your words are copied: press Ctrl+V where you want them.");
+                notify(AppEvent::Problem(if cfg!(target_os = "macos") { said.replace("Ctrl+V", "Cmd+V") } else { said }));
             }
             Err(e) => notify(AppEvent::Problem(format!("Couldn't copy it: {e:#}"))),
         }
@@ -1363,10 +1404,10 @@ fn put_text(text: &str, latency_ms: u64, window: isize, notify: &Notify) -> bool
         }
         return false;
     }
-    match typing::type_text(text) {
+    // The pill says Done as soon as your words are in, not after your clipboard is back too.
+    match typing::type_text(text, || notify(AppEvent::Typed(crossed))) {
         Ok(()) => {
             println!("  typed in {latency_ms} ms: {shown}");
-            notify(AppEvent::Typed(text.to_string()));
             true
         }
         Err(e) => {
@@ -1387,6 +1428,16 @@ fn voice_trouble() -> Option<String> {
 }
 fn set_voice_trouble(why: Option<String>) {
     *VOICE_TROUBLE.lock().unwrap_or_else(|e| e.into_inner()) = why;
+}
+
+/// Set when Quiet Type should start at sign-in but ran from a Mac's disk image, which won't be
+/// there then: it is done the first time it runs from where it is installed.
+const LOGIN_LATER: &str = "start_at_login_later";
+fn start_at_login(on: bool, settings: &db::Connection) -> anyhow::Result<()> {
+    let later = on && !mello::autostart::settled();
+    repo::set_setting(settings, LOGIN_LATER, &json!(later))?;
+    anyhow::ensure!(!later, "Quiet Type isn't installed yet: it runs from a temporary place");
+    mello::autostart::set(on)
 }
 
 /// The saved background-motion choice (see FX in ui/app.html).

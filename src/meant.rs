@@ -25,23 +25,35 @@ use crate::words::{self, WordList};
 
 /// Our own small model, taught for this one job from Qwen3.5 0.8B. A fifth of the size of
 /// `MODEL`, three times as fast, and nearly as good. The only one the app uses.
-pub static SMALL: ModelInfo = ModelInfo {
+pub static SMALL: ModelInfo = SMALL_INFO;
+const SMALL_INFO: ModelInfo = ModelInfo {
     id: "our-small-model",
     family: "tidy",
     languages: &[],
     display_name: "Tidy Up",
     blurb: "Turns what you say into what you meant.",
     licence: "Apache 2.0",
-    credit: "Taught by Quiet Type from Qwen3.5 0.8B by the Qwen team at Alibaba Cloud, partly with Disfl-QA by Google (CC BY 4.0).",
+    credit: "Taught by Quiet Type from Qwen3.5 0.8B by the Qwen team at Alibaba Cloud, partly with Disfl-QA by Google and MASSIVE by Amazon, which builds on SLURP (all CC BY 4.0).",
     source_url: "https://huggingface.co/musahyderr/tidy-up",
     weight: Weight::Light,
     recommended_for: &[],
+    files: &[ModelFile {
+        name: "tidy-up-6.gguf",
+        url: "https://huggingface.co/musahyderr/tidy-up/resolve/f14fe3720bdc1c9305502e7a94d0bce3c1c6327b/tidy-up-6.gguf",
+        size_bytes: 509_828_416,
+        sha256: "ccb18ea3fcde5f170a952644496ea5377cb80fd0e63fef2ecb157b2ef27434be",
+    }],
+};
+
+/// The Tidy Up that came with 1.2.0. Whoever has it keeps it until they fetch the one above.
+static BEFORE: ModelInfo = ModelInfo {
     files: &[ModelFile {
         name: "tidy-up-5.gguf",
         url: "https://huggingface.co/musahyderr/tidy-up/resolve/7fb82b905e24c57eff7249d10fd0efb52d6ea6df/tidy-up-5.gguf",
         size_bytes: 509_803_808,
         sha256: "a2cf2deceaa01681cdea8f51f238432e54631e99f9f587cf9044dded49007054",
     }],
+    ..SMALL_INFO
 };
 
 /// The big model ours was measured against. The app no longer uses or offers it.
@@ -236,10 +248,10 @@ fn turn_within(limit: Duration, said: &str, ask: &Ask, app: Option<&str>, ahead:
     let tidied = first.and_then(|first| {
         let Some(wrong) = problem(&fixed, &first, names) else { return Ok(first) };
         if late() {
-            anyhow::ensure!(wrong.how_bad == HowBad::Small, "no time left to try again: {}", wrong.text);
+            anyhow::ensure!(wrong.how_bad == HowBad::Small, "no time left to try again");
             return Ok(first);
         }
-        println!("  tidying again: {}", wrong.text);
+        println!("  tidying again"); // not why: that can quote your names and numbers
         let second = rewrite(Some(Retry { answer: &first, problem: &wrong.text }))?;
         let (better, left) = match problem(&fixed, &second, names) {
             None => return Ok(second),
@@ -249,11 +261,12 @@ fn turn_within(limit: Duration, said: &str, ask: &Ask, app: Option<&str>, ahead:
             Some(still) => (second, still),
         };
         // Something small may still be missing: far better than a page of rambling.
-        anyhow::ensure!(left.how_bad == HowBad::Small, "{}", left.text);
+        anyhow::ensure!(left.how_bad == HowBad::Small, "the second try wasn't right either");
         Ok(better)
     });
     match tidied {
-        Ok(text) => (with_its_ending(&fixed, text.trim()), Meant { said: said.to_string(), failed: None }),
+        // A Hindi sentence ends with its own stop, never two.
+        Ok(text) => (without_run_up(&without_stumbles(&with_its_ending(&fixed, text.trim()))).replace("।.", "।"), Meant { said: said.to_string(), failed: None }),
         Err(e) => {
             println!("  couldn't tidy it: {e:#}");
             exact(Some(NOT_SURE))
@@ -269,6 +282,56 @@ fn is_maths(said: &str) -> bool {
     let count = |of: &[&str]| words.iter().filter(|w| of.contains(&w.text.as_str())).count();
     let telling = count(&TELLING);
     telling >= 2 || telling == 1 && count(&BESIDE) >= 1
+}
+
+/// What you said, word by word, with `true` for each word Tidy Up left out, so the pill can cross
+/// it out. Empty when nothing was left out. A word that only came back written another way
+/// ("five" as "5") isn't crossed out: you'd think it was gone.
+pub fn left_out_words(said: &str, typed: &str) -> Vec<(String, bool)> {
+    let bare = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let a: Vec<String> = words.iter().map(|w| bare(w)).collect();
+    let b: Vec<String> = typed.split_whitespace().map(bare).filter(|w| !w.is_empty()).collect();
+    // The longest run of words the two share, in order.
+    let wide = b.len() + 1;
+    let mut best = vec![0u16; (a.len() + 1) * wide];
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            best[i * wide + j] = if a[i - 1] == b[j - 1] {
+                best[(i - 1) * wide + j - 1] + 1
+            } else {
+                best[(i - 1) * wide + j].max(best[i * wide + j - 1])
+            };
+        }
+    }
+    let mut out = vec![false; a.len()];
+    let (mut i, mut j) = (a.len(), b.len());
+    // Between two shared words: what you said there, and how many new words were typed instead.
+    let (mut gap, mut new) = (Vec::new(), 0);
+    loop {
+        let shared = i > 0 && j > 0 && a[i - 1] == b[j - 1];
+        if shared || (i == 0 && j == 0) {
+            for k in gap.drain(..) {
+                let sound: &String = &a[k];
+                out[k] = !sound.is_empty() && (new == 0 || ["um", "uh", "uhm", "er", "erm", "hmm"].contains(&sound.as_str()));
+            }
+            new = 0;
+            if !shared {
+                break;
+            }
+            (i, j) = (i - 1, j - 1);
+        } else if j == 0 || (i > 0 && best[(i - 1) * wide + j] >= best[i * wide + j - 1]) {
+            i -= 1;
+            gap.push(i);
+        } else {
+            j -= 1;
+            new += 1;
+        }
+    }
+    if !out.contains(&true) {
+        return Vec::new();
+    }
+    words.into_iter().map(str::to_string).zip(out).collect()
 }
 
 // ---- Starting while you talk ----
@@ -439,7 +502,8 @@ fn split_words(text: &str) -> Vec<Word> {
     for (i, &c) in chars.iter().enumerate() {
         let digit = |j: Option<usize>| j.and_then(|j| chars.get(j)).is_some_and(|c| c.is_ascii_digit());
         let inside_number = digit(i.checked_sub(1)) && digit(Some(i + 1));
-        if c.is_alphanumeric() || c == '\'' || (c == '.' && inside_number) {
+        // Hindi joins its letters with marks that aren't letters themselves (् and ़).
+        if c.is_alphanumeric() || matches!(c, '\'' | '\u{93c}' | '\u{94d}') || (c == '.' && inside_number) {
             now.push(c);
         } else if c == ',' && inside_number {
             // 1,000 is one number
@@ -500,6 +564,9 @@ fn problem(said: &str, meant: &str, names: &[String]) -> Option<Problem> {
     // "What do you mean" is a question, not a slip like "I mean".
     if s.windows(3).any(|w| w[0].text == "do" && w[1].text == "you" && w[2].text == "mean") && !has_like(&m, "mean") {
         return limit("They asked what someone means, and you left that out.");
+    }
+    if no_was_lost(&s, &m) {
+        return limit("They said what not to do, and you left that out.");
     }
     let changed_mind = changed_mind(&s);
     // "I agree" that came back as "I disagree", or a "not" nobody said.
@@ -596,6 +663,10 @@ fn with_its_ending(said: &str, meant: &str) -> String {
     /// Ways to finish that say nothing new ("if that makes sense", "you know what I mean").
     const TRAILING_OFF: [&str; 12] = ["know", "mean", "makes", "make", "sense", "guess", "think", "thanks", "thank", "please", "right", "basically"];
     const TAKEN_BACK: [&str; 7] = ["forget", "ignore", "scratch", "strike", "sorry", "leave", "remove"];
+    const NO_WAIT: [&str; 19] = [
+        "non", "não", "nao", "nahin", "nahi", "नहीं", "नही", "espera", "perdón", "digo", "attends", "pardon", "enfin", "desculpa", "aliás",
+        "ruko", "रुको", "सॉरी", "अरे",
+    ];
     const JOINS: [&str; 14] = ["and", "but", "or", "so", "because", "if", "when", "while", "with", "for", "to", "that", "which", "then"];
     let plain = |w: &str| w.to_lowercase().replace('’', "'").trim_matches(|c: char| !c.is_alphanumeric()).to_string();
     let spoken: Vec<(&str, String)> = said.split_whitespace().map(|w| (w, plain(w))).filter(|(_, p)| !["", "um", "uh", "uhm", "umm", "er", "hmm"].contains(&p.as_str())).collect();
@@ -613,7 +684,13 @@ fn with_its_ending(said: &str, meant: &str) -> String {
     let new = telling.iter().filter(|w| !has_like(&typed_words, w)).count();
     // Taken back halfway ("no, make it Friday"), also when the "no" comes first.
     let from_before = split_words(&spoken[at + 2..].iter().map(|(w, _)| *w).collect::<Vec<_>>().join(" "));
-    if rest.len() < 4 || telling.len() < 2 || new == 0 || changed_mind(&from_before) || words.iter().any(|w| TAKEN_BACK.contains(&w.text.as_str())) {
+    // "…and then tell me what you think" has few telling words, but it is a request.
+    let asks = words.windows(2).take(4).any(|w| w[0].text == "tell" && w[1].text == "me") && !has_like(&typed_words, "tell");
+    if rest.len() < 4 || !asks && (telling.len() < 2 || new == 0) || changed_mind(&from_before) || words.iter().any(|w| TAKEN_BACK.contains(&w.text.as_str())) {
+        return meant.to_string();
+    }
+    // The same in the other languages it tidies: "…pour lundi, non attends, mets trois".
+    if spoken[at + 2..].iter().take(3).any(|(_, p)| NO_WAIT.contains(&p.as_str())) {
         return meant.to_string();
     }
     let mut ending = rest.iter().map(|(w, _)| *w).collect::<Vec<_>>().join(" ");
@@ -629,6 +706,86 @@ fn with_its_ending(said: &str, meant: &str) -> String {
     println!("  put back the ending ({} words)", rest.len());
     let stop = if ending.ends_with(['.', '!', '?']) { "" } else { "." };
     format!("{start} {}{stop}", ending.trim_end_matches(','))
+}
+
+/// "The, the kitchen tap", "It was, it was really good": the voice writes a comma where you
+/// stumbled, and the small model then takes the repeat for something you meant. Only small words
+/// that nobody repeats on purpose go: "no, no", "very, very" and "if you need it, it is there" stay.
+fn without_stumbles(text: &str) -> String {
+    // These can't end a thought, so a comma and the same word again is always a stumble.
+    const ANYWHERE: [&str; 21] = [
+        "the", "a", "an", "my", "our", "your", "their", "and", "but", "or", "if", "because", "about", "i'm", "it's", "that's", "there's",
+        "we're", "you're", "they're", "what's",
+    ];
+    // These can ("so do I, I think", "if it was, it was late"): only where a thought begins.
+    const WHO: [&str; 9] = ["i", "you", "he", "she", "it", "we", "they", "this", "there"];
+    const DOES: [&str; 15] =
+        ["is", "was", "are", "were", "am", "can", "could", "will", "would", "should", "have", "has", "had", "did", "do"];
+    const BEFORE: [&str; 6] = ["and", "but", "so", "because", "think", "then"];
+    let mut words: Vec<String> = text.split_inclusive(char::is_whitespace).map(str::to_string).collect();
+    let bare = |w: &str| w.trim().to_lowercase().replace('’', "'");
+    let mut at = 0;
+    while at < words.len() {
+        let begins = at == 0 || {
+            let before = bare(&words[at - 1]);
+            words[at - 1].contains('\n') || before.ends_with(['.', '!', '?']) || BEFORE.contains(&before.trim_end_matches(','))
+        };
+        let stumble = [2, 1].into_iter().find(|&n| {
+            // Something must follow: "I can, I can!" is said on purpose.
+            if at + 2 * n >= words.len() || words[at..at + 2 * n].iter().any(|w| w.contains('\n')) {
+                return false;
+            }
+            let first: Vec<String> = words[at..at + n].iter().map(|w| bare(w)).collect();
+            let mut again: Vec<String> = words[at + n..at + 2 * n].iter().map(|w| bare(w)).collect();
+            // "I, I, I want": the second has its own comma, and a third follows.
+            if again == first && words.get(at + 2 * n..at + 3 * n).is_some_and(|third| third.iter().map(|w| bare(w)).collect::<Vec<_>>().join(" ") + "," == first.join(" ")) {
+                again[n - 1].pop();
+            }
+            let Some(said) = first.join(" ").strip_suffix(',').map(str::to_string) else { return false };
+            let small = match again.as_slice() {
+                // "Plan A, a good one": that A is a name.
+                [w] => (ANYWHERE.contains(&w.as_str()) && (begins || !words[at].starts_with("A,"))) || (begins && WHO.contains(&w.as_str())),
+                [a, b] => begins && [(a, b), (b, a)].iter().any(|(x, y)| WHO.contains(&x.as_str()) && DOES.contains(&y.as_str())),
+                _ => false,
+            };
+            small && said == again.join(" ")
+        });
+        match stumble {
+            Some(n) => {
+                if !words[at + 2 * n - 1].contains(',') {
+                    words[at + n - 1] = words[at + n - 1].replacen(',', "", 1);
+                }
+                words.drain(at + n..at + 2 * n);
+            }
+            None => at += 1,
+        }
+    }
+    words.concat()
+}
+
+/// "Right so make the…", "Hey testing okay so can you…": a run-up of two or more such words that
+/// ends in "so" says nothing. A single "So" or "Okay" stays: that can be how you talk.
+fn without_run_up(meant: &str) -> String {
+    const RUN_UP: [&str; 10] = ["okay", "ok", "so", "right", "alright", "hey", "testing", "yeah", "well", "um"];
+    let (mut words, mut end, mut at) = (0, 0, 0);
+    for w in meant.split_inclusive(char::is_whitespace) {
+        let bare = w.trim().trim_end_matches(',').to_lowercase();
+        if !RUN_UP.contains(&bare.as_str()) || w.contains('\n') {
+            break;
+        }
+        (words, at) = (words + 1, at + w.len());
+        if bare == "so" && words >= 2 {
+            end = at;
+        }
+    }
+    let rest = &meant[end..];
+    // "So far", "so much": that "so" belongs to what follows.
+    let next = rest.split_whitespace().next().unwrap_or_default().to_lowercase();
+    if end == 0 || rest.split_whitespace().count() < 3 || ["far", "much", "many", "long", "good", "sorry"].contains(&next.as_str()) {
+        return meant.to_string();
+    }
+    let first = rest.chars().next().unwrap_or_default();
+    first.to_uppercase().collect::<String>() + &rest[first.len_utf8()..]
 }
 
 /// How many of the numbers and telling words that were said are gone from `meant`.
@@ -716,6 +873,93 @@ fn turned_around(said: &[Word], meant: &str) -> bool {
         out
     };
     facts(said, &m) != facts(&m, said)
+}
+
+/// The words one language says no with. (English has its own, finer checks.)
+struct Noes {
+    /// Words that say no.
+    no: &'static [&'static str],
+    /// Words that say no to the very next word ("sin huevos", "sem ovo").
+    without: &'static [&'static str],
+    /// One of these must be there too, where a "no" word also exists in English. Empty: no need.
+    told_by: &'static [&'static str],
+    /// Words that may go without changing what was meant.
+    fillers: &'static [&'static str],
+    /// Words that take something back.
+    taken_back: &'static [&'static str],
+}
+
+const NOES: [Noes; 5] = [
+    Noes { // Spanish
+        no: &["no", "nunca", "jamás", "tampoco", "sin"],
+        without: &["sin"],
+        told_by: &["el", "la", "los", "las", "que", "para", "una", "del", "al", "por", "en", "de", "lo", "le", "mi", "tu", "es", "está"],
+        fillers: &["eh", "pues", "este", "bueno", "o", "sea", "ah", "mmm", "vale", "a", "ver", "digo", "y", "el", "la", "los", "las", "un", "una"],
+        taken_back: &["no", "espera", "perdón", "mejor", "digo", "corrijo"],
+    },
+    Noes { // Portuguese
+        no: &["não", "nunca", "jamais", "nem", "sem"],
+        without: &["sem"],
+        told_by: &[],
+        fillers: &["hum", "é", "né", "tipo", "então", "bom", "ah", "assim", "e", "o", "a", "os", "as", "um", "uma"],
+        taken_back: &["não", "espera", "desculpa", "aliás", "melhor", "verdade", "digo"],
+    },
+    Noes { // French
+        no: &["pas", "jamais", "aucun", "aucune", "sans"],
+        without: &["sans"],
+        told_by: &[],
+        fillers: &["euh", "ben", "bah", "du", "coup", "en", "fait", "bon", "alors", "voilà", "ah", "hein", "et", "le", "la", "les", "un", "une", "ne"],
+        taken_back: &["non", "attends", "pardon", "plutôt", "enfin", "désolé"],
+    },
+    Noes { // Hindi. "न" is left out: "है न" only asks for a yes.
+        no: &["नहीं", "नही", "मत", "बिना"],
+        without: &[],
+        told_by: &[],
+        fillers: &["अम्म", "मतलब", "अच्छा", "वो", "अरे", "यार", "तो", "हाँ", "और", "उम"],
+        taken_back: &[],
+    },
+    Noes { // Hindi in English letters
+        no: &["nahin", "nahi", "mat", "bina"],
+        without: &[],
+        told_by: &["hai", "hain", "ko", "ka", "ki", "ke", "se", "mein", "karna", "karo", "kar", "aur", "ho", "main"],
+        fillers: &["um", "uh", "matlab", "achchha", "are", "yaar", "to", "haan", "aur", "vo"],
+        taken_back: &[],
+    },
+];
+
+/// Did a "no" in Spanish, Portuguese, French, Hindi or Hinglish get lost (or appear from nowhere)?
+/// "No llames al casero" once came back as "Llames al casero".
+/// These words also take things back ("el martes, no, el jueves"), and then they should go. The
+/// difference: something else they said goes with them. If everything but the "no" is still
+/// there, it wasn't a change of mind.
+fn no_was_lost(said: &[Word], meant: &[Word]) -> bool {
+    // French joins small words on: "n'appelle" is "appelle", "l'école" is "école".
+    let apart = |words: &[Word]| -> Vec<Word> {
+        words.iter().map(|w| match w.text.split_once('\'') {
+            Some((a, b)) if b.chars().count() > 2 && (a.chars().count() == 1 || a == "qu") => Word { text: b.to_string() },
+            _ => Word { text: w.text.clone() },
+        }).collect()
+    };
+    let (said, meant) = (&apart(said)[..], &apart(meant)[..]);
+    let has = |words: &[Word], of: &[&str]| words.iter().any(|w| of.contains(&w.text.as_str()));
+    let same = |w: &str| if w.chars().count() < 4 { meant.iter().any(|m| m.text == w) } else {
+        // Three letters: verbs change their endings with a "no" ("no pagues", "paga").
+        let stem: String = w.chars().take(3).collect();
+        meant.iter().any(|m| m.text.starts_with(&stem))
+    };
+    NOES.iter().any(|l| {
+        if !l.told_by.is_empty() && !has(said, l.told_by) {
+            return false;
+        }
+        let (spoken, kept) = (has(said, l.no), has(meant, l.no) || meant.iter().any(|w| is_negative(&w.text)));
+        if !spoken {
+            return has(meant, l.no) && !said.iter().any(|w| is_negative(&w.text));
+        }
+        let all_there = || said.iter().map(|w| w.text.as_str()).filter(|w| !l.no.contains(w) && !l.fillers.contains(w)).all(same);
+        let thing_lost = || !has(said, l.taken_back)
+            && said.windows(2).any(|p| l.without.contains(&p[0].text.as_str()) && !l.without.contains(&p[1].text.as_str()) && !l.fillers.contains(&p[1].text.as_str()) && !same(&p[1].text));
+        !kept && all_there() || thing_lost()
+    })
 }
 
 fn is_negative(w: &str) -> bool {
@@ -837,7 +1081,22 @@ pub fn ask(words_file: &Path) -> Option<Ask> {
 /// The model in use: Tidy Up, if it is here.
 pub fn in_use() -> Option<&'static ModelInfo> {
     crate::llama::program()?;
-    Some(&SMALL).filter(|info| file_of(info).is_file())
+    newest(&crate::paths::models_dir())
+}
+
+/// The newest Tidy Up in the folder of voices.
+fn newest(models: &Path) -> Option<&'static ModelInfo> {
+    [&SMALL, &BEFORE].into_iter().find(|info| models.join(info.id).join(info.files[0].name).is_file())
+}
+
+/// Is the one in use the older one, so that there is a newer one to fetch?
+pub fn outdated() -> bool {
+    in_use().is_some_and(|info| info.files[0].name == BEFORE.files[0].name)
+}
+
+/// Throws away a download that was stopped, and leaves the older Tidy Up alone.
+pub fn drop_half_download() {
+    let _ = std::fs::remove_file(file_of(&SMALL).with_extension("gguf.part"));
 }
 
 /// A copy of Tidy Up's file kept elsewhere on this computer (`MELLO_TIDY_FILE`, for the private
@@ -929,6 +1188,10 @@ pub fn load() -> anyhow::Result<()> {
     let loaded = in_use().context("its file is gone").and_then(|info| {
         let file = file_of(info);
         crate::download::verify_counting(&file, info.files[0].sha256, &mut |_| {})?;
+        if info.files[0].name == SMALL.files[0].name {
+            // The one it replaces isn't needed any more. (Still held by something: next time.)
+            let _ = std::fs::remove_file(file_of(&BEFORE));
+        }
         println!("Tidying with {}.", info.display_name);
         Model::start(&file)
     });
@@ -1173,6 +1436,26 @@ Write only the finished message.",
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_words_left_out_are_found() {
+        let crossed = |said: &str, typed: &str| {
+            left_out_words(said, typed).into_iter().filter(|(_, out)| *out).map(|(w, _)| w).collect::<Vec<_>>().join(" ")
+        };
+        for (said, typed, out) in [
+            ("um let's meet on Thursday no wait Friday at noon", "Let's meet on Friday at noon.", "um Thursday no wait"),
+            ("the report is ready so can you can you check it", "The report is ready so can you check it?", "can you"),
+            ("Um, see you at five", "See you at 5.", "Um,"),
+            ("see you at five", "See you at 5.", ""),
+            ("um five of us are coming", "5 of us are coming.", "um"),
+            ("see you tomorrow", "See you tomorrow!", ""),
+            ("call me on Monday I mean Tuesday", "Call me on Tuesday.", "Monday I mean"),
+            ("", "", ""),
+        ] {
+            assert_eq!(crossed(said, typed), out, "{said}");
+        }
+        assert_eq!(left_out_words("um hello there", "Hello there.").len(), 3, "the kept words come along");
+    }
+
     /// A pretend model: gives these answers in turn and remembers what it was told.
     struct Says(Mutex<Vec<&'static str>>, Mutex<Vec<String>>);
     impl Rewrite for Says {
@@ -1217,8 +1500,26 @@ mod tests {
     }
 
     #[test]
+    fn the_older_tidy_up_keeps_working_until_the_new_one_is_here() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = || newest(dir.path()).map(|info| info.files[0].name);
+        assert_eq!(name(), None);
+        assert_eq!(SMALL.id, BEFORE.id, "one folder, so Remove takes both");
+        let put = |info: &ModelInfo, end: &str| {
+            let folder = dir.path().join(info.id);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(format!("{}{end}", info.files[0].name)), b"x").unwrap();
+        };
+        put(&BEFORE, "");
+        put(&SMALL, ".part");
+        assert_eq!(name(), Some("tidy-up-5.gguf"), "half a download doesn't count");
+        put(&SMALL, "");
+        assert_eq!(name(), Some("tidy-up-6.gguf"));
+    }
+
+    #[test]
     fn our_model_gets_its_own_short_instructions() {
-        assert!(is_ours(&file_of(&SMALL)));
+        assert!(is_ours(&file_of(&SMALL)) && is_ours(&file_of(&BEFORE)));
         assert!(!is_ours(&file_of(&MODEL)));
     }
 
@@ -1249,6 +1550,29 @@ mod tests {
         assert_eq!(meant, Meant { said: "um so the the button is broken".into(), failed: None });
         assert_eq!(heard.len(), 1, "asked once");
         assert_eq!(tidy("Yes, please.", &["No."], "").0, "Yes, please.", "too short to tidy");
+    }
+
+    #[test]
+    fn a_stumble_is_written_once_and_what_was_meant_twice_stays() {
+        for (from, to) in [
+            ("The, the kitchen tap is leaking again.", "The kitchen tap is leaking again."),
+            ("It was, it was really good.", "It was really good."),
+            ("I, I, I want to go home.", "I want to go home."),
+            ("Write a poem about, about my cat.", "Write a poem about my cat."),
+            ("Hello.\nCan you, can you call me?", "Hello.\nCan you call me?"),
+            ("He left and, and it’s, it’s raining. We, we stayed.", "He left and it’s raining. We stayed."),
+            ("So I think we should, we should send it.", "So I think we should send it."),
+        ] {
+            assert_eq!(without_stumbles(from), to);
+        }
+        for same in [
+            "No, no, leave it there.", "It is very, very good.", "If you need it, it is there.", "So do I, I think.", "I can, I can!",
+            "If it was, it was late.", "Plan A, a good one, is ready.", "Bye, bye Sam.", "I know that, that is why I asked.", "He had had enough.",
+            "Apples, pears, and figs", "The list:\n- the,\n- the end", "What it is, is a mess.", "Please, please call me.", "", "the,", "  a  b ",
+            "If I were you, you would know.", "É, é muito bom.", "No, no lo sé.",
+        ] {
+            assert_eq!(without_stumbles(same), same);
+        }
     }
 
     #[test]
@@ -1539,6 +1863,82 @@ mod tests {
         assert_eq!(Place::of(Some("WhatsApp.exe")), Place::Chat);
         assert_eq!(Place::of(Some("chrome.exe")), Place::Anywhere);
         assert_eq!(Place::of(None), Place::Anywhere);
+    }
+
+    #[test]
+    fn a_run_up_goes_but_a_plain_so_stays() {
+        for (from, to) in [
+            ("Right so make a mural for the gym.", "Make a mural for the gym."),
+            ("Hey testing, okay so can you check it?", "Can you check it?"),
+            ("Okay, so a bedroom for my daughter.", "A bedroom for my daughter."),
+            ("So I was at the gym.", "So I was at the gym."),
+            ("Okay, do the second one.", "Okay, do the second one."),
+            ("Right so far it works well.", "Right so far it works well."),
+            ("Okay so what?", "Okay so what?"),
+        ] {
+            assert_eq!(without_run_up(from), to);
+        }
+    }
+
+    #[test]
+    fn tell_me_what_you_think_comes_back() {
+        let said = "make the logo for my bakery the most creative thing ever and then tell me what you think";
+        let got = with_its_ending(said, "Make the logo for my bakery the most creative thing ever.");
+        assert_eq!(got, "Make the logo for my bakery the most creative thing ever and then tell me what you think.");
+        // Already there in other words, or taken back: left alone.
+        let there = "Tell me what you think of the most creative thing ever.";
+        assert_eq!(with_its_ending(said, there), there);
+    }
+
+    #[test]
+    fn a_taken_back_ending_stays_away_in_every_language() {
+        for (said, meant) in [
+            ("réserve deux places sur le ferry pour lundi non attends mets trois places plutôt", "Réserve trois places sur le ferry pour lundi."),
+            ("सोमवार की नाव में दो सीट बुक करो नहीं रुको तीन सीट कर दो", "सोमवार की नाव में तीन सीट बुक करो।"),
+            ("Monday ki ferry mein do seats book karo nahin ruko teen seats kar do", "Monday ki ferry mein teen seats book karo."),
+        ] {
+            assert_eq!(with_its_ending(said, meant), meant);
+        }
+        // A real ending still comes back.
+        let said = "réserve trois places sur le ferry pour lundi et préviens Bianca avant midi";
+        assert!(with_its_ending(said, "Réserve trois places sur le ferry pour lundi.").contains("préviens Bianca avant midi"));
+    }
+
+    #[test]
+    fn a_lost_no_is_noticed_in_every_language() {
+        let lost = |said: &str, meant: &str| no_was_lost(&split_words(said), &split_words(meant));
+        for (said, meant) in [
+            ("no llames al casero hasta que yo lea el contrato", "Llames al casero hasta que yo lea el contrato."),
+            ("eh no pagues la factura", "Paga la factura."),
+            ("não ligue para o proprietário", "Ligue para o proprietário."),
+            ("hum sem amendoim e sem ovo no bolo por favor", "Sem amendoim e sem bolo por favor."),
+            ("euh n'appelle pas le propriétaire", "Appelle le propriétaire."),
+            ("मकान मालिक को फोन मत करना", "मकान मालिक को फोन करना।"),
+            ("um landlord ko call mat karna", "Landlord ko call karna."),
+        ] {
+            assert!(lost(said, meant), "{said} -> {meant}");
+        }
+        // A "no" from nowhere is as bad.
+        assert!(lost("landlord ko call karna", "Landlord ko call mat karna."));
+        assert!(lost("ligue para o proprietário", "Não ligue para o proprietário."));
+    }
+
+    #[test]
+    fn a_change_of_mind_may_drop_its_no_in_every_language() {
+        let lost = |said: &str, meant: &str| no_was_lost(&split_words(said), &split_words(meant));
+        for (said, meant) in [
+            ("quedamos el martes no espera el jueves a mediodía", "Quedamos el jueves a mediodía."),
+            ("compra dos no tres bolsas de harina", "Compra tres bolsas de harina."),
+            ("precisamos de doze cadeiras não quinze cadeiras", "Precisamos de quinze cadeiras."),
+            ("peins la clôture en vert non peins-la en blanc", "Peins la clôture en blanc."),
+            ("मंगलवार को मिलते हैं नहीं नहीं गुरुवार को", "गुरुवार को मिलते हैं।"),
+            ("Tuesday ko milte hain nahin nahin Thursday ko", "Thursday ko milte hain."),
+            ("sin cacahuetes y sin huevos en la tarta", "Sin cacahuetes y sin huevos en la tarta."),
+            ("no yeah let's do it", "Yeah, let's do it."),
+            ("roll up the yoga mat", "Roll up the yoga mat."),
+        ] {
+            assert!(!lost(said, meant), "{said} -> {meant}");
+        }
     }
 
     /// The real model on a file of `id<TAB>text` lines: MELLO_MEANT_MODEL, MELLO_MEANT_CASES

@@ -24,6 +24,11 @@ static TALK_KEY: AtomicU32 = AtomicU32::new(DEFAULT_KEY);
 /// itself (as Handy-style apps do), so meanwhile the hook stands aside: no dictation starts
 /// and no key is kept from the window.
 static PICKING: AtomicBool = AtomicBool::new(false);
+/// Set while Quiet Type is paused: a talk key that types (P, say) then types again.
+static PAUSED: AtomicBool = AtomicBool::new(false);
+pub fn set_paused(on: bool) {
+    PAUSED.store(on, Ordering::Relaxed);
+}
 /// Set when the talk key turned out to be up although its release never reached us.
 static RELEASED_UNSEEN: AtomicBool = AtomicBool::new(false);
 
@@ -145,7 +150,7 @@ fn cannot_be_talk_key_on(vk: u32, os: Os) -> Option<&'static str> {
         VK_ESCAPE => Some("Esc cancels a dictation, so it can't also start one."),
         0x01..=0x06 => Some("That's a mouse button. Pick a key on the keyboard."),
         // Linux lets an app listen to keys but not keep them from other apps.
-        _ if os == Os::Linux && types_text(vk) => {
+        _ if os == Os::Linux && (types_text(vk) || vk == VK_DELETE) => {
             Some("On Linux the talk key still reaches your apps, so pick one that doesn't type, such as Right Ctrl or F8.")
         }
         _ => None,
@@ -218,6 +223,7 @@ fn key_name_on(vk: u32, os: Os) -> String {
 }
 /// Escape: cancels a dictation (mello only listens; the key still reaches your app).
 const VK_ESCAPE: u32 = 0x1B;
+const VK_DELETE: u32 = 0x2E;
 
 // The four Windows messages a keyboard hook can see.
 const WM_KEYDOWN: u32 = 0x100;
@@ -245,11 +251,14 @@ pub struct KeyState {
     talk_key: u32,
     held: bool,
     chorded: bool,
+    /// Whether this press of the talk key is kept from your apps. Decided as it goes down, so an
+    /// app never gets half a press when you pause or resume in the middle of one.
+    kept: bool,
 }
 
 impl KeyState {
     pub fn new(talk_key: u32) -> Self {
-        Self { talk_key, held: false, chorded: false }
+        Self { talk_key, held: false, chorded: false, kept: true }
     }
 
     /// Switches to another talk key (picked in Settings); forgets any half-finished press.
@@ -257,6 +266,19 @@ impl KeyState {
         if talk_key != self.talk_key {
             *self = Self::new(talk_key);
         }
+    }
+
+    /// One keyboard message: tells `tx` what the talk key did, and answers whether the key is kept
+    /// from your apps. A talk key that normally types is (P, F8, Caps Lock…), unless paused.
+    fn take(&mut self, tx: &std::sync::mpsc::Sender<KeyEvent>, vk: u32, msg: u32, injected: bool, paused: bool) -> bool {
+        let event = self.on(vk, msg, injected);
+        if event == Some(KeyEvent::Down) {
+            self.kept = !paused;
+        }
+        if let Some(event) = event {
+            let _ = tx.send(event);
+        }
+        vk == self.talk_key && !injected && !passes_through(vk) && self.kept
     }
 
     /// Feeds one keyboard message in. Returns an event only when something changed.
@@ -300,19 +322,16 @@ pub(crate) fn feed(state: &mut KeyState, tx: &std::sync::mpsc::Sender<KeyEvent>,
     if RELEASED_UNSEEN.swap(false, Ordering::Relaxed) {
         *state = KeyState::new(talk_key()); // else the next press would look like a held key
     }
-    feed_key(state, tx, (vk, down, injected), talk_key(), aside)
+    feed_key(state, tx, (vk, down, injected), talk_key(), aside, PAUSED.load(Ordering::Relaxed))
 }
 
-/// `feed` with the talk key and "the window is picking" given, so it can be tested.
-fn feed_key(state: &mut KeyState, tx: &std::sync::mpsc::Sender<KeyEvent>, (vk, down, injected): (u32, bool, bool), talk: u32, aside: bool) -> bool {
+/// `feed` with the talk key, "the window is picking" and "paused" given, so it can be tested.
+fn feed_key(state: &mut KeyState, tx: &std::sync::mpsc::Sender<KeyEvent>, (vk, down, injected): (u32, bool, bool), talk: u32, aside: bool, paused: bool) -> bool {
     if aside {
         return false;
     }
     state.set_key(talk);
-    if let Some(event) = state.on(vk, if down { WM_KEYDOWN } else { WM_KEYUP }, injected) {
-        let _ = tx.send(event);
-    }
-    vk == talk && !injected && !passes_through(talk)
+    state.take(tx, vk, if down { WM_KEYDOWN } else { WM_KEYUP }, injected, paused)
 }
 
 #[cfg(target_os = "macos")]
@@ -362,19 +381,16 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
             return unsafe { CallNextHookEx(None, code, wparam, lparam) };
         }
         let talk = TALK_KEY.load(Ordering::Relaxed);
-        HOOK_STATE.with(|cell| {
-            if let Some((state, tx)) = cell.borrow_mut().as_mut() {
-                state.set_key(talk);
-                if RELEASED_UNSEEN.swap(false, Ordering::Relaxed) {
-                    *state = KeyState::new(talk);
-                }
-                if let Some(event) = state.on(kb.vkCode, wparam.0 as u32, injected) {
-                    let _ = tx.send(event);
-                }
+        let keep = HOOK_STATE.with(|cell| {
+            let mut cell = cell.borrow_mut();
+            let Some((state, tx)) = cell.as_mut() else { return false };
+            state.set_key(talk);
+            if RELEASED_UNSEEN.swap(false, Ordering::Relaxed) {
+                *state = KeyState::new(talk);
             }
+            state.take(tx, kb.vkCode, wparam.0 as u32, injected, PAUSED.load(Ordering::Relaxed))
         });
-        // A talk key that normally types (P, F8, Caps Lock…) is kept from your apps.
-        if kb.vkCode == talk && !injected && !passes_through(talk) {
+        if keep {
             return LRESULT(1);
         }
     }
@@ -568,6 +584,8 @@ mod tests {
     fn linux_refuses_keys_that_type_because_it_cant_keep_them() {
         assert!(cannot_be_talk_key_on(0x50, Os::Linux).is_some(), "P would still type");
         assert!(cannot_be_talk_key_on(0x20, Os::Linux).is_some(), "Space");
+        assert!(cannot_be_talk_key_on(VK_DELETE, Os::Linux).is_some(), "Delete would still delete");
+        assert!(cannot_be_talk_key_on(VK_DELETE, Os::Windows).is_none(), "there it is kept from your apps");
         assert!(cannot_be_talk_key_on(VK_RCONTROL, Os::Linux).is_none());
         assert!(cannot_be_talk_key_on(0x77, Os::Linux).is_none(), "F8 types nothing");
         assert!(talk_key_note_on(0x50, Os::Linux).is_none());
@@ -575,19 +593,42 @@ mod tests {
     }
 
     #[test]
+    fn paused_the_talk_key_types_again() {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let p = 0x50;
+        let mut state = KeyState::new(p);
+        let mut key = |down, paused| feed_key(&mut state, &tx, (p, down, false), p, false, paused);
+        assert!(!key(true, true) && !key(true, true) && !key(false, true), "paused: P, held or not, is just P");
+        assert!(key(true, false) && key(false, false), "resumed: kept from your apps");
+        assert!(key(true, false) && key(true, true) && key(false, true), "pausing mid-press: the app never saw it go down");
+        assert!(!key(true, true) && !key(false, false), "resuming mid-press: the app sees it come up too");
+    }
+
+    #[test]
+    fn a_shortcut_with_a_russian_letter_is_no_dictation() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut state = KeyState::new(VK_RCONTROL);
+        let es = keymap::x11_key(0x06d3); // the letter on the C key
+        for (vk, down) in [(VK_RCONTROL, true), (es, true), (es, false), (VK_RCONTROL, false)] {
+            feed_key(&mut state, &tx, (vk, down, false), VK_RCONTROL, false, false);
+        }
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![KeyEvent::Down, KeyEvent::Chord, KeyEvent::Up]);
+    }
+
+    #[test]
     fn a_listener_sends_the_talk_keys_events_and_keeps_typing_keys() {
         let (tx, rx) = std::sync::mpsc::channel();
         let f8 = 0x77;
         let mut state = KeyState::new(f8);
-        assert!(feed_key(&mut state, &tx, (f8, true, false), f8, false), "F8 is kept from your apps");
-        assert!(feed_key(&mut state, &tx, (f8, false, false), f8, false));
+        assert!(feed_key(&mut state, &tx, (f8, true, false), f8, false, false), "F8 is kept from your apps");
+        assert!(feed_key(&mut state, &tx, (f8, false, false), f8, false, false));
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![KeyEvent::Down, KeyEvent::Up]);
-        assert!(!feed_key(&mut state, &tx, (f8, true, true), f8, false), "a program's key is never kept");
+        assert!(!feed_key(&mut state, &tx, (f8, true, true), f8, false, false), "a program's key is never kept");
         assert!(rx.try_recv().is_err(), "and never starts a dictation");
-        assert!(!feed_key(&mut state, &tx, (VK_ESCAPE, true, false), f8, false), "Esc reaches your app");
+        assert!(!feed_key(&mut state, &tx, (VK_ESCAPE, true, false), f8, false, false), "Esc reaches your app");
         assert_eq!(rx.try_recv(), Ok(KeyEvent::Escape));
-        assert!(!feed_key(&mut state, &tx, (VK_RCONTROL, true, false), VK_RCONTROL, false), "Right Ctrl still works as Ctrl");
-        assert!(!feed_key(&mut state, &tx, (f8, true, false), f8, true), "picking a key: stand aside");
+        assert!(!feed_key(&mut state, &tx, (VK_RCONTROL, true, false), VK_RCONTROL, false, false), "Right Ctrl still works as Ctrl");
+        assert!(!feed_key(&mut state, &tx, (f8, true, false), f8, true, false), "picking a key: stand aside");
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![KeyEvent::Down], "only Right Ctrl's press");
     }
 }

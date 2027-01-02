@@ -45,7 +45,8 @@ pub enum AppEvent {
     /// It listens without the key held: a second press (or a click on the pill) finishes.
     HandsFree,
     /// Text that was just typed.
-    Typed(String),
+    /// With your words, each with `true` if Tidy Up left it out; empty when none is to be shown.
+    Typed(Vec<(String, bool)>),
     /// The model behind "Tidy Up" is ready, or couldn't start (the window shows it).
     TidyState,
     /// What you've said so far, while you're still speaking.

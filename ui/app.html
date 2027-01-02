@@ -78,18 +78,20 @@ html[data-os="mac"] .qt-titlebar .name, html[dir="rtl"]:not([data-os="mac"]) .qt
 
 /* ---- The page ---- */
 .qt-scroll { flex: 1; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; overscroll-behavior: contain; }
-/* Past the end the page gives a little, then springs back (see "rubber band"). Its parts move,
-   not the page itself: moving that would change how far it scrolls and cancel the effect. */
-.qt-page.pulled > * { translate: 0 var(--pull); }
+/* Past the end the page gives a little, then springs back (see "rubber band"). Its parts
+   move, not the page itself: moving that would change how far it scrolls and cancel the effect.
+   Each moves as a finished picture, so nothing in it is drawn again on the way. */
+.qt-page > .pulled { will-change: translate; }
 /* The scroll bar melts into the paper: nothing until you point at the page or scroll it, then
    a thin thumb fades in. The page itself fades out under the tabs and above the bottom line. */
-@property --thumb { syntax: "<color>"; inherits: true; initial-value: transparent; }
+/* Not inherited: else every fade would work out the style of the whole page again and again. */
+@property --thumb { syntax: "<color>"; inherits: false; initial-value: transparent; }
 .qt-scroll, .lpick-list, .upd-notes, .w-stage, .w-langs { --thumb: transparent; transition: --thumb .35s; }
 :is(.qt-scroll, .lpick-list, .upd-notes, .w-stage, .w-langs):is(:hover, .scrolling) { --thumb: rgba(21, 25, 31, .2); }
 ::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-button { display: none; }
-::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 99px; border: 4px solid transparent; background-clip: padding-box; min-height: 44px; }
+::-webkit-scrollbar-thumb { --thumb: inherit; background: var(--thumb); border-radius: 99px; border: 4px solid transparent; background-clip: padding-box; min-height: 44px; }
 ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: rgba(21, 25, 31, .45); }
 .tabs, .subtabs, .qt-statusbar { position: relative; z-index: 2; }
 .tabs:has(+ .subtabs[hidden])::after, .subtabs::after, .qt-statusbar::before { content: ""; position: absolute; left: 0; right: 14px; top: 100%; height: 18px; background: linear-gradient(#fff, #fff0); pointer-events: none; }
@@ -180,6 +182,7 @@ kbd { white-space: nowrap; font: 600 14px var(--body); padding: 5px 12px; border
 .upd-notes { white-space: pre-line; font-size: 13.5px; line-height: 1.5; color: var(--soft); margin: 0 0 10px; max-height: 12em; overflow: auto; }
 .upd-msg { margin: 0 0 10px; font-size: 13.5px; }
 .upd-msg:empty { display: none; }
+.upd-path { user-select: text; cursor: text; overflow-wrap: anywhere; }
 .vlist li { align-items: center; }
 .vlist .vb { display: grid; gap: 3px; }
 .vlist .vb small { color: var(--muted, #8a8f9c); font-size: 13.5px; }
@@ -545,7 +548,7 @@ body.welcoming .app { visibility: hidden; }
           <div class="row"><div><div class="t">How you talk</div><div class="d">Pick what suits your hands. Esc always cancels.</div></div>
             <div class="seg" id="talkmode" role="radiogroup" aria-label="How you talk">
               <button data-id="either" role="radio">Hold or tap</button><button data-id="hold" role="radio">Hold</button><button data-id="toggle" role="radio">Press to start and stop</button></div></div>
-          <div class="row" id="tidyrow" data-raw hidden><div><div class="t">Tidy Up <span class="tag" style="margin-left:6px">Our own model</span></div><div class="d">Ramble, repeat yourself, change your mind: it types what you meant. Off: your exact words.</div>
+          <div class="row" id="tidyrow" data-raw hidden><div><div class="t">Tidy Up <span class="tag" style="margin-left:6px">Our own model</span></div><div class="d">Ramble, repeat yourself, change your mind: it types what you meant. Off: your exact words. Made for English, Spanish, Portuguese and French; Hindi is early.</div>
             <div class="d hk-note" id="tidynote" hidden></div></div>
             <div class="hk-pick"><button class="button get" id="tidyget" hidden>Install</button><button class="button ghost" id="tidyx">Remove</button><button class="button ghost" id="tidynames">Your names</button><input type="checkbox" class="switch" id="tidy" aria-label="Tidy Up"></div></div>
           <div class="row"><div><div class="t" id="vname"></div><div class="d" id="vdesc"></div></div><button class="button ghost" data-go="models">Voices</button></div>
@@ -613,6 +616,7 @@ body.welcoming .app { visibility: hidden; }
               <button data-id="auto" role="radio">Auto</button><button data-id="still" role="radio">Still</button></div></div>
           <div class="qt-group-title">The pill</div>
           <div class="row"><div><div class="t">Show your words</div><div class="d">On: your words appear in the pill as you speak. Off: just the silk, then Done.</div></div><input type="checkbox" class="switch" id="pillwords" aria-label="Show your words in the pill"></div>
+          <div class="row"><div><div class="t">Cross out what Tidy Up removes</div><div class="d">The pill shows which words were left out before it closes. Your text is typed first, so you never wait for it.</div></div><input type="checkbox" class="switch" id="crossout" aria-label="Cross out what Tidy Up removes"></div>
           <div class="qt-group-title">Listening</div>
           <div class="row"><div><div class="t">Cancel</div><div class="d">While you speak or while it writes. Nothing is typed.</div></div><kbd>Esc</kbd></div>
           <div class="row"><div><div class="t">Sounds</div><div class="d">A soft note when Quiet Type starts and stops listening.</div></div><input type="checkbox" class="switch" id="sounds" aria-label="Sounds"></div>
@@ -683,6 +687,7 @@ body.welcoming .app { visibility: hidden; }
             <p class="upd-notes" id="updnotes" data-raw></p>
             <div class="vbar" id="updbar" hidden><i id="updfill"></i></div>
             <p class="upd-msg" id="updmsg" aria-live="polite"></p>
+            <p class="upd-msg upd-path" id="updpath" data-raw></p>
             <div class="mic-tip-actions"><button class="button" id="updgo">Update</button><button class="button ghost" id="updpage">See it on GitHub</button></div>
           </div>
           <p class="muted upd-msg" id="updline" aria-live="polite"></p>
@@ -948,6 +953,9 @@ function paintSky() { if (Silk.paint($("sky"), { kind: "sky", seed: 11, scale: 1
 let front = false; // told by Rust; the page alone only knows once it was clicked
 const inFront = () => front || document.hasFocus();
 const BEAT = 90; // ms between two small steps, for the sky and the resting silk alike
+// While the page itself moves under your hand, the sky and the silk wait: scrolling comes first.
+let movedAt = -1e9;
+const pageMoves = () => performance.now() - movedAt < 150;
 const drift = { timer: 0, time: 0, asked: 0 };
 function moveSky() {
   const on = !FX.still && !document.hidden && inFront();
@@ -958,7 +966,7 @@ function moveSky() {
     if (FX.still || !inFront()) return moveSky();
     // Windows can say "in front" too early, so Rust looks again while things move.
     if (!document.hasFocus() && performance.now() - drift.asked > 2000) { drift.asked = performance.now(); ask({ do: "front" }); }
-    if (!cloth.awake) slideSky(BEAT / 1000); // else the silk's own steps do it, in the same frame
+    if (!cloth.awake && !pageMoves()) slideSky(BEAT / 1000); // else the silk's own steps do it, in the same frame
   }, BEAT);
 }
 function slideSky(secs) {
@@ -989,6 +997,7 @@ function stepCloth(now) {
   const busy = S.status === "listening" || S.status === "working" || cloth.over;
   const goal = S.status === "listening" ? 3.5 + cloth.loud * 6 : busy ? 2.5 : inFront() ? 1.4 : 0;
   if (FX.still || document.hidden || !cloth.seen || here !== "general" || (!goal && cloth.speed < 0.05)) { cloth.awake = false; return; }
+  if (pageMoves()) { cloth.last = now; setTimeout(() => requestAnimationFrame(stepCloth), BEAT); return; }
   // Resting, it takes a small step now and then and sleeps in between.
   if (busy || cloth.speed > 4) {
     requestAnimationFrame(stepCloth);
@@ -1028,6 +1037,7 @@ document.addEventListener("visibilitychange", moveCloth);
 document.addEventListener("scroll", (e) => {
   const area = e.target;
   if (!area.classList) return;
+  if (area.id === "scroll") movedAt = performance.now();
   area.classList.add("scrolling"); clearTimeout(area.fades);
   area.fades = setTimeout(() => area.classList.remove("scrolling"), 900);
 }, { capture: true, passive: true });
@@ -1035,24 +1045,30 @@ document.addEventListener("scroll", (e) => {
 // pull, then springs back, like on a phone. Nothing runs unless the page is pulled.
 if (!reduce) {
   const area = $("scroll"), page = area.querySelector(".qt-page"), MOST = 90;
-  let goal = 0, at = 0, last = 0, pulledAt = 0, holding = false, fingerY = null;
+  let goal = 0, at = 0, last = 0, parts = [], pulledAt = 0, holding = false, fingerY = null, push = { way: 0, size: 0, at: 0 };
   const past = (d) => d > 0 ? area.scrollTop + area.clientHeight >= area.scrollHeight - 1 : area.scrollTop <= 0;
   function pull(d) { // d > 0: past the bottom, so the page moves up
     if (goal && Math.sign(d) === Math.sign(goal)) goal = goal > 0 ? Math.max(0, goal - d) : Math.min(0, goal - d); // letting it back
     else goal -= d * 0.4 * Math.max(0, 1 - Math.abs(goal) / MOST);
     goal = Math.max(-MOST, Math.min(MOST, goal));
     pulledAt = performance.now();
-    if (!last) { last = pulledAt; page.classList.add("pulled"); requestAnimationFrame(spring); }
+    if (!last) {
+      last = pulledAt; parts = [...page.children].filter((s) => s.offsetWidth); // the heading and the open part
+      for (const s of parts) s.classList.add("pulled");
+      requestAnimationFrame(spring);
+    }
   }
   function spring(now) {
     const dt = Math.min(0.05, Math.max(0, now - last) / 1000); last = now;
-    if (!holding && now - pulledAt > 60) goal *= Math.exp(-dt / 0.11);
+    if (!holding) goal *= Math.exp(-dt / (now - pulledAt > 60 ? 0.11 : 0.4));
     at += (goal - at) * (1 - Math.exp(-dt / 0.045));
     if (!holding && Math.abs(goal) < 0.3 && Math.abs(at) < 0.3) {
-      goal = at = last = 0; page.classList.remove("pulled"); page.style.removeProperty("--pull");
+      goal = at = last = 0;
+      for (const s of parts) { s.classList.remove("pulled"); s.style.translate = ""; }
       return;
     }
-    page.style.setProperty("--pull", at.toFixed(2) + "px");
+    movedAt = performance.now();
+    for (const s of parts) s.style.translate = `0 ${at.toFixed(2)}px`;
     requestAnimationFrame(spring);
   }
   // A list inside the page that can still scroll keeps the wheel to itself.
@@ -1060,7 +1076,17 @@ if (!reduce) {
   area.addEventListener("wheel", (e) => {
     if (e.ctrlKey || !e.deltaY || inner(e.target)) return;
     const d = Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode === 1 ? 16 : 1)));
-    if (past(d)) pull(d);
+    // A touchpad goes on sending a fading glide for a second after your fingers left it. That is
+    // not pulling: the page lets go as soon as the push fades, and listens again to a new push.
+    const now = performance.now(), size = Math.abs(d), way = Math.sign(d);
+    if (now - push.at > 120 || way !== push.way || size > push.size * 1.6 + 6) push = { way, size, most: size, fades: false, felt: false };
+    else push.size += (size - push.size) * 0.3;
+    push.at = now; push.most = Math.max(push.most, push.size);
+    if (push.size < push.most * 0.7) push.fades = true;
+    if (!past(d)) { if (goal * d > 0) goal = 0; return; } // you scroll on: nothing holds the page
+    if (!push.fades) pull(d);
+    else if (!push.felt) pull(d * 2); // it arrived gliding: one small bump
+    push.felt = true;
   }, { passive: true });
   area.addEventListener("touchstart", (e) => { fingerY = e.touches.length === 1 && !inner(e.target) ? e.touches[0].clientY : null; }, { passive: true });
   area.addEventListener("touchmove", (e) => {
@@ -1091,7 +1117,8 @@ function showStatus(s) {
 }
 $("sounds").addEventListener("change", (e) => ask({ do: "sounds", on: e.target.checked }));
 $("autostart").addEventListener("change", (e) => ask({ do: "start_with_windows", on: e.target.checked }));
-$("pillwords").addEventListener("change", (e) => ask({ do: "pill_words", on: e.target.checked }));
+$("pillwords").addEventListener("change", (e) => { ask({ do: "pill_words", on: e.target.checked }); $("crossout").disabled = !e.target.checked; });
+$("crossout").addEventListener("change", (e) => ask({ do: "cross_out", on: e.target.checked }));
 $("paused").addEventListener("change", (e) => ask({ do: "pause", on: e.target.checked }));
 
 // ---- History ----
@@ -1477,11 +1504,13 @@ function startWelcome(data, preview) {
   showStep();
   if (!W.drawing) { W.drawing = true; requestAnimationFrame(drawWelcome); }
 }
-// Tidy Up gets its own page for people who will speak English, which it does best. Decided
+// The languages Tidy Up was taught ("hi" is also Hindi in English letters).
+const TIDY_LANGS = ["en", "es", "pt", "fr", "hi"];
+// Tidy Up gets its own page for people who will speak one of its languages. Decided
 // before that page, so the steps don't change once you are past it.
 function planSteps() {
   if (W.at > 2) return;
-  const t = News.tidy, offer = !!t && t.state === "absent" && W.lang === "en" && !W.preview;
+  const t = News.tidy, offer = !!t && t.state === "absent" && TIDY_LANGS.includes(W.lang) && !W.preview;
   W.steps = ["hello", "language", "voice", ...(offer ? ["tidy"] : []), ...(W.later ? [] : ["download"]), "done"];
   if ($("wdots").children.length !== W.steps.length) $("wdots").replaceChildren(...W.steps.map(() => el("li")));
   $("wvoicego").textContent = offer || (welcomeVoices().find((v) => v.id === W.voice) || {}).here ? "Continue" : "Download";
@@ -1685,7 +1714,8 @@ function showTidy(t) {
   if (!t) return;
   tidyState = t.state; clearTimeout(tidySure); $("tidyget").onclick = getTidy;
   const absent = t.state === "absent", downloading = t.state === "downloading", here = !absent && !downloading;
-  $("tidyget").hidden = !absent; $("tidyget").disabled = false; $("tidyget").textContent = "Install"; $("tidyget").classList.add("get");
+  const newer = here && !!t.newer && t.state !== "loading"; // the older one works on until you fetch this
+  $("tidyget").hidden = !absent && !newer; $("tidyget").disabled = false; $("tidyget").textContent = newer ? "Update" : "Install"; $("tidyget").classList.add("get");
   $("tidynames").hidden = $("tidy").hidden = !here;
   // Installing shows on the button itself: it fills as the download arrives, then the switch comes.
   tidyFresh = downloading || (tidyFresh && t.state === "loading");
@@ -1700,9 +1730,10 @@ function showTidy(t) {
   $("tidy").checked = here && t.state !== "off";
   const offer = (t.failed ? "The download didn't finish. Try again. " : "") + "An extra download of " + t.size + ". Runs on this computer only."
     + (t.slow ? " Without a strong graphics card, long dictations take a few seconds longer." : "");
-  const note = absent ? offer : downloading ? "An extra download of " + t.size + ". You can keep using Quiet Type meanwhile." : { loading: "Getting ready. Until then your exact words are typed.", failed: "It couldn't start, so your exact words are typed." }[t.state] || "";
+  const note = absent ? offer : downloading ? "An extra download of " + t.size + ". You can keep using Quiet Type meanwhile." : { loading: "Getting ready. Until then your exact words are typed.", failed: "It couldn't start, so your exact words are typed." }[t.state]
+    || (newer ? (t.failed ? "The download didn't finish. Try again. " : "") + "A better Tidy Up is here. It's a download of " + t.size + " and replaces this one." : "");
   $("tidynote").textContent = note; $("tidynote").hidden = !note;
-  $("tidynote").classList.toggle("hk-note", !(absent && !t.failed) && !downloading); // an offer isn't a warning
+  $("tidynote").classList.toggle("hk-note", !((absent || (newer && t.state !== "failed")) && !t.failed) && !downloading); // an offer isn't a warning
 }
 $("tidy").onchange = () => ask({ do: "tidy", on: $("tidy").checked });
 const getTidy = () => { $("tidyget").disabled = true; if (W.tidy === "wanted") W.tidy = ""; ask({ do: "get_tidy" }); };
@@ -1722,11 +1753,11 @@ $("tidynames").onclick = () => go("words");
 // ---- What's new: shown once to people who had Quiet Type before Cohere Nano and Tidy Up ----
 const NEWS_VOICE = "cohere-transcribe-2.0-nano-q8";
 const News = { on: false, getting: null, k: 0, failed: false, tidy: null };
-// What is still missing here. Both are at their best in English, so only that is offered them.
+// What is still missing here. Each is offered only for the languages it is good at.
 function newsMissing() {
   const lang = (S.catalog || []).find((l) => l.code === S.lang);
   const voice = S.lang === "en" && lang && lang.voices.find((v) => v.id === NEWS_VOICE && v.recommended && !v.installed);
-  const tidy = S.lang === "en" && News.tidy && ["absent", "downloading"].includes(News.tidy.state) ? News.tidy : null;
+  const tidy = TIDY_LANGS.includes(S.lang) && News.tidy && ["absent", "downloading"].includes(News.tidy.state) ? News.tidy : null;
   return { voice: voice || null, tidy };
 }
 function showNews() {
@@ -1827,7 +1858,7 @@ function showUpdate(u) {
   UPD = u || null;
   const st = u ? u.state : "";
   const pct = u && u.total ? Math.round((u.done / u.total) * 100) : 0;
-  const busy = ["checking", "downloading", "installing", "restarting"].includes(st);
+  const busy = ["checking", "downloading", "waiting", "installing", "restarting"].includes(st);
   // A check's answer (or a failed check) is one line; a found update gets the card.
   const card = !!(u && u.version) && st !== "current";
   $("updcard").hidden = !card;
@@ -1846,6 +1877,7 @@ function showUpdate(u) {
   $("updfill").style.width = pct + "%";
   $("updmsg").textContent =
       st === "downloading" ? "Downloading… " + pct + "%"
+    : st === "waiting" ? "Waiting until you finish speaking…"
     : st === "installing" ? "Checking the download's signature and installing…"
     : st === "restarting" ? "Quiet Type will close and open again in a moment."
     : st === "manual" && u.how === "mac" ? "Downloaded and checked. Quiet Type couldn't replace itself from where it runs: open the disk image shown in Finder and drag Quiet Type onto Applications."
@@ -1855,6 +1887,8 @@ function showUpdate(u) {
     : OS === "mac" ? "After updating, macOS may ask you to tick Quiet Type under Accessibility again."
     : OS === "linux" ? "Your computer will ask for your password to install it."
     : "";
+  // Where the file is, in case the folder didn't open.
+  $("updpath").textContent = st === "manual" && u.path ? u.path : "";
   $("updgo").hidden = !u.install || !["available", "failed"].includes(st);
   $("updgo").disabled = busy;
 }
@@ -2044,7 +2078,8 @@ window.app = {
     if (msg.sounds != null) $("sounds").checked = msg.sounds;
     if (msg.text_size) { textSizeNow = msg.text_size; refit(); }
     if (msg.start_with_windows != null) $("autostart").checked = msg.start_with_windows;
-    if (msg.pill_words != null) $("pillwords").checked = msg.pill_words;
+    if (msg.pill_words != null) { $("pillwords").checked = msg.pill_words; $("crossout").disabled = !msg.pill_words; } // no words, nothing to cross out
+    if (msg.cross_out != null) $("crossout").checked = msg.cross_out;
     if (msg.update_auto != null) $("updauto").checked = msg.update_auto;
     if ("update" in msg) showUpdate(msg.update);
     if (msg.mics) showMics(msg.mics);

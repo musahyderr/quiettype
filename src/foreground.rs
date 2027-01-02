@@ -42,13 +42,16 @@ pub fn why_you_must_paste() -> Option<&'static str> {
     None
 }
 
-/// The window in front, to notice later that you switched to another one. 0 if unknown.
+/// The window in front, to notice later that you switched to another one. 0 if unknown. On a
+/// Mac it is the app in front: two windows of one app look the same.
 pub fn front_window() -> isize {
     #[cfg(windows)]
     // SAFETY: a plain Win32 call.
     return unsafe { GetForegroundWindow() }.0 as isize;
-    #[cfg(not(windows))]
-    0
+    #[cfg(target_os = "macos")]
+    return crate::mac::front_app_id().unwrap_or(0);
+    #[cfg(target_os = "linux")]
+    crate::linux::front_window().unwrap_or(0)
 }
 
 /// Is `window` still in front? While one window hands over to the next there is none at all for

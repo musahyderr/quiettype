@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -52,11 +52,56 @@ pub fn finish_now() {
 /// (or "I didn't catch any words") must not close the pill you're speaking into.
 static SPEAKING: AtomicBool = AtomicBool::new(false);
 pub fn is_speaking() -> bool {
-    SPEAKING.load(Ordering::Relaxed)
+    SPEAKING.load(Ordering::SeqCst)
 }
 fn speaking(on: bool) -> bool {
-    SPEAKING.store(on, Ordering::Relaxed);
+    SPEAKING.store(on, Ordering::SeqCst);
     on
+}
+
+/// Dictations you have let go of whose text isn't there yet. Two can be: you may speak again
+/// while the first is still being written out.
+static FINISHING: AtomicUsize = AtomicUsize::new(0);
+pub fn finishing() -> bool {
+    FINISHING.load(Ordering::SeqCst) > 0
+}
+
+/// The worker has the text of a dictation (or knows there is none). Keep the answer until it is
+/// typed and saved: until then an update must not close Quiet Type.
+pub fn finished() -> Settling {
+    SETTLING.store(true, Ordering::SeqCst);
+    let _ = FINISHING.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+    Settling
+}
+static SETTLING: AtomicBool = AtomicBool::new(false);
+pub struct Settling;
+impl Drop for Settling {
+    fn drop(&mut self) {
+        SETTLING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// True while the control thread is acting on a key: between "you let go" and "it is with the
+/// worker" a dictation is in nobody else's count.
+static HANDLING: AtomicBool = AtomicBool::new(false);
+/// While true, the talk key starts nothing: an update is about to close Quiet Type.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// Before an update closes Quiet Type: true if nothing you said is still on its way, and from
+/// then on nothing new starts. False if you must be waited for; the key then works as always.
+pub fn close_for_update() -> bool {
+    // First shut, then look: a press that slips in between sees it shut, or is seen here.
+    CLOSING.store(true, Ordering::SeqCst);
+    let busy = HANDLING.load(Ordering::SeqCst) || SPEAKING.load(Ordering::SeqCst) || finishing() || SETTLING.load(Ordering::SeqCst);
+    if busy {
+        CLOSING.store(false, Ordering::SeqCst);
+    }
+    !busy
+}
+
+/// The update didn't happen after all: the talk key works again.
+pub fn stay_open() {
+    CLOSING.store(false, Ordering::SeqCst);
 }
 
 /// How you use the talk key, picked in Settings > Talk.
@@ -159,6 +204,20 @@ pub fn set_live_words(on: bool) {
     LIVE_WORDS.store(on, Ordering::Relaxed);
 }
 
+/// Cross out, in the pill, the words Tidy Up left out (a switch in Settings, off until you turn
+/// it on). Only while the pill shows your words at all.
+static CROSS_OUT: AtomicBool = AtomicBool::new(false);
+/// The settings key remembering the switch.
+pub const CROSS_OUT_SETTING: &str = "pill_cross_out";
+
+pub fn cross_out() -> bool {
+    CROSS_OUT.load(Ordering::Relaxed)
+}
+
+pub fn set_cross_out(on: bool) {
+    CROSS_OUT.store(on, Ordering::Relaxed);
+}
+
 /// The microphone you picked (by name); `None` is Windows' default.
 static MIC_CHOICE: Mutex<Option<String>> = Mutex::new(None);
 /// Set when you pick another microphone: it is opened at your next press.
@@ -225,8 +284,6 @@ pub struct Control {
     pub paused: Arc<AtomicBool>,
     /// Set by the pill's × (or Escape); cleared when you next press the key.
     pub cancelled: Arc<AtomicBool>,
-    /// True from letting go of the key until the text is typed (so Escape knows it matters).
-    pub finishing: Arc<AtomicBool>,
     pub notify: Notify,
 }
 
@@ -244,8 +301,12 @@ impl Control {
         let mut glitches_at_start = 0u32;
         let mut quiet = QuietCount::default();
         let mut recording_now = false;
+        // The key this recording was started with: only that one can end it.
+        let mut started_with = 0;
         // Hands-free: a tap started it, and the next press finishes it.
         let mut hands_free = false;
+        // The microphone went away in the middle of one.
+        let mut lost_mic = false;
         // Another key joined this press (a shortcut, not a dictation).
         let mut chord = false;
         // The release after a finishing tap does nothing.
@@ -259,6 +320,7 @@ impl Control {
         // Where the pill's glimpses reach (never before `done_upto`).
         let mut glimpsed_upto = 0usize;
         loop {
+            HANDLING.store(false, Ordering::SeqCst);
             // While recording, wake every 50 ms to send your voice level to the pill.
             let event = if recording_now {
                 match self.keys.recv_timeout(Duration::from_millis(50)) {
@@ -269,6 +331,16 @@ impl Control {
                         KeyEvent::Down
                     }
                     Err(RecvTimeoutError::Timeout)
+                        if hands_free && !self.cancelled.load(Ordering::Relaxed) && !self.called_off(started_with)
+                            && recorder.as_ref().is_some_and(Recorder::unplugged) =>
+                    {
+                        // Unplugged while you talk hands-free: write out what was heard, instead of
+                        // going on listening to nothing.
+                        println!("  the microphone stopped: finishing with what it heard");
+                        lost_mic = true;
+                        KeyEvent::Down
+                    }
+                    Err(RecvTimeoutError::Timeout)
                         if !hands_free && !self.cancelled.load(Ordering::Relaxed) && missed_release(&mut found_up) =>
                     {
                         println!("  the key is up, though its release never came");
@@ -276,15 +348,16 @@ impl Control {
                         KeyEvent::Up
                     }
                     Err(RecvTimeoutError::Timeout) => {
-                        if self.cancelled.load(Ordering::Relaxed) {
-                            // The × while speaking: stop and throw the recording away.
+                        // The × while speaking, or you paused or changed the key: stop and
+                        // throw the recording away.
+                        if self.cancelled.load(Ordering::Relaxed) || self.called_off(started_with) {
                             if let Some(rec) = recorder.as_mut() {
                                 drop(rec.stop());
                             }
                             recording_now = speaking(false);
                             hands_free = false;
                             println!("  cancelled");
-                            (self.notify)(AppEvent::Status(Status::Idle));
+                            (self.notify)(AppEvent::Status(self.at_rest()));
                             continue;
                         }
                         if hands_free && started_at.elapsed() >= FORGET_AFTER && crate::pipeline::no_words_so_far(session) {
@@ -367,13 +440,30 @@ impl Control {
                             drop(recorder.take()); // close the old one first
                             recorder = open_quietly().ok();
                         }
+                        if recorder.as_ref().is_some_and(Recorder::default_moved) {
+                            drop(recorder.take());
+                            recorder = open_quietly().ok();
+                        }
                         continue;
                     }
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
             };
+            HANDLING.store(true, Ordering::SeqCst);
+            if recording_now && self.called_off(started_with) {
+                // Paused, or another talk key, a moment before this key: it finishes nothing.
+                if let Some(rec) = recorder.as_mut() {
+                    drop(rec.stop());
+                }
+                recording_now = speaking(false);
+                hands_free = false;
+                println!("  cancelled");
+                (self.notify)(AppEvent::Status(self.at_rest()));
+                continue;
+            }
             // Whether this event finishes the dictation (shared by a release and a finishing tap).
             let mut finish = false;
+            let lost_mic = std::mem::take(&mut lost_mic);
             match event {
                 KeyEvent::Chord if recording_now && !hands_free && pressed_at.elapsed() < TAP => {
                     // Right Ctrl+C and friends: the pill goes at once, not when you let go.
@@ -387,18 +477,18 @@ impl Control {
                 KeyEvent::Escape => {
                     // Escape cancels like the pill's ×, but only while there is something to
                     // cancel; otherwise it is just your app's Escape.
-                    if recording_now || self.finishing.load(Ordering::Relaxed) {
+                    if recording_now || finishing() {
                         (self.notify)(AppEvent::Cancel);
                     }
                 }
                 KeyEvent::Down if hands_free && recording_now => {
                     // The tap that ends a hands-free dictation.
                     hands_free = false;
-                    skip_next_up = true;
+                    skip_next_up = !lost_mic; // nobody pressed the key then
                     finish = true;
                 }
                 KeyEvent::Down => {
-                    if self.paused.load(Ordering::Relaxed) {
+                    if self.paused.load(Ordering::Relaxed) || CLOSING.load(Ordering::SeqCst) {
                         continue;
                     }
                     hands_free = false;
@@ -407,6 +497,7 @@ impl Control {
                     take_note();
                     found_up = 0;
                     pressed_at = Instant::now();
+                    started_with = crate::hotkey::talk_key();
                     if self.cancelled.swap(false, Ordering::Relaxed) {
                         DROPPED.store(session, Ordering::Relaxed);
                     }
@@ -489,10 +580,10 @@ impl Control {
                         (self.notify)(AppEvent::Status(Status::Idle));
                         continue;
                     }
+                    FINISHING.fetch_add(1, Ordering::SeqCst); // before anyone hears of it
                     (self.notify)(AppEvent::Status(Status::Working));
-                    self.finishing.store(true, Ordering::Relaxed);
                     let spoken_secs = recording.seconds();
-                    if spoken_secs + LOST_SECS < started_at.elapsed().as_secs_f32() {
+                    if lost_mic || spoken_secs + LOST_SECS < started_at.elapsed().as_secs_f32() {
                         leave_note(PART_MISSED);
                     } else if using_another_mic() && !told_other_mic {
                         told_other_mic = true;
@@ -508,16 +599,10 @@ impl Control {
                     report_lost_sound(spoken_secs, started_at.elapsed().as_secs_f32(), crate::audio::capture::glitches() - glitches_at_start);
                     keep_for_checking(&recording);
                     // Held in memory until it is typed; only then saved with its text (block 20).
-                    crate::history::hold_audio(session, &recording);
-                    let ch = recording.channels.max(1) as usize;
-                    let start = (done_upto / ch * ch).min(recording.samples.len());
+                    let recording = crate::history::hold_audio(session, recording, done_upto);
                     let meant = crate::meant::ask(&self.words_file);
                     let job = Job {
-                        // Only what isn't in a finished piece yet.
-                        recording: crate::audio::capture::Recording {
-                            samples: recording.samples[start..].to_vec(),
-                            ..recording
-                        },
+                        recording,
                         released_at: Instant::now(),
                         app_name: foreground_app(),
                         // The word list is parked (it slowed Parakeet and wasn't reliable yet;
@@ -674,7 +759,7 @@ mod tap_tests {
         });
         let control = Control {
             keys: key_rx, jobs, words_file: PathBuf::from("none"), paused: Default::default(),
-            cancelled, finishing: Default::default(), notify,
+            cancelled, notify,
         };
         std::thread::spawn(move || control.run());
         std::thread::sleep(Duration::from_millis(1500)); // the microphone opens
@@ -719,6 +804,206 @@ mod tap_tests {
         assert!(!is_speaking());
     }
 
+    /// Set while a test runs the control thread without a real microphone.
+    pub static PRETEND_MIC: AtomicBool = AtomicBool::new(false);
+
+    /// The control thread with a pretend microphone, and what it says and sends. The talk key is
+    /// F8, which nobody holds. One at a time: the state it uses is the whole program's.
+    struct Desk {
+        keys: Sender<KeyEvent>,
+        jobs: Receiver<Job>,
+        seen: Receiver<String>,
+        paused: Arc<AtomicBool>,
+        thread: Option<std::thread::JoinHandle<()>>,
+        _alone: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Desk {
+        fn new() -> Self {
+            static ALONE: Mutex<()> = Mutex::new(());
+            let alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+            PRETEND_MIC.store(true, Ordering::SeqCst);
+            FINISHING.store(0, Ordering::SeqCst);
+            stay_open();
+            crate::hotkey::set_talk_key(0x77);
+            let (keys, key_rx) = std::sync::mpsc::channel();
+            let (job_tx, jobs) = std::sync::mpsc::channel();
+            let (seen_tx, seen) = std::sync::mpsc::channel();
+            let paused = Arc::new(AtomicBool::new(false));
+            let control = Control {
+                keys: key_rx, jobs: job_tx, words_file: PathBuf::from("none"), paused: paused.clone(), cancelled: Default::default(),
+                notify: Arc::new(move |e| {
+                    let _ = seen_tx.send(match e {
+                        AppEvent::Status(s) => format!("{s:?}"),
+                        AppEvent::HandsFree => "HandsFree".into(),
+                        AppEvent::Cancel => "Cancel".into(),
+                        _ => return,
+                    });
+                }),
+            };
+            let thread = Some(std::thread::spawn(move || control.run()));
+            Desk { keys, jobs, seen, paused, thread, _alone: alone }
+        }
+        fn press(&self, e: KeyEvent) {
+            self.keys.send(e).unwrap();
+        }
+        /// The next thing it says.
+        fn says(&self, want: &str) {
+            assert_eq!(self.seen.recv_timeout(Duration::from_secs(5)).as_deref(), Ok(want));
+        }
+        fn quiet(&self) {
+            assert_eq!(self.seen.recv_timeout(Duration::from_millis(400)), Err(RecvTimeoutError::Timeout));
+        }
+        fn hold(&self) {
+            self.press(KeyEvent::Down);
+            self.says("Listening");
+            std::thread::sleep(TAP + Duration::from_millis(100));
+            self.press(KeyEvent::Up);
+            self.says("Working");
+        }
+        fn written_out(&self) -> usize {
+            self.jobs.try_iter().filter(|j| j.kind == JobKind::Final).count()
+        }
+    }
+
+    impl Drop for Desk {
+        fn drop(&mut self) {
+            self.keys = std::sync::mpsc::channel().0; // hangs up, which ends the thread
+            let _ = self.thread.take().map(|t| t.join());
+            speaking(false);
+            FINISHING.store(0, Ordering::SeqCst);
+            stay_open();
+            crate::hotkey::set_talk_key(crate::hotkey::DEFAULT_KEY);
+            PRETEND_MIC.store(false, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn a_microphone_unplugged_hands_free_writes_out_what_it_heard() {
+        let d = Desk::new();
+        d.press(KeyEvent::Down);
+        d.says("Listening");
+        d.press(KeyEvent::Up);
+        d.says("HandsFree");
+        std::thread::sleep(Duration::from_millis(300));
+        crate::audio::capture::UNPLUGGED.store(true, Ordering::SeqCst);
+        d.says("Working");
+        crate::audio::capture::UNPLUGGED.store(false, Ordering::SeqCst);
+        d.quiet(); // it says "Working" a moment before the recording is handed on
+        assert_eq!(d.written_out(), 1);
+        assert_eq!(take_note(), Some(PART_MISSED));
+        // The next press is an ordinary one.
+        d.hold();
+        d.quiet();
+        assert_eq!(d.written_out(), 1);
+    }
+
+    #[test]
+    fn a_microphone_unplugged_while_you_hold_waits_for_you_to_let_go() {
+        let d = Desk::new();
+        d.press(KeyEvent::Down);
+        d.says("Listening");
+        std::thread::sleep(Duration::from_millis(600));
+        crate::audio::capture::UNPLUGGED.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(d.written_out(), 0, "the key is still down");
+        d.press(KeyEvent::Up);
+        d.says("Working");
+        crate::audio::capture::UNPLUGGED.store(false, Ordering::SeqCst);
+        d.quiet();
+        assert_eq!(d.written_out(), 1, "what was heard before is typed");
+        d.hold();
+        d.quiet();
+        assert_eq!(d.written_out(), 1, "and the next one works");
+    }
+
+    #[test]
+    fn a_preview_cannot_take_the_note_about_the_dictation() {
+        let _d = Desk::new(); // alone: the note is the whole program's
+        take_note();
+        let was = was_cut();
+        cut_off(); // a preview is cut short, while you let go
+        leave_note("the note");
+        forget_cut(was);
+        assert_eq!(take_note(), Some("the note"));
+        cut_off(); // a part that is typed
+        assert_eq!(take_note(), Some(PART_MISSED));
+        assert_eq!(take_note(), None);
+    }
+
+    #[test]
+    fn pausing_ends_a_recording_and_throws_it_away() {
+        let d = Desk::new();
+        for hands_free in [true, false] {
+            d.press(KeyEvent::Down);
+            d.says("Listening");
+            if hands_free {
+                d.press(KeyEvent::Up);
+                d.says("HandsFree");
+            }
+            d.paused.store(true, Ordering::Relaxed);
+            d.says("Paused");
+            assert!(!is_speaking());
+            d.press(KeyEvent::Down); // the tap that would have finished it
+            d.press(KeyEvent::Up);
+            d.quiet();
+            assert_eq!(d.written_out(), 0, "hands-free: {hands_free}");
+            d.paused.store(false, Ordering::Relaxed);
+        }
+        d.hold();
+        // "Working" is said a moment before the recording is handed over.
+        while d.jobs.recv_timeout(Duration::from_secs(5)).expect("it works again after Resume").kind != JobKind::Final {}
+    }
+
+    #[test]
+    fn another_talk_key_ends_a_recording_the_old_one_no_longer_can() {
+        let d = Desk::new();
+        d.press(KeyEvent::Down);
+        d.says("Listening");
+        crate::hotkey::set_talk_key(crate::hotkey::DEFAULT_KEY);
+        d.says("Idle");
+        d.quiet();
+        assert_eq!(d.written_out(), 0);
+    }
+
+    #[test]
+    fn escape_still_cancels_the_second_dictation_once_the_first_is_done() {
+        let d = Desk::new();
+        d.hold();
+        d.hold();
+        drop(finished()); // the first is typed
+        assert!(finishing(), "the second isn't yet");
+        d.press(KeyEvent::Escape);
+        d.says("Cancel");
+        drop(finished());
+        d.press(KeyEvent::Escape); // nothing left to cancel: your app's own Escape
+        d.quiet();
+    }
+
+    #[test]
+    fn an_update_waits_for_what_you_are_saying() {
+        let d = Desk::new();
+        d.press(KeyEvent::Down);
+        d.says("Listening");
+        assert!(!close_for_update(), "you're speaking");
+        std::thread::sleep(TAP + Duration::from_millis(100));
+        d.press(KeyEvent::Up);
+        d.says("Working");
+        assert!(!close_for_update(), "it is being written out");
+        let settling = finished();
+        assert!(!close_for_update(), "it is being typed and saved");
+        drop(settling);
+        while HANDLING.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        assert!(close_for_update());
+        d.press(KeyEvent::Down);
+        d.quiet(); // nothing starts now
+        stay_open();
+        d.press(KeyEvent::Down);
+        d.says("Listening");
+    }
+
     #[test]
     fn your_fixes_count_with_tidying_off_too() {
         let file = std::env::temp_dir().join(format!("quiet-type-fixes-{}.txt", std::process::id()));
@@ -749,6 +1034,17 @@ mod tap_tests {
 }
 
 impl Control {
+    /// You paused Quiet Type, or picked another talk key: the recording under way can't go on.
+    /// Pause means nothing is heard any more, and the old key could no longer stop it.
+    fn called_off(&self, started_with: u32) -> bool {
+        self.paused.load(Ordering::Relaxed) || crate::hotkey::talk_key() != started_with
+    }
+
+    /// What Quiet Type shows when nothing is going on.
+    fn at_rest(&self) -> Status {
+        if self.paused.load(Ordering::Relaxed) { Status::Paused } else { Status::Idle }
+    }
+
     fn send(&self, recording: crate::audio::capture::Recording, kind: JobKind, session: u64) {
         let _ = self.jobs.send(Job {
             recording,
@@ -788,7 +1084,21 @@ pub fn leave_note(note: &'static str) {
     *NOTE.lock().unwrap_or_else(|e| e.into_inner()) = Some(note);
 }
 pub fn take_note() -> Option<&'static str> {
-    NOTE.lock().unwrap_or_else(|e| e.into_inner()).take()
+    let cut = CUT_OFF.swap(false, Ordering::SeqCst);
+    NOTE.lock().unwrap_or_else(|e| e.into_inner()).take().or(cut.then_some(PART_MISSED))
+}
+/// The voice stopped before the end of what it was given. Kept apart from `NOTE`: a preview's is
+/// forgotten again, and must not take a note about the whole dictation with it.
+static CUT_OFF: AtomicBool = AtomicBool::new(false);
+pub fn cut_off() {
+    CUT_OFF.store(true, Ordering::SeqCst);
+}
+/// What a preview missed doesn't matter: the same sound is heard again for the text.
+pub fn forget_cut(was: bool) {
+    CUT_OFF.store(was, Ordering::SeqCst);
+}
+pub fn was_cut() -> bool {
+    CUT_OFF.load(Ordering::SeqCst)
 }
 
 /// You chose a microphone, but the default one is open.
@@ -803,6 +1113,10 @@ fn chosen_is_back() -> bool {
 
 /// Opens your microphone, or the default one if yours isn't there.
 fn open_quietly() -> anyhow::Result<Recorder> {
+    #[cfg(test)]
+    if tap_tests::PRETEND_MIC.load(Ordering::SeqCst) {
+        return Ok(Recorder::pretend());
+    }
     match &mic_choice() {
         Some(name) => Recorder::open_named(name).inspect(|_| set_opened(Some(name.clone()))).or_else(|e| {
             set_opened(None);
