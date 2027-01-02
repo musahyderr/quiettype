@@ -382,6 +382,7 @@ fn run() -> anyhow::Result<()> {
     let mut tray = None;
     let mut pill = None;
     let mut app_window: Option<AppWindow> = None;
+    let mut open_at_update = false; // "Update to …" was chosen while the window was closed
     let mut status_now = Status::Idle;
     // WebView2 keeps its own files (cache, settings) here, inside mello's data folder.
     let mut web_context = WebContext::new(Some(paths::data_dir().join("webview")));
@@ -595,6 +596,7 @@ fn run() -> anyhow::Result<()> {
                     all["whats_new"] = json!(about.model.is_some()
                         && !repo::get_setting(&settings, WHATS_NEW_SEEN).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false));
                     all["front"] = json!(w.is_front());
+                    all["open_update"] = json!(std::mem::take(&mut open_at_update));
                     // A voice being set up keeps the processor busy; the window shouldn't judge
                     // its own smoothness meanwhile.
                     all["voice_failed"] = json!(voice_trouble());
@@ -887,6 +889,13 @@ fn run() -> anyhow::Result<()> {
                 let _ = mello::system::open(mello::system::Place::SoundSettings);
             }
             Event::UserEvent(AppEvent::Update(state)) => {
+                if let Some(t) = &tray {
+                    let waits = matches!(state["state"].as_str(), Some("available" | "failed"));
+                    // A check that is under way, or failed without news, changes nothing here.
+                    if waits && state["version"].is_string() || state["state"] == "current" {
+                        t.show_update(state["version"].as_str().filter(|_| waits));
+                    }
+                }
                 if let Some(w) = &app_window {
                     w.send(&json!({ "update": state }));
                 }
@@ -935,6 +944,13 @@ fn run() -> anyhow::Result<()> {
             // A Mac starts no second copy when you open a running app again (Dock, Launchpad,
             // Finder): it asks this one to "reopen" instead.
             Event::Reopen { .. } => notify(AppEvent::Menu(MenuChoice::Open)),
+            Event::UserEvent(AppEvent::Menu(MenuChoice::Update)) => {
+                match &app_window {
+                    Some(w) => w.send(&json!({ "open_update": true })),
+                    None => open_at_update = true, // once the page is ready
+                }
+                notify(AppEvent::Menu(MenuChoice::Open));
+            }
             Event::UserEvent(AppEvent::Menu(MenuChoice::Open)) => match &app_window {
                 Some(w) => w.focus(),
                 None => {

@@ -81,6 +81,8 @@ pub enum AppEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuChoice {
     Open,
+    /// "Update to 1.2.2": opens the window at the update.
+    Update,
     PauseOrResume,
     /// Turn the start/stop sounds on or off.
     Sounds,

@@ -9,12 +9,17 @@ use super::{MenuChoice, Status};
 
 /// Ids for the menu items, so a click can be matched to a `MenuChoice`.
 const OPEN: &str = "open";
+const UPDATE: &str = "update";
 const PAUSE: &str = "pause";
 const SOUNDS: &str = "sounds";
 const QUIT: &str = "quit";
 
 pub struct Tray {
     icon: TrayIcon,
+    menu: Menu,
+    update_item: MenuItem,
+    /// The new version waiting to be installed, if any.
+    update: std::cell::RefCell<Option<String>>,
     open_item: MenuItem,
     pause_item: MenuItem,
     sounds_item: CheckMenuItem,
@@ -35,11 +40,12 @@ impl Tray {
         let quit = MenuItem::with_id(QUIT, t("Quit Quiet Type"), true, None);
         menu.append_items(&[&open, &pause_item, &sounds_item, &PredefinedMenuItem::separator(), &quit])?;
         let icon = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .with_tooltip(Status::Idle.describe())
-            .with_icon(icon_for(Status::Idle))
+            .with_icon(icon_for(Status::Idle, false))
             .build()?;
-        Ok(Self { icon, open_item: open, pause_item, sounds_item, quit_item: quit, status: std::cell::Cell::new(Status::Idle) })
+        let update_item = MenuItem::with_id(UPDATE, "", true, None);
+        Ok(Self { icon, menu, update_item, update: Default::default(), open_item: open, pause_item, sounds_item, quit_item: quit, status: std::cell::Cell::new(Status::Idle) })
     }
 
     /// Re-labels the menu and tooltip after the app language changes (`i18n::set_current`).
@@ -48,7 +54,30 @@ impl Tray {
         self.open_item.set_text(t("Open Quiet Type"));
         self.sounds_item.set_text(t("Sounds"));
         self.quit_item.set_text(t("Quit Quiet Type"));
+        self.name_update();
         self.show(self.status.get());
+    }
+
+    /// A new version is out (or no longer waiting): a line at the top of the menu, and a blue
+    /// dot while Quiet Type has nothing else to show.
+    pub fn show_update(&self, version: Option<&str>) {
+        let was = self.update.replace(version.map(str::to_string));
+        if was.as_deref() == version {
+            return;
+        }
+        self.name_update();
+        let _ = match (was.is_some(), version.is_some()) {
+            (false, true) => self.menu.insert(&self.update_item, 0),
+            (true, false) => self.menu.remove(&self.update_item),
+            _ => Ok(()),
+        };
+        self.show(self.status.get());
+    }
+
+    fn name_update(&self) {
+        if let Some(version) = &*self.update.borrow() {
+            self.update_item.set_text(crate::i18n::t("Update to {0}").replace("{0}", version));
+        }
     }
 
     /// Ticks or unticks Sounds (when they were switched in the app window).
@@ -58,7 +87,7 @@ impl Tray {
 
     /// Shows a new status: the dot's colour, the tooltip and the Pause/Resume wording.
     pub fn show(&self, status: Status) {
-        let _ = self.icon.set_icon(Some(icon_for(status)));
+        let _ = self.icon.set_icon(Some(icon_for(status, self.update.borrow().is_some())));
         self.status.set(status);
         let _ = self.icon.set_tooltip(Some(status.describe()));
         self.pause_item.set_text(crate::i18n::t(if status == Status::Paused { "Resume" } else { "Pause" }));
@@ -69,6 +98,7 @@ impl Tray {
 pub fn choice_for(id: &MenuId) -> Option<MenuChoice> {
     match id.0.as_str() {
         OPEN => Some(MenuChoice::Open),
+        UPDATE => Some(MenuChoice::Update),
         PAUSE => Some(MenuChoice::PauseOrResume),
         SOUNDS => Some(MenuChoice::Sounds),
         QUIT => Some(MenuChoice::Quit),
@@ -95,21 +125,25 @@ fn colour(status: Status) -> [u8; 3] {
     }
 }
 
+/// The dot for a waiting update: the blue of the silk.
+const UPDATE_BLUE: [u8; 3] = [0x1f, 0x62, 0xd0];
+
 /// The Quiet Type logo; while listening, writing or paused, a small dot of that status's
 /// colour sits in its bottom-right corner so you can still tell at a glance.
-fn icon_for(status: Status) -> Icon {
-    let rgba = logo_with_dot(status);
+fn icon_for(status: Status, update: bool) -> Icon {
+    let rgba = logo_with_dot(status, update);
     Icon::from_rgba(rgba, 32, 32).expect("a 32x32 RGBA image is a valid icon")
 }
 
 /// The logo's 32×32 pixels with the status dot (a 13 px version of the old tray dot) laid over
-/// its corner. Idle shows the logo alone.
-pub(crate) fn logo_with_dot(status: Status) -> Vec<u8> {
+/// its corner. Idle shows the logo alone, or a blue dot when an update is waiting.
+pub(crate) fn logo_with_dot(status: Status, update: bool) -> Vec<u8> {
     let mut rgba = super::window::LOGO_32.to_vec();
-    if status == Status::Idle {
+    let idle = status == Status::Idle;
+    if idle && !update {
         return rgba;
     }
-    let (dot, size) = dot_pixels(colour(status));
+    let (dot, size) = dot_pixels(if idle { UPDATE_BLUE } else { colour(status) });
     const SMALL: u32 = 13;
     const AT: u32 = 32 - SMALL;
     for y in 0..SMALL {
@@ -154,17 +188,19 @@ mod tests {
 
     #[test]
     fn the_tray_shows_the_logo_and_a_status_dot() {
-        assert_eq!(logo_with_dot(Status::Idle), super::super::window::LOGO_32, "idle: the logo alone");
-        let listening = logo_with_dot(Status::Listening);
+        assert_eq!(logo_with_dot(Status::Idle, false), super::super::window::LOGO_32, "idle: the logo alone");
+        let listening = logo_with_dot(Status::Listening, true);
         assert_eq!(listening.len(), 32 * 32 * 4);
         let corner = ((25 * 32 + 25) * 4) as usize;
         assert_eq!(&listening[corner..corner + 3], &colour(Status::Listening), "the dot's colour, bottom right");
+        assert_eq!(&logo_with_dot(Status::Idle, true)[corner..corner + 3], &UPDATE_BLUE, "an update waits");
         assert_eq!(&listening[..64], &super::super::window::LOGO_32[..64], "the rest is the logo");
     }
 
     #[test]
     fn menu_ids_map_to_choices() {
         assert_eq!(choice_for(&MenuId::new(OPEN)), Some(MenuChoice::Open));
+        assert_eq!(choice_for(&MenuId::new(UPDATE)), Some(MenuChoice::Update));
         assert_eq!(choice_for(&MenuId::new(PAUSE)), Some(MenuChoice::PauseOrResume));
         assert_eq!(choice_for(&MenuId::new(SOUNDS)), Some(MenuChoice::Sounds));
         assert_eq!(choice_for(&MenuId::new(QUIT)), Some(MenuChoice::Quit));
